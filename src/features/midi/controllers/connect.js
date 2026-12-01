@@ -158,6 +158,7 @@ export function createConnect({
     const output = outputs.find((device) => device.id === outputId);
     const routes = desiredRoutes();
     routes[0] = {
+      ...routes[0],
       inputDeviceId: inputId,
       outputDeviceId: outputId,
       inputDeviceName: input?.name || connection.connectedInputName || inputId,

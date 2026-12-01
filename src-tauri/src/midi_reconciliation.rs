@@ -226,6 +226,7 @@ pub(crate) fn reconciled_profile(
                 if let Some(i) = source_index(&saved, next) {
                     let mut old = saved[i].clone();
                     old.enabled = next.enabled;
+                    old.periodic_feedback = next.periodic_feedback;
                     return old;
                 }
             }

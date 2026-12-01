@@ -657,6 +657,8 @@
   "midi.noActiveDevice": "없음 활동",
   "midi.loadingDevices": "장치를 불러오는 중…",
   "midi.duplicateInputRoute": "각 MIDI 입력은 한 번만 나타납니다.",
+  "midi.periodicFeedback": "10초마다 피드백 새로 고침",
+  "midi.resyncFeedback": "피드백 다시 동기화",
   "midi.sharedOutput": "이름 *",
   "midi.disabled": "지원하다",
   "midi.notSelected": "선택 없음",

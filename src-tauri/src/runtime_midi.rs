@@ -548,7 +548,9 @@ pub(crate) fn apply_midi_event(
                 "button_volume_default",
             );
         } else if let Ok(mut midi) = state.midi.lock() {
-            let _ = midi.send_binding_feedback(binding, primary_feedback_value);
+            let _ = midi.with_forced_feedback(true, |midi| {
+                midi.send_binding_feedback(binding, primary_feedback_value)
+            });
         }
         if input_active {
             update_activity_button_light_hold_feedback(state, binding, key.clone(), true);

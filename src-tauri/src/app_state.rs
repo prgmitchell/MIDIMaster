@@ -639,6 +639,17 @@ impl AppState {
                 &recording_devices,
             );
             let current_target_muted = snapshot.muted;
+            if let Some(muted) = current_target_muted {
+                for (_, control, _) in binding
+                    .modifier_controls()
+                    .filter(|(kind, _, _)| *kind == model::FaderModifierKind::Mute)
+                {
+                    let address = feedback::FeedbackControlKey::from_aux(control).to_binding_key();
+                    if address != key && address != output_key {
+                        feedback.insert(address, if muted { 1.0 } else { 0.0 });
+                    }
+                }
+            }
             let value = if binding.action == model::BindingAction::ToggleMute {
                 snapshot.muted.map(|muted| if muted { 1.0 } else { 0.0 })
             } else {

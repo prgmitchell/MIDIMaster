@@ -131,6 +131,9 @@ fn reconcile_edited_bindings(
     profile: &model::Profile,
     updated: &HashSet<String>,
 ) {
+    if let Ok(mut midi) = state.midi.lock() {
+        midi.clear_feedback_history();
+    }
     let current: HashMap<_, _> = profile.bindings.iter().map(|b| (&b.id, b)).collect();
     let outputs = active_feedback_outputs(&profile.bindings);
     let active_controls: HashSet<_> = profile
@@ -167,6 +170,9 @@ fn reconcile_edited_bindings(
         }
     }
     feedback::reconcile_assign_feedback_outputs(state, before, &profile.bindings);
+    if let Ok(mut midi) = state.midi.lock() {
+        midi.retire_feedback_cleanup();
+    }
     state.sync_feedback_values(profile);
     state.send_idle_button_light_feedback_values(profile);
     for previous in before.iter().filter(|b| updated.contains(&b.id)) {

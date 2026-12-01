@@ -29,6 +29,7 @@ macro_rules! command_registry {
             get_midi_route_health,
             start_midi_device,
             start_midi_device_routes,
+            resync_midi_feedback,
             stop_midi_route,
             stop_midi_device,
             list_sessions,

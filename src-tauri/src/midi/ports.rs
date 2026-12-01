@@ -14,6 +14,7 @@ static OUTPUT_DEVICE_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone)]
 pub(super) struct PreparedMidiRoute {
+    pub(super) periodic_feedback: bool,
     pub(super) input_device_id: String,
     pub(super) output_device_id: String,
     pub(super) input_device_name: Option<String>,

@@ -134,13 +134,15 @@ pub(super) fn handle_aux_or_unmatched(
                 tauri::async_runtime::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                     if let Ok(mut midi) = midi_arc.lock() {
-                        let _ = midi.send_feedback(
-                            &device_id,
-                            channel,
-                            controller,
-                            if muted_now { 1.0 } else { 0.0 },
-                            msg_type,
-                        );
+                        let _ = midi.with_forced_feedback(true, |midi| {
+                            midi.send_feedback(
+                                &device_id,
+                                channel,
+                                controller,
+                                if muted_now { 1.0 } else { 0.0 },
+                                msg_type,
+                            )
+                        });
                     }
                 });
             } else if role == "assign" {

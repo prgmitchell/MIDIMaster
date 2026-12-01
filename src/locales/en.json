@@ -657,6 +657,8 @@
   "midi.noActiveDevice": "None active",
   "midi.loadingDevices": "Loading devices…",
   "midi.duplicateInputRoute": "Each MIDI input can only appear once.",
+  "midi.periodicFeedback": "Refresh feedback every 10 s",
+  "midi.resyncFeedback": "Resync feedback",
   "midi.sharedOutput": "Shared",
   "midi.disabled": "Disabled",
   "midi.notSelected": "Not selected",

@@ -11,6 +11,7 @@ pub struct MidiDeviceRoute {
     pub input_device_name: Option<String>,
     pub output_device_name: Option<String>,
     pub enabled: bool,
+    pub periodic_feedback: bool,
 }
 
 impl Default for MidiDeviceRoute {
@@ -21,6 +22,7 @@ impl Default for MidiDeviceRoute {
             input_device_name: None,
             output_device_name: None,
             enabled: true,
+            periodic_feedback: false,
         }
     }
 }
@@ -44,6 +46,7 @@ impl MidiDeviceRoute {
             input_device_name: clean_option(input_device_name),
             output_device_name: clean_option(output_device_name),
             enabled: true,
+            periodic_feedback: false,
         })
     }
 
@@ -60,6 +63,7 @@ impl MidiDeviceRoute {
             input_device_name: clean_option(self.input_device_name.clone()),
             output_device_name: clean_option(self.output_device_name.clone()),
             enabled: self.enabled,
+            periodic_feedback: self.periodic_feedback,
         })
     }
 

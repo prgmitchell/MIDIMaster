@@ -796,7 +796,6 @@ body[data-theme] :where(
   .settings-appearance-control,
   .appearance-control-label,
   .settings-range-value,
-  .midi-route-badge,
   .target-option,
   .dropdown-item
 ) {

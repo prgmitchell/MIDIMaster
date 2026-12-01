@@ -105,8 +105,8 @@ export const workflows = [
         .midi_device_preference;
       await app.click(".midi-routes-button");
       await app.shown(".midi-routes-popover");
-      await app.clickText(".midi-routes-popover button", "Add Route");
-      await app.clickText(".midi-routes-popover button", "Cancel");
+      await app.click("#midi-routes-add");
+      await app.click("#midi-routes-cancel");
       await app.hidden(".midi-routes-popover");
       assert.deepEqual(
         (await app.invoke("get_active_profile")).midi_device_preference,

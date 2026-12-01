@@ -22,6 +22,7 @@ impl MidiManager {
                 return Err(anyhow!("Duplicate MIDI input route: {}", input_device_id));
             }
             next_routes.push(PreparedMidiRoute {
+                periodic_feedback: route.periodic_feedback,
                 input_device_id,
                 output_device_id,
                 input_device_name: clean_expected_device_name(route.input_device_name.as_deref()),
@@ -44,7 +45,7 @@ impl MidiManager {
                     )
                 })
             {
-                self.input_routes.remove(&route.input_device_id);
+                self.stop_route(&route.input_device_id);
             }
             if self
                 .output_routes
@@ -86,6 +87,7 @@ impl MidiManager {
             let needs_reconnect = if let Some(existing) =
                 self.input_routes.get_mut(&route.input_device_id)
             {
+                existing.periodic_feedback = route.periodic_feedback;
                 if let Some(expected_name) = expected_input_device_name.as_deref() {
                     existing.input_device_name = expected_name.to_string();
                 }
@@ -100,6 +102,10 @@ impl MidiManager {
                             route.output_device_id
                         ),
                     );
+                    if let Some(output) = self.output_routes.get_mut(&existing.output_device_id) {
+                        output.feedback.forget_input(&existing.input_device_id);
+                    }
+                    existing.resync_requested.store(true, Ordering::Release);
                     existing.output_device_id = route.output_device_id.clone();
                 }
                 if input_inventory_generation != existing.input_inventory_generation {
@@ -145,7 +151,7 @@ impl MidiManager {
                     ),
                 );
             }
-            let input_route = match self.connect_input_route(
+            let mut input_route = match self.connect_input_route(
                 &route.input_device_id,
                 &route.output_device_id,
                 expected_input_device_name.as_deref(),
@@ -167,6 +173,8 @@ impl MidiManager {
                     return Err(err);
                 }
             };
+            self.feedback_revision = self.feedback_revision.wrapping_add(1);
+            input_route.periodic_feedback = route.periodic_feedback;
             self.input_routes
                 .insert(route.input_device_id.clone(), input_route);
             if reconnecting {
@@ -188,7 +196,7 @@ impl MidiManager {
         let existing_inputs = self.input_routes.keys().cloned().collect::<Vec<_>>();
         for input_device_id in existing_inputs {
             if !desired_inputs.contains(&input_device_id) {
-                self.input_routes.remove(&input_device_id);
+                self.stop_route(&input_device_id);
                 run_logger::info(
                     "midi",
                     "input_route_disconnected",
@@ -272,6 +280,8 @@ impl MidiManager {
         let last_input_seen_at_ms = Arc::new(AtomicU64::new(0));
         let callback_last_input_seen_at_ms = Arc::clone(&last_input_seen_at_ms);
 
+        let resync_requested = Arc::new(AtomicBool::new(false));
+        let scene_changed = Arc::clone(&resync_requested);
         let connection = midi_in.connect(
             &input_port,
             "midimaster-input",
@@ -279,6 +289,10 @@ impl MidiManager {
                 callback_last_input_seen_at_ms.store(now_epoch_millis(), Ordering::Relaxed);
                 if LOG_MIDI_MESSAGES {
                     run_logger::debug("midi", "raw_message", &format!("bytes={:?}", message));
+                }
+                if feedback_state::is_korg_studio_scene_change(message) {
+                    scene_changed.store(true, Ordering::Release);
+                    return;
                 }
                 if let Some(event) = parse_midi_message(&event_device_id, message) {
                     log_midi_input_if_needed(&event, message);
@@ -306,6 +320,8 @@ impl MidiManager {
             input_connection_suspect_reason: None,
             input_inventory_generation: inventory_generation("input"),
             last_input_seen_at_ms,
+            resync_requested,
+            periodic_feedback: false,
         })
     }
 
@@ -330,6 +346,9 @@ impl MidiManager {
             .input_routes
             .values()
             .any(|other| other.output_device_id == output_device_id);
+        if let Some(output) = self.output_routes.get_mut(&output_device_id) {
+            output.feedback.forget_input(input_device_id);
+        }
         if !still_referenced {
             self.output_routes.remove(&output_device_id);
         }

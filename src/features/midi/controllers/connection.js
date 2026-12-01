@@ -91,6 +91,7 @@ export function createConnection({
         route.outputDeviceId === other.outputDeviceId &&
         route.inputDeviceName === other.inputDeviceName &&
         route.outputDeviceName === other.outputDeviceName &&
+        route.periodicFeedback === other.periodicFeedback &&
         (route.enabled !== false) === (other.enabled !== false)
       );
     });

@@ -189,14 +189,6 @@ impl MidiManager {
         }
     }
 
-    pub(super) fn mark_output_suspect(&mut self, output_device_id: &str, reason: &str) {
-        let Some(route) = self.output_routes.get_mut(output_device_id) else {
-            return;
-        };
-        route.connection_suspect = true;
-        route.connection_suspect_reason = Some(reason.to_string());
-    }
-
     pub(super) fn mark_input_suspect(
         &mut self,
         input_device_id: &str,

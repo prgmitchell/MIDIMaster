@@ -95,7 +95,13 @@ fn set_active_profile_state(
         previous_bindings
     };
 
+    if let Ok(mut midi) = state.midi.lock() {
+        midi.clear_feedback_history();
+    }
     feedback::reconcile_assign_feedback_outputs(state, &previous_bindings, &profile.bindings);
+    if let Ok(mut midi) = state.midi.lock() {
+        midi.retire_feedback_cleanup();
+    }
 
     if let Ok(mut values) = state.binding_action_values.lock() {
         values.clear();

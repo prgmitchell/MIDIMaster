@@ -402,19 +402,6 @@ fn xtouch_mini_standard_ring_value(normalized_value: f32) -> u16 {
     (value * 13.0).ceil().clamp(1.0, 13.0) as u16
 }
 
-pub(super) fn send_feedback_messages<F, E>(
-    messages: &[Vec<u8>],
-    mut send: F,
-) -> std::result::Result<(), E>
-where
-    F: FnMut(&[u8]) -> std::result::Result<(), E>,
-{
-    for message in messages {
-        send(message)?;
-    }
-    Ok(())
-}
-
 pub(super) fn parse_midi_message(device_id: &str, message: &[u8]) -> Option<MidiEvent> {
     if message.is_empty() {
         return None;

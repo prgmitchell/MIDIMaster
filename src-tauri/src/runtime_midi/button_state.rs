@@ -52,7 +52,8 @@ pub(super) fn send_activity_button_light_hold_feedback(
         }
     }
     if let Ok(mut midi) = midi.lock() {
-        let _ = midi.send_binding_light_feedback(binding, 1.0);
+        let _ =
+            midi.with_forced_feedback(true, |midi| midi.send_binding_light_feedback(binding, 1.0));
     }
 }
 
@@ -192,7 +193,9 @@ pub(super) fn schedule_latched_button_feedback_resend(
         if let Ok(feedback) = feedback_values.lock() {
             let current_value = feedback.get(&key).copied().unwrap_or(0.0);
             if let Ok(mut midi) = midi.lock() {
-                let _ = midi.send_binding_light_feedback(&binding, current_value);
+                let _ = midi.with_forced_feedback(true, |midi| {
+                    midi.send_binding_light_feedback(&binding, current_value)
+                });
             }
         }
     });

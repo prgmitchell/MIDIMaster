@@ -41,6 +41,20 @@ impl FeedbackControlKey {
     }
 }
 
+/// Acquire locks in route-reconciliation order. A late poll for a previous
+/// profile must never repopulate the hardware state after the profile changes.
+pub(crate) fn midi_for_profile<'a>(
+    state: &'a AppState,
+    expected: Option<&std::sync::Arc<crate::profile_snapshot::ProfileSnapshot>>,
+) -> Option<std::sync::MutexGuard<'a, crate::midi::MidiManager>> {
+    let active = state.active_profile.lock().ok()?;
+    match (active.as_ref(), expected) {
+        (Some(a), Some(b)) if std::sync::Arc::ptr_eq(a, b) => state.midi.lock().ok(),
+        (None, None) => state.midi.lock().ok(),
+        _ => None,
+    }
+}
+
 pub struct FeedbackSendOptions<'a> {
     pub value: f32,
     pub silent: bool,
@@ -264,13 +278,15 @@ pub fn send_feedback_to_control(
 
     if !user_active || options.force_hardware_feedback {
         if let Ok(mut midi) = state.midi.lock() {
-            let _ = midi.send_feedback(
-                &control.device_id,
-                control.channel,
-                control.controller,
-                options.value,
-                control.msg_type.clone(),
-            );
+            midi.with_forced_feedback(options.force_hardware_feedback, |midi| {
+                let _ = midi.send_feedback(
+                    &control.device_id,
+                    control.channel,
+                    control.controller,
+                    options.value,
+                    control.msg_type.clone(),
+                );
+            });
         }
     }
 }
@@ -318,24 +334,26 @@ pub fn send_button_light_feedback_to_binding(
 
     if !user_active || options.force_hardware_feedback {
         if let Ok(mut midi) = state.midi.lock() {
-            let _ = midi.send_feedback(
-                &output_control.device_id,
-                output_control.channel,
-                output_control.controller,
-                options.value,
-                output_control.msg_type,
-            );
-            if let Some(primary_control) =
-                primary_button_light_suppression_control(binding, &output_key)
-            {
+            midi.with_forced_feedback(options.force_hardware_feedback, |midi| {
                 let _ = midi.send_feedback(
-                    &primary_control.device_id,
-                    primary_control.channel,
-                    primary_control.controller,
-                    0.0,
-                    primary_control.msg_type,
+                    &output_control.device_id,
+                    output_control.channel,
+                    output_control.controller,
+                    options.value,
+                    output_control.msg_type,
                 );
-            }
+                if let Some(primary_control) =
+                    primary_button_light_suppression_control(binding, &output_key)
+                {
+                    let _ = midi.send_feedback(
+                        &primary_control.device_id,
+                        primary_control.channel,
+                        primary_control.controller,
+                        0.0,
+                        primary_control.msg_type,
+                    );
+                }
+            });
         }
     }
 }
@@ -386,7 +404,9 @@ pub fn send_feedback_to_binding(
 
     if !user_active || options.force_hardware_feedback {
         if let Ok(mut midi) = state.midi.lock() {
-            let _ = midi.send_binding_feedback(binding, options.value);
+            midi.with_forced_feedback(options.force_hardware_feedback, |midi| {
+                let _ = midi.send_binding_feedback(binding, options.value);
+            });
         }
     }
 }

@@ -657,6 +657,8 @@
   "midi.noActiveDevice": "Geen actief",
   "midi.loadingDevices": "Apparaten laden…",
   "midi.duplicateInputRoute": "Elke MIDI-invoer kan maar één keer verschijnen.",
+  "midi.periodicFeedback": "Feedback elke 10 s vernieuwen",
+  "midi.resyncFeedback": "Feedback opnieuw synchroniseren",
   "midi.sharedOutput": "Delen",
   "midi.disabled": "Uitgeschakeld",
   "midi.notSelected": "Niet geselecteerd",

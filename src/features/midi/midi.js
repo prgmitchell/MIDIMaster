@@ -234,6 +234,8 @@ export function createMidiFeature({
   });
 
   const { updateRouteFromSelect, renderRoutesPopover } = createRouteEditor({
+    resyncFeedback: (inputDeviceId) => invoke("resync_midi_feedback", { inputDeviceId }),
+    connectedRoutes: () => connection.connectedRoutes,
     applyRoutes: (...args) => applyRoutes(...args),
     buildRouteSelect,
     closeRoutesPopover,

@@ -38,6 +38,7 @@ export function routesFromResolvedPreferences(resolvedRoutes) {
         return route.preference;
       }
       return {
+        ...route.preference,
         inputDeviceId: route.inputMatch.id,
         outputDeviceId: route.outputMatch.id,
         inputDeviceName: route.inputMatch.name || route.preference?.inputDeviceName,

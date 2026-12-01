@@ -95,8 +95,13 @@ impl MidiManager {
                 ));
             }
         }
+        self.feedback_revision = self.feedback_revision.wrapping_add(1);
         match self.output_routes.get_mut(output_device_id) {
             Some(route) => {
+                if route.output_device_name != output_port_name {
+                    route.feedback = OutputFeedback::default();
+                }
+                route.feedback.invalidate(None);
                 route.output_connection = Some(output_connection);
                 route.output_device_name = output_port_name.clone();
                 route.reconnect_failures = 0;
@@ -106,6 +111,7 @@ impl MidiManager {
                 self.output_routes.insert(
                     output_device_id.to_string(),
                     MidiOutputRoute {
+                        feedback: OutputFeedback::default(),
                         output_connection: Some(output_connection),
                         output_device_name: output_port_name.clone(),
                         last_reconnect_attempt: None,

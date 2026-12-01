@@ -144,6 +144,8 @@ export function createRoutePopover({
         "M18 16h4",
       ],
       close: ["M18 6 6 18", "M6 6l12 12"],
+      clock: ["M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z", "M12 7v5l3 2"],
+      resync: ["M3 11a9 9 0 0 1 15-5l3 3", "M21 4v5h-5", "M21 13a9 9 0 0 1-15 5l-3-3", "M3 20v-5h5"],
       trash: ["M3 6h18", "M8 6V4h8v2", "M6 6l1 15h10l1-15", "M10 11v6", "M14 11v6"],
     };
 
@@ -164,7 +166,7 @@ export function createRoutePopover({
     if (!routeView.routesPopoverEl || !routeView.routesButtonEl) return;
     const rect = routeView.routesButtonEl.getBoundingClientRect();
     const viewportPadding = 16;
-    const popoverWidth = Math.min(520, Math.max(0, window.innerWidth - viewportPadding * 2));
+    const popoverWidth = routeView.routesPopoverEl.offsetWidth;
     const maxLeft = Math.max(viewportPadding, window.innerWidth - popoverWidth - viewportPadding);
     const left = Math.max(viewportPadding, Math.min(rect.left, maxLeft));
     routeView.routesPopoverEl.style.top = `${Math.round(rect.bottom + 8)}px`;

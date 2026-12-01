@@ -4,6 +4,8 @@ import { routesFromResolvedPreferences } from "../route_policy.js";
 /** route editor workflow. */
 export function createRouteEditor({
   applyRoutes,
+  resyncFeedback,
+  connectedRoutes,
   buildRouteSelect,
   closeRoutesPopover,
   currentRoutesForSave,
@@ -24,6 +26,16 @@ export function createRouteEditor({
   function markRouteEditorDirty(routes) {
     routeEditor.replace(routes);
     renderRoutesPopover();
+  }
+
+  function iconButton(icon, label) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "midi-route-icon-button";
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    setIconButton(button, icon);
+    return button;
   }
 
   function updateRouteFromSelect(index, kind, value) {
@@ -136,6 +148,7 @@ export function createRouteEditor({
     syncRoutesPopoverPosition();
     const routes = currentRoutesForSave();
     const outputCounts = sharedOutputCounts(routes);
+    const focusedId = routeView.routesPopoverEl.contains(document.activeElement) && document.activeElement.id;
     routeView.routesPopoverEl.innerHTML = "";
 
     const header = document.createElement("div");
@@ -145,13 +158,9 @@ export function createRouteEditor({
     title.textContent = t("midi.routes");
     const actions = document.createElement("div");
     actions.className = "midi-routes-actions";
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "midi-route-icon-button";
-    close.title = t("common.close");
-    close.setAttribute("aria-label", t("common.close"));
+    const close = iconButton("close", t("common.close"));
+    close.id = "midi-routes-close";
     close.disabled = routeView.routeEditorApplyInFlight;
-    setIconButton(close, "close");
     close.addEventListener("click", closeRoutesPopover);
     actions.appendChild(close);
     header.appendChild(title);
@@ -169,21 +178,13 @@ export function createRouteEditor({
       const columnHeader = document.createElement("div");
       columnHeader.className = "midi-route-column-header";
       columnHeader.setAttribute("aria-hidden", "true");
-      columnHeader.appendChild(document.createElement("span"));
-
-      const selectLabels = document.createElement("div");
-      selectLabels.className = "midi-route-select-labels";
       const inputLabel = document.createElement("span");
       inputLabel.className = "midi-route-column-label";
       inputLabel.textContent = t("topbar.inputDevice");
       const outputLabel = document.createElement("span");
       outputLabel.className = "midi-route-column-label";
       outputLabel.textContent = t("topbar.outputDevice");
-      selectLabels.appendChild(inputLabel);
-      selectLabels.appendChild(outputLabel);
-      columnHeader.appendChild(selectLabels);
-      columnHeader.appendChild(document.createElement("span"));
-      columnHeader.appendChild(document.createElement("span"));
+      columnHeader.append(inputLabel, outputLabel);
       body.appendChild(columnHeader);
     }
 
@@ -197,6 +198,8 @@ export function createRouteEditor({
       enableLabel.className = "plugins-toggle midi-route-enable";
       const enable = document.createElement("input");
       enable.type = "checkbox";
+      enable.id = `midi-route-enabled-${index}`;
+      enable.setAttribute("aria-label", `${t("settings.enabled")} · ${route.inputDeviceName}`);
       enable.checked = route.enabled !== false;
       enable.disabled = routeView.routeEditorApplyInFlight;
       enable.addEventListener("change", () => setRouteEnabled(index, enable.checked));
@@ -206,31 +209,37 @@ export function createRouteEditor({
       enableLabel.appendChild(enableUi);
       row.appendChild(enableLabel);
 
-      const selects = document.createElement("div");
-      selects.className = "midi-route-selects";
-      selects.appendChild(buildRouteSelect("input", route, index));
-      selects.appendChild(buildRouteSelect("output", route, index));
-      row.appendChild(selects);
+      const shared = (outputCounts.get(route.outputDeviceId) || 0) > 1;
+      row.append(buildRouteSelect("input", route, index), buildRouteSelect("output", route, index, shared));
 
-      const badges = document.createElement("div");
-      badges.className = "midi-route-badges";
-      if ((outputCounts.get(route.outputDeviceId) || 0) > 1) {
-        const shared = document.createElement("span");
-        shared.className = "midi-route-badge";
-        shared.textContent = t("midi.sharedOutput");
-        badges.appendChild(shared);
-      }
-      row.appendChild(badges);
-
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "midi-route-icon-button is-danger";
-      remove.title = t("midi.removeRoute");
-      remove.setAttribute("aria-label", t("midi.removeRoute"));
+      const periodic = iconButton("clock", t("midi.periodicFeedback"));
+      periodic.id = `midi-route-periodic-${index}`;
+      periodic.setAttribute("aria-pressed", String(route.periodicFeedback === true));
+      periodic.disabled = routeView.routeEditorApplyInFlight;
+      periodic.addEventListener("click", () => {
+        const drafts = currentRoutesForSave();
+        drafts[index] = { ...drafts[index], periodicFeedback: !drafts[index].periodicFeedback };
+        markRouteEditorDirty(drafts);
+      });
+      const resync = iconButton("resync", t("midi.resyncFeedback"));
+      resync.id = `midi-route-resync-${index}`;
+      resync.disabled = routeView.routeEditorApplyInFlight || routeEditor.isDirty() || !connectedRoutes().some((r) =>
+        r.inputDeviceId === route.inputDeviceId && r.outputDeviceId === route.outputDeviceId);
+      resync.addEventListener("click", async () => {
+        try {
+          await resyncFeedback(route.inputDeviceId);
+        } catch (error) {
+          if (elements.midiStatus) elements.midiStatus.textContent = t("midi.error", { message: error });
+        }
+      });
+      const remove = iconButton("trash", t("midi.removeRoute"));
+      remove.classList.add("is-danger");
       remove.disabled = routeView.routeEditorApplyInFlight;
-      setIconButton(remove, "trash");
       remove.addEventListener("click", () => removeRoute(index));
-      row.appendChild(remove);
+      const rowActions = document.createElement("div");
+      rowActions.className = "midi-route-actions";
+      rowActions.append(periodic, resync, remove);
+      row.appendChild(rowActions);
       body.appendChild(row);
     });
     routeView.routesPopoverEl.appendChild(body);
@@ -241,12 +250,14 @@ export function createRouteEditor({
     routeActions.className = "midi-routes-footer-group";
     const add = document.createElement("button");
     add.type = "button";
+    add.id = "midi-routes-add";
     add.className = "midi-route-action-button secondary-action";
     add.textContent = t("midi.addRoute");
     add.disabled = routeView.routeEditorApplyInFlight;
     add.addEventListener("click", addRoute);
     const disableAll = document.createElement("button");
     disableAll.type = "button";
+    disableAll.id = "midi-routes-disable-all";
     disableAll.className = "midi-route-action-button secondary-action";
     disableAll.textContent = t("midi.disconnectAll");
     disableAll.disabled =
@@ -259,12 +270,14 @@ export function createRouteEditor({
     commitActions.className = "midi-routes-footer-group";
     const cancel = document.createElement("button");
     cancel.type = "button";
+    cancel.id = "midi-routes-cancel";
     cancel.className = "midi-route-action-button secondary-action";
     cancel.textContent = t("common.cancel");
     cancel.disabled = routeView.routeEditorApplyInFlight;
     cancel.addEventListener("click", () => closeRoutesPopover());
     const apply = document.createElement("button");
     apply.type = "button";
+    apply.id = "midi-routes-apply";
     apply.className = "midi-route-action-button primary-action";
     apply.textContent = t("midi.applyChanges");
     apply.disabled = routeView.routeEditorApplyInFlight || !routeEditor.isDirty();
@@ -275,6 +288,7 @@ export function createRouteEditor({
     footer.appendChild(routeActions);
     footer.appendChild(commitActions);
     routeView.routesPopoverEl.appendChild(footer);
+    if (focusedId) document.getElementById(focusedId)?.focus({ preventScroll: true });
   }
 
   return { updateRouteFromSelect, renderRoutesPopover };

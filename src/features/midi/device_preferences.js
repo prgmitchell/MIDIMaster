@@ -26,6 +26,7 @@ export function midiRoutesEqual(left, right) {
       && route.outputDeviceId === other.outputDeviceId
       && route.inputDeviceName === other.inputDeviceName
       && route.outputDeviceName === other.outputDeviceName
+      && route.periodicFeedback === other.periodicFeedback
       && route.enabled === other.enabled
     );
   });

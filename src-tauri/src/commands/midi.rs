@@ -57,6 +57,7 @@ fn route_status_json(routes: &[MidiDeviceRoute]) -> Vec<serde_json::Value> {
                 "inputDeviceName": route.input_device_name.as_deref().unwrap_or_default(),
                 "outputDeviceName": route.output_device_name.as_deref().unwrap_or_default(),
                 "enabled": route.enabled,
+                "periodicFeedback": route.periodic_feedback,
             })
         })
         .collect()
@@ -71,6 +72,7 @@ fn routes_from_pairs(pairs: Vec<(String, String)>) -> Vec<MidiDeviceRoute> {
             input_device_name: None,
             output_device_name: None,
             enabled: true,
+            periodic_feedback: false,
         })
         .collect()
 }
@@ -172,6 +174,7 @@ pub fn start_midi_device(
         input_device_name: None,
         output_device_name: None,
         enabled: true,
+        periodic_feedback: false,
     };
     start_midi_device_routes(app, state, vec![route], None, None, None)
 }
@@ -364,6 +367,16 @@ pub fn start_midi_device_routes(
         complete,
         profile: candidate,
     })
+}
+
+#[tauri::command]
+pub fn resync_midi_feedback(state: State<AppState>, input_device_id: String) -> Result<(), String> {
+    state
+        .midi
+        .lock()
+        .map_err(|_| "Lock poisoned".to_owned())?
+        .request_feedback_resync(&input_device_id)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

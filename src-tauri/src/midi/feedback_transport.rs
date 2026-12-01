@@ -85,7 +85,13 @@ impl MidiManager {
         binding: &Binding,
         level: f32,
     ) -> Result<()> {
-        self.send_resolved_binding_feedback(binding, self.led_feedback_send(binding, level))
+        let send = self.led_feedback_send(binding, level);
+        let meter = send
+            .as_ref()
+            .is_some_and(|s| s.msg_type == MidiMessageType::ChannelPressure);
+        self.with_forced_feedback(meter, |midi| {
+            midi.send_resolved_binding_feedback(binding, send)
+        })
     }
 
     pub fn send_binding_feedback_position(
@@ -242,24 +248,17 @@ impl MidiManager {
             &output_device_name,
         );
 
-        let mut send_success = false;
-        if let Some(route) = self.output_routes.get_mut(&output_device_id) {
-            if route
-                .output_connection
-                .as_mut()
-                .map(|connection| {
-                    send_feedback_messages(&feedback.physical_messages, |message| {
-                        connection.send(message)
-                    })
-                    .is_ok()
-                })
-                .unwrap_or(false)
-            {
-                send_success = true;
-                Self::clear_output_suspect(route);
-            }
-        }
-        if send_success {
+        let output = self
+            .output_routes
+            .get_mut(&output_device_id)
+            .expect("resolved output");
+        if output.feedback.stage(
+            &route_input_device_id,
+            controller,
+            &feedback.physical_messages,
+            self.force_feedback,
+        ) {
+            self.flush_output_feedback(&output_device_id)?;
             log_feedback_sent_if_needed(
                 &route_input_device_id,
                 &output_device_id,
@@ -269,229 +268,72 @@ impl MidiManager {
                 &feedback,
             );
         }
+        Ok(())
+    }
 
-        if !send_success {
-            self.mark_output_suspect(&output_device_id, "output_send_failed");
-            if let Some(route) = self.output_routes.get_mut(&output_device_id) {
-                let should_attempt = route.reconnect_ready(Instant::now());
-                let reconnect_failures = route.reconnect_failures;
-
-                if !should_attempt {
-                    if should_log_reconnect_skipped(
-                        &mut route.last_reconnect_skipped_log,
-                        Instant::now(),
-                        OUTPUT_RECONNECT_SKIPPED_LOG_INTERVAL,
-                    ) {
-                        run_logger::warn(
-                                "midi",
-                                "output_reconnect_skipped",
-                                &format!(
-                                    "feedback_protocol={} output_device_id={} output_device_name={} cooldown_ready={} reconnect_failures={} fast_attempts={} logical_channel={} logical_controller={} logical_msg_type={:?} physical_channel={} physical_controller={} physical_msg_type={:?} normalized_value={:.4} logical_raw_midi_value={} physical_raw_midi_value={} logical_bytes_hex={} physical_bytes_hex={}",
-                                    feedback.protocol,
-                                    output_device_id,
-                                    output_device_name,
-                                    should_attempt,
-                                    reconnect_failures,
-                                    OUTPUT_RECONNECT_FAST_ATTEMPTS,
-                                    channel,
-                                    controller,
-                                    msg_type,
-                                    feedback.physical_channel,
-                                    feedback.physical_controller,
-                                    feedback.physical_msg_type,
-                                    feedback.normalized_value,
-                                    feedback.logical_raw_midi_value,
-                                    feedback.physical_raw_midi_value,
-                                    format_midi_bytes(&feedback.logical_bytes),
-                                    format_midi_bytes(&feedback.physical_bytes)
-                                ),
-                            );
-                    }
+    pub(super) fn flush_output_feedback(&mut self, output_id: &str) -> Result<()> {
+        let route = self
+            .output_routes
+            .get_mut(output_id)
+            .ok_or_else(|| anyhow!("MIDI output is disconnected"))?;
+        if !route.connection_suspect {
+            if let Some(connection) = &mut route.output_connection {
+                if route.feedback.flush(|bytes| connection.send(bytes)).is_ok() {
                     return Ok(());
                 }
-
-                route.last_reconnect_attempt = Some(std::time::Instant::now());
-                route.last_reconnect_skipped_log = None;
-            } else {
-                return Ok(());
-            };
-            run_logger::warn(
-                "midi",
-                "output_send_failed",
-                &format!(
-                    "feedback_protocol={} output_device_id={} output_device_name={} logical_channel={} logical_controller={} logical_msg_type={:?} physical_channel={} physical_controller={} physical_msg_type={:?} normalized_value={:.4} logical_raw_midi_value={} physical_raw_midi_value={} logical_bytes_hex={} physical_bytes_hex={} action=attempting_reconnect",
-                    feedback.protocol,
-                    output_device_id,
-                    output_device_name,
-                    channel,
-                    controller,
-                    msg_type,
-                    feedback.physical_channel,
-                    feedback.physical_controller,
-                    feedback.physical_msg_type,
-                    feedback.normalized_value,
-                    feedback.logical_raw_midi_value,
-                    feedback.physical_raw_midi_value,
-                    format_midi_bytes(&feedback.logical_bytes),
-                    format_midi_bytes(&feedback.physical_bytes)
-                ),
-            );
-
-            if let Some(route) = self.output_routes.get_mut(&output_device_id) {
-                route.output_connection = None;
-            }
-            match self.ensure_output_connected(&output_device_id, Some(&output_device_name)) {
-                Ok(_) => {
-                    run_logger::info(
-                        "midi",
-                        "output_reconnected",
-                        &format!("output_device_id={}", output_device_id),
-                    );
-                    if let Some(route) = self.output_routes.get_mut(&output_device_id) {
-                        let retry_error = route
-                            .output_connection
-                            .as_mut()
-                            .and_then(|connection| {
-                                send_feedback_messages(&feedback.physical_messages, |message| {
-                                    connection.send(message)
-                                })
-                                .err()
-                                .map(|error| error.to_string())
-                            })
-                            .or_else(|| {
-                                if route.output_connection.is_none() {
-                                    Some("output not connected".to_string())
-                                } else {
-                                    None
-                                }
-                            });
-                        if let Some(e) = retry_error {
-                            route.connection_suspect = true;
-                            route.connection_suspect_reason =
-                                Some("output_retry_send_failed".to_string());
-                            run_logger::error(
-                                "midi",
-                                "retry_send_failed",
-                                &format!(
-                                    "feedback_protocol={} output_device_id={} logical_channel={} logical_controller={} logical_msg_type={:?} physical_channel={} physical_controller={} physical_msg_type={:?} normalized_value={:.4} logical_raw_midi_value={} physical_raw_midi_value={} logical_bytes_hex={} physical_bytes_hex={} error={}",
-                                    feedback.protocol,
-                                    output_device_id,
-                                    channel,
-                                    controller,
-                                    msg_type,
-                                    feedback.physical_channel,
-                                    feedback.physical_controller,
-                                    feedback.physical_msg_type,
-                                    feedback.normalized_value,
-                                    feedback.logical_raw_midi_value,
-                                    feedback.physical_raw_midi_value,
-                                    format_midi_bytes(&feedback.logical_bytes),
-                                    format_midi_bytes(&feedback.physical_bytes),
-                                    e
-                                ),
-                            );
-                        } else {
-                            Self::clear_output_suspect(route);
-                            run_logger::info(
-                                "midi",
-                                "retry_send_successful",
-                                &format!(
-                                    "feedback_protocol={} output_device_id={} logical_channel={} logical_controller={} logical_msg_type={:?} physical_channel={} physical_controller={} physical_msg_type={:?} normalized_value={:.4} logical_raw_midi_value={} physical_raw_midi_value={} logical_bytes_hex={} physical_bytes_hex={}",
-                                    feedback.protocol,
-                                    output_device_id,
-                                    channel,
-                                    controller,
-                                    msg_type,
-                                    feedback.physical_channel,
-                                    feedback.physical_controller,
-                                    feedback.physical_msg_type,
-                                    feedback.normalized_value,
-                                    feedback.logical_raw_midi_value,
-                                    feedback.physical_raw_midi_value,
-                                    format_midi_bytes(&feedback.logical_bytes),
-                                    format_midi_bytes(&feedback.physical_bytes)
-                                ),
-                            );
-                            log_feedback_sent_if_needed(
-                                &route_input_device_id,
-                                &output_device_id,
-                                channel,
-                                controller,
-                                &msg_type,
-                                &feedback,
-                            );
-                        }
-                    }
-                }
-                Err(e) => {
-                    let failures =
-                        if let Some(route) = self.output_routes.get_mut(&output_device_id) {
-                            route.connection_suspect = true;
-                            route.connection_suspect_reason =
-                                Some("output_reconnect_failed".to_string());
-                            route.reconnect_failures = route.reconnect_failures.saturating_add(1);
-                            route.reconnect_failures
-                        } else {
-                            self.output_routes.insert(
-                                output_device_id.clone(),
-                                MidiOutputRoute {
-                                    output_connection: None,
-                                    output_device_name: output_device_name.clone(),
-                                    last_reconnect_attempt: Some(std::time::Instant::now()),
-                                    last_reconnect_skipped_log: None,
-                                    reconnect_failures: 1,
-                                    connection_suspect: true,
-                                    connection_suspect_reason: Some(
-                                        "output_reconnect_failed".to_string(),
-                                    ),
-                                },
-                            );
-                            1
-                        };
-                    if failures >= OUTPUT_RECONNECT_FAST_ATTEMPTS {
-                        run_logger::warn(
-                            "midi",
-                            "output_reconnect_backoff",
-                            &format!(
-                                "feedback_protocol={} output_device_id={} attempts={} logical_channel={} logical_controller={} logical_msg_type={:?} physical_channel={} physical_controller={} physical_msg_type={:?} physical_raw_midi_value={} physical_bytes_hex={} error={}",
-                                feedback.protocol,
-                                output_device_id,
-                                failures,
-                                channel,
-                                controller,
-                                msg_type,
-                                feedback.physical_channel,
-                                feedback.physical_controller,
-                                feedback.physical_msg_type,
-                                feedback.physical_raw_midi_value,
-                                format_midi_bytes(&feedback.physical_bytes),
-                                e
-                            ),
-                        );
-                    } else {
-                        run_logger::warn(
-                            "midi",
-                            "output_reconnect_failed",
-                            &format!(
-                                "feedback_protocol={} output_device_id={} attempt={} logical_channel={} logical_controller={} logical_msg_type={:?} physical_channel={} physical_controller={} physical_msg_type={:?} physical_raw_midi_value={} physical_bytes_hex={} error={}",
-                                feedback.protocol,
-                                output_device_id,
-                                failures,
-                                channel,
-                                controller,
-                                msg_type,
-                                feedback.physical_channel,
-                                feedback.physical_controller,
-                                feedback.physical_msg_type,
-                                feedback.physical_raw_midi_value,
-                                format_midi_bytes(&feedback.physical_bytes),
-                                e
-                            ),
-                        );
-                    }
-                }
+                route.connection_suspect = true;
+                route.connection_suspect_reason = Some("output_send_failed".to_owned());
+                run_logger::warn("midi", "output_send_failed", output_id);
             }
         }
-        Ok(())
+        let now = Instant::now();
+        if !route.reconnect_ready(now) {
+            if should_log_reconnect_skipped(
+                &mut route.last_reconnect_skipped_log,
+                now,
+                OUTPUT_RECONNECT_SKIPPED_LOG_INTERVAL,
+            ) {
+                run_logger::warn("midi", "output_reconnect_skipped", output_id);
+            }
+            return Err(anyhow!("MIDI output {output_id} is awaiting reconnection"));
+        }
+        let name = route.output_device_name.clone();
+        let failures = route.reconnect_failures;
+        route.last_reconnect_attempt = Some(now);
+        route.output_connection = None;
+        let result = self
+            .ensure_output_connected(output_id, Some(&name))
+            .and_then(|()| {
+                let route = self
+                    .output_routes
+                    .get_mut(output_id)
+                    .expect("reconnected output");
+                let connection = route
+                    .output_connection
+                    .as_mut()
+                    .ok_or_else(|| anyhow!("MIDI output is disconnected"))?;
+                route
+                    .feedback
+                    .flush(|bytes| connection.send(bytes))
+                    .map_err(|e| anyhow!("{e}"))
+            });
+        match &result {
+            Ok(()) => run_logger::info("midi", "output_reconnected", output_id),
+            Err(error) => {
+                let route = self
+                    .output_routes
+                    .get_mut(output_id)
+                    .expect("retained output");
+                route.connection_suspect = true;
+                route.connection_suspect_reason = Some("output_reconnect_failed".to_owned());
+                route.reconnect_failures = failures.saturating_add(1);
+                run_logger::warn(
+                    "midi",
+                    "output_reconnect_failed",
+                    &format!("output={output_id} error={error}"),
+                );
+            }
+        }
+        result
     }
 }

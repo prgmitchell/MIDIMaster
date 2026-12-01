@@ -1,7 +1,7 @@
 use crate::bindings::BindingKey;
 use crate::feedback;
 use crate::midi_event_queue::log_queue_stats;
-use crate::model::{BindingTarget, Profile, SessionInfo};
+use crate::model::{BindingTarget, SessionInfo};
 use crate::run_logger;
 use crate::AppState;
 use std::collections::HashMap;
@@ -15,11 +15,10 @@ use tokio::time::sleep;
 const MIDI_QUEUE_BATCH_DELAY: Duration = Duration::from_millis(4);
 const FEEDBACK_SYNC_INTERVAL: Duration = Duration::from_millis(750);
 const FOCUS_FEEDBACK_SYNC_INTERVAL: Duration = Duration::from_millis(250);
-const FULL_FEEDBACK_RESEND_INTERVAL: Duration = Duration::from_secs(10);
+const OPTIONAL_FEEDBACK_RESEND_INTERVAL: Duration = Duration::from_secs(10);
 const LEARN_COMMIT_CHECK_INTERVAL: Duration = Duration::from_millis(25);
 const OSD_HIDE_CHECK_INTERVAL: Duration = Duration::from_millis(100);
 const IDLE_BACKGROUND_INTERVAL: Duration = Duration::from_secs(1);
-const MIDI_FEEDBACK_EPSILON: f32 = 0.005;
 
 static MIDI_EVENT_QUEUE_NOTIFY: OnceLock<Arc<tokio::sync::Notify>> = OnceLock::new();
 
@@ -75,38 +74,13 @@ fn profile_has_focus_target(profile: &crate::model::Profile) -> bool {
     })
 }
 
-fn feedback_context_signature(profile: &Profile, active_routes: Vec<(String, String)>) -> String {
-    let binding_ids = profile
-        .bindings
-        .iter()
-        .map(|binding| binding.id.as_str())
-        .collect::<Vec<_>>()
-        .join("|");
-    let active_routes = active_routes
-        .into_iter()
-        .map(|(input, output)| format!("{}->{}", input, output))
-        .collect::<Vec<_>>()
-        .join("|");
-
-    format!("{}:{}:{}", profile.name, active_routes, binding_ids)
-}
-
 fn should_send_feedback(
-    last_sent_feedback: &mut HashMap<BindingKey, f32>,
+    last_sent_feedback: &mut HashMap<(String, BindingKey), f32>,
+    binding_id: &str,
     key: BindingKey,
     value: f32,
-    force: bool,
 ) -> bool {
-    if !force {
-        if let Some(previous) = last_sent_feedback.get(&key) {
-            if (previous - value).abs() < MIDI_FEEDBACK_EPSILON {
-                return false;
-            }
-        }
-    }
-
-    last_sent_feedback.insert(key, value);
-    true
+    last_sent_feedback.insert((binding_id.to_owned(), key), value) != Some(value)
 }
 
 // The reconciliation gate covers draining and applying the whole batch, not
@@ -241,17 +215,16 @@ pub(crate) fn spawn_feedback_refresh_loop(
         let mut last_feedback_sync = Instant::now()
             .checked_sub(FEEDBACK_SYNC_INTERVAL)
             .unwrap_or_else(Instant::now);
-        let mut last_full_feedback_resend = Instant::now()
-            .checked_sub(FULL_FEEDBACK_RESEND_INTERVAL)
-            .unwrap_or_else(Instant::now);
+        let mut last_periodic_feedback = Instant::now();
         let mut last_learn_commit_check = Instant::now()
             .checked_sub(LEARN_COMMIT_CHECK_INTERVAL)
             .unwrap_or_else(Instant::now);
         let mut last_osd_hide_check = Instant::now()
             .checked_sub(OSD_HIDE_CHECK_INTERVAL)
             .unwrap_or_else(Instant::now);
-        let mut last_feedback_context = String::new();
-        let mut last_sent_feedback: HashMap<BindingKey, f32> = HashMap::new();
+        let mut last_feedback_context = Default::default();
+        let mut last_profile = None;
+        let mut last_sent_feedback: HashMap<(String, BindingKey), f32> = HashMap::new();
 
         loop {
             if shutdown_requested(&shutdown) {
@@ -294,22 +267,25 @@ pub(crate) fn spawn_feedback_refresh_loop(
                     }
                     state.solo.reconcile(&state);
 
-                    let active_routes = state
+                    let context = state
                         .midi
                         .lock()
-                        .map(|midi| midi.active_routes())
+                        .map(|midi| midi.feedback_context())
                         .unwrap_or_default();
-                    let context = feedback_context_signature(profile, active_routes);
-                    let context_changed = context != last_feedback_context;
+                    let context_changed = context != last_feedback_context
+                        || last_profile
+                            .as_ref()
+                            .is_none_or(|old| !Arc::ptr_eq(old, profile));
+                    last_profile = Some(Arc::clone(profile));
                     if context_changed {
                         last_feedback_context = context;
                         last_sent_feedback.clear();
                     }
 
-                    let force_feedback_resend = context_changed
-                        || last_full_feedback_resend.elapsed() >= FULL_FEEDBACK_RESEND_INTERVAL;
-                    if force_feedback_resend {
-                        last_full_feedback_resend = loop_started;
+                    let periodic =
+                        last_periodic_feedback.elapsed() >= OPTIONAL_FEEDBACK_RESEND_INTERVAL;
+                    if periodic {
+                        last_periodic_feedback = loop_started;
                     }
 
                     let feedback_snapshot = state.sync_feedback_values(profile);
@@ -331,7 +307,7 @@ pub(crate) fn spawn_feedback_refresh_loop(
                         .map(|values| values.clone())
                         .unwrap_or_default();
 
-                    if let Ok(mut midi) = state.midi.lock() {
+                    if let Some(mut midi) = feedback::midi_for_profile(&state, Some(profile)) {
                         for binding in &profile.bindings {
                             let key = BindingKey::from_binding(binding);
                             if binding.has_value_feedback() {
@@ -341,9 +317,9 @@ pub(crate) fn spawn_feedback_refresh_loop(
                                             .to_binding_key();
                                     if should_send_feedback(
                                         &mut last_sent_feedback,
+                                        &binding.id,
                                         output_key,
                                         volume,
-                                        force_feedback_resend,
                                     ) {
                                         if binding.is_button_binding() {
                                             let _ =
@@ -354,31 +330,53 @@ pub(crate) fn spawn_feedback_refresh_loop(
                                     }
                                 }
                             }
-                            for (assign_control, assign_value) in
-                                feedback::assign_buttons_feedback(binding)
+                            let modifiers =
+                                binding
+                                    .modifier_controls()
+                                    .filter_map(|(kind, control, _)| {
+                                        let address =
+                                            feedback::FeedbackControlKey::from_aux(control);
+                                        let value = feedback_snapshot
+                                            .get(&address.to_binding_key())
+                                            .copied();
+                                        match kind {
+                                            crate::model::FaderModifierKind::Mute => {
+                                                value.map(|v| (address, v))
+                                            }
+                                            crate::model::FaderModifierKind::Solo => {
+                                                Some((address, value.unwrap_or(0.0)))
+                                            }
+                                            crate::model::FaderModifierKind::Assign => None,
+                                        }
+                                    });
+                            for (control, value) in feedback::assign_buttons_feedback(binding)
+                                .into_iter()
+                                .chain(modifiers)
                             {
-                                let output_key = assign_control.to_binding_key();
+                                let output_key = control.to_binding_key();
                                 if should_send_feedback(
                                     &mut last_sent_feedback,
+                                    &binding.id,
                                     output_key,
-                                    assign_value,
-                                    force_feedback_resend,
+                                    value,
                                 ) {
                                     let _ = midi.send_feedback(
-                                        &assign_control.device_id,
-                                        assign_control.channel,
-                                        assign_control.controller,
-                                        assign_value,
-                                        assign_control.msg_type,
+                                        &control.device_id,
+                                        control.channel,
+                                        control.controller,
+                                        value,
+                                        control.msg_type,
                                     );
                                 }
                             }
                         }
+                        midi.refresh_pending_feedback(periodic);
                     }
                 }
             } else {
                 last_focused_session = None;
-                last_feedback_context.clear();
+                last_feedback_context = Default::default();
+                last_profile = None;
                 last_sent_feedback.clear();
             }
 

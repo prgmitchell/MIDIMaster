@@ -657,6 +657,8 @@
   "midi.noActiveDevice": "Brak aktywności",
   "midi.loadingDevices": "Ładowanie urządzeń…",
   "midi.duplicateInputRoute": "Każde wejście MIDI może pojawić się tylko raz.",
+  "midi.periodicFeedback": "Odświeżaj stan kontrolera co 10 s",
+  "midi.resyncFeedback": "Synchronizuj ponownie",
   "midi.sharedOutput": "Wspólne",
   "midi.disabled": "Wyłączone",
   "midi.notSelected": "Nie wybrano",

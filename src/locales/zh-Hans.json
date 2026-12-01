@@ -657,6 +657,8 @@
   "midi.noActiveDevice": "无活动",
   "midi.loadingDevices": "正在加载设备…",
   "midi.duplicateInputRoute": "每个MIDI输入只能出现一次.",
+  "midi.periodicFeedback": "每 10 秒刷新一次反馈",
+  "midi.resyncFeedback": "重新同步反馈",
   "midi.sharedOutput": "共享",
   "midi.disabled": "已禁用",
   "midi.notSelected": "未选中",
