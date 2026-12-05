@@ -37,6 +37,7 @@ export async function activate(ctx) {
     applicationInfo: null,
     mixes: [],
     channels: [],
+    sounds: new Map(),
     outputDevicesState: { mainOutput: null, outputDevices: [] },
     bindings: [],
     volumeFlushTimer: null,
@@ -69,6 +70,7 @@ export async function activate(ctx) {
   function resetDisconnectedFeedback({ keepOutputs = false, disconnectedByUser = false } = {}) {
     state.mixes = [];
     state.channels = [];
+    state.sounds.clear();
     if (!keepOutputs) state.outputDevicesState = { mainOutput: null, outputDevices: [] };
     localVolumeIntentByEndpoint.clear();
     state.offlineFeedbackSent = false;
@@ -98,6 +100,7 @@ export async function activate(ctx) {
     localVolumeIntentByEndpoint.clear();
     state.mixes = [];
     state.channels = [];
+    state.sounds.clear();
     state.outputDevicesState = { mainOutput: null, outputDevices: [] };
     pendingAppInfoByWsId.clear();
     pendingRpcById.clear();

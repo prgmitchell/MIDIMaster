@@ -13,6 +13,7 @@ export function createWaveLinkCatalog(state, icon, getChannelEffects) {
   return ({ controlType, nav } = {}) => {
     if (!state.wsId || !lastStatus.connected) return [];
     const isButton = controlType === "button";
+    if (!isButton && nav?.section === "soundboards") return [];
     const rows = (items) => (Array.isArray(items) ? items : []);
     const levels = () => {
       const options = [];
@@ -115,6 +116,18 @@ export function createWaveLinkCatalog(state, icon, getChannelEffects) {
           empty: "No Wave Link effects exposed",
           options: effects,
           show: isButton,
+        },
+        {
+          key: "soundboards",
+          label: "Soundboards",
+          description: "Trigger an individual Wave Link sound.",
+          empty: "No sounds in Wave Link",
+          show: isButton && state.sounds.size > 0,
+          options: () => Array.from(state.sounds, ([id, label]) =>
+            option(label, "sound", { sound_id: id, label, action_kind: "momentary" }, [
+              { label: "Play Sound", value: "Volume", behavior: "momentary" },
+            ]),
+          ),
         },
         {
           key: "outputs",

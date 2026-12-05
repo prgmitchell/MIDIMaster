@@ -44,6 +44,7 @@ mod store_api;
 mod telemetry;
 mod virtual_audio;
 mod voicemeeter;
+mod wavelink;
 mod window_focus;
 mod windows_autostart;
 mod windows_display;
@@ -80,6 +81,7 @@ use voicemeeter::{
     voicemeeter_disconnect, voicemeeter_launch, voicemeeter_list_devices, voicemeeter_safe_command,
     voicemeeter_snapshot, voicemeeter_status, voicemeeter_write_parameters, VoicemeeterState,
 };
+use wavelink::get_wavelink_sounds;
 use ws_bridge::{get_wavelink_ws_port, ws_close, ws_open, ws_send, WsHub};
 
 #[cfg(target_os = "windows")]

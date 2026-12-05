@@ -5,6 +5,6 @@
   "api_version": "1",
   "entry": "plugin.mjs",
   "icon": "WaveLinkLogo.png",
-  "description": "Adjust Wave Link channel levels and mute states without leaving your MIDI workflow.",
+  "description": "Control Wave Link mixer levels, mute channels, and trigger soundboard sounds from your MIDI device.",
   "categories": ["Audio"]
 }

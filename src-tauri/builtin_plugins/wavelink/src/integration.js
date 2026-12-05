@@ -1,4 +1,5 @@
 import { createWaveLinkCatalog } from "./catalog.js";
+import { buttonEvent } from "../../../plugin_sources/shared/runtime.js";
 import {
   MAIN_OUTPUT_CYCLE_LABEL,
   normalizeEndpoint,
@@ -46,6 +47,14 @@ export function registerPluginIntegration({
       if (label.endsWith(" (Unavailable)")) label = label.slice(0, -" (Unavailable)".length);
       if (label.endsWith(" (Connecting...)")) label = label.slice(0, -" (Connecting...)".length);
       if (label.endsWith(" (Disconnected)")) label = label.slice(0, -" (Disconnected)".length);
+
+      if (t.kind === "sound") {
+        return {
+          label: state.sounds.get(data.sound_id) || label || "Wave Link Sound",
+          icon_data,
+          ghost: !state.wsId || !state.sounds.has(data.sound_id),
+        };
+      }
 
       if (t.kind === "channel_mix") {
         const channelName = String(data.channel_name || data.name || data.identifier || "").trim();
@@ -116,6 +125,20 @@ export function registerPluginIntegration({
       const targetCount = Number(payload?.target_count ?? 1);
       const target = payload?.target || {};
       const targetData = target?.data || {};
+      if (target.kind === "sound") {
+        if (action !== "Volume" || !state.wsId) return;
+        const pressed = buttonEvent(payload, payload.targets?.[targetIndex]) === "press";
+        if (pressed && !state.sounds.has(targetData.sound_id)) return;
+        const inputValue = pressed ? 1 : 0;
+        const [response] = await Promise.all([
+          pressed ? connection.requestJsonRpc("triggerSound", { id: targetData.sound_id }) : null,
+          bindingId && isPrimaryTarget && ctx.feedback.set(bindingId, inputValue, action, { inputValue }),
+        ]);
+        if (pressed && !response?.ok) {
+          throw new Error(response?.error?.message || "Wave Link could not trigger the sound");
+        }
+        return;
+      }
       if (action === "ToggleEffect") {
         const enabled = clamp01(value) > 0.5;
         if (!state.wsId) return;

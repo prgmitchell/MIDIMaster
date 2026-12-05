@@ -6,6 +6,7 @@ import {
   ORIGIN,
   CONNECT_TIMEOUT_MS,
   setStatus,
+  notifyTargetOptionsChanged,
 } from "./protocol.js";
 
 /** connection workflow. */
@@ -19,6 +20,29 @@ export function createConnection({
   volume,
   state,
 }) {
+  let soundsRefreshRunning = false;
+  let soundsRefreshPending = false;
+
+  async function refreshSounds() {
+    soundsRefreshPending = true;
+    if (soundsRefreshRunning) return;
+    soundsRefreshRunning = true;
+    try {
+      while (soundsRefreshPending && state.wsId && !state.disposed) {
+        soundsRefreshPending = false;
+        const wsId = state.wsId;
+        const sounds = await ctx.tauri.invoke("get_wavelink_sounds").catch(() => null);
+        if (state.wsId !== wsId || state.disposed || soundsRefreshPending || !Array.isArray(sounds)) continue;
+        state.sounds = new Map(
+          sounds.filter((sound) => sound?.id).map((sound) => [sound.id, sound.friendlyName || sound.id]),
+        );
+        notifyTargetOptionsChanged();
+      }
+    } finally {
+      soundsRefreshRunning = false;
+    }
+  }
+
   function describeFromCache(endpoint) {
     if (!endpoint) return null;
     const { identifier, mixer_id } = endpoint;
@@ -248,6 +272,14 @@ export function createConnection({
 
     // Notifications (no id)
     if (json.method) {
+      if (sourceWsId === state.wsId && state.wsId) {
+        if (json.method === "soundsChanged") {
+          void refreshSounds();
+        } else if (json.method === "soundChanged") {
+          const { id, friendlyName } = json.params || {};
+          if (friendlyName && state.sounds.get(id) !== friendlyName) void refreshSounds();
+        }
+      }
       if (json.method === "channelsChanged" || json.method === "channelChanged") {
         volume.scheduleChannelsRefresh();
       }
@@ -365,6 +397,7 @@ export function createConnection({
     setStatus(true, `Connected (:${state.connectedPort})`);
 
     await requestFullState();
+    if (state.wsId === connected.id) void refreshSounds();
     void meters?.reconcile();
     return true;
   }

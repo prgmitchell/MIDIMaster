@@ -124,6 +124,7 @@ macro_rules! command_registry {
             ws_send,
             ws_close,
             get_wavelink_ws_port,
+            get_wavelink_sounds,
             voicemeeter_connect,
             voicemeeter_disconnect,
             voicemeeter_status,

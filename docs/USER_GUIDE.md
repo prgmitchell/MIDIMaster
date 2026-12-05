@@ -136,7 +136,7 @@ Integrations show up in the target picker under an `Integrations` section.
 Examples:
 
 - OBS Studio audio input volume
-- Wave Link channel or mix volume
+- Wave Link channel or mix volume. With sounds in your Wave Link 3.5 or later library, a button can also target **Wave Link → Soundboards → [sound name] → Play Sound**.
 - Voicemeeter strip/bus levels, routing, hardware devices, MacroButtons, and presets
 - FxSound Low/Mid/High EQ, individual bands, effects, processing, and presets
 - Philips Hue light/group brightness and on/off

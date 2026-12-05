@@ -11,6 +11,7 @@ import { lifecycle } from "./lifecycle.mjs";
 import { stateTransitions } from "./state-transitions.mjs";
 import { updater } from "./updater.mjs";
 import { audioDevices } from "./audio-devices.mjs";
+import { waveLinkSoundboards } from "./wavelink.mjs";
 
 const row = (id) => `[data-binding-id='perf-binding-${id}']`;
 const configure = async (app, id) => {
@@ -187,6 +188,7 @@ export const scenarios = [
       assert.ok((await persisted(app)).length >= 2);
     },
   ],
+  ["Wave Link soundboards appear for populated libraries and trigger once per MIDI press", waveLinkSoundboards],
   ...workflows,
   ...audioDevices,
   ...security,

@@ -183,6 +183,13 @@ function createVolumeFlush(state, flushWrites, integrationName) {
     await flushWrites();
   };
 }
+function buttonEvent(payload, entry = null) {
+  const explicit = String(entry?.button_event || payload?.button_event || "").toLowerCase();
+  if (explicit === "press" || explicit === "release") return explicit;
+  if (payload?.momentary_trigger === false) return "release";
+  if (payload?.momentary_trigger === true) return "press";
+  return clamp01(payload?.value) > 0 ? "press" : "release";
+}
 function scheduleOnce(state, timer, delay, run) {
   if (state[timer]) return;
   state[timer] = setTimeout(() => {
@@ -321,6 +328,12 @@ var ui = {
 };
 var lastUiSig = "";
 var lastStatus = { connected: false, connecting: false, detail: "Not connected" };
+function notifyTargetOptionsChanged() {
+  ui.invalidateBindingsUI?.();
+  globalThis.window?.dispatchEvent(new CustomEvent("midimaster:integration-targets-changed", {
+    detail: { integrationId: "wavelink" }
+  }));
+}
 function setStatus(connected, detail = "", opts = null) {
   const connecting = Boolean(opts && typeof opts === "object" && opts.connecting);
   const disconnectedByUser = Boolean(opts && typeof opts === "object" && opts.disconnectedByUser);
@@ -331,7 +344,7 @@ function setStatus(connected, detail = "", opts = null) {
   if (sig !== lastUiSig) {
     lastUiSig = sig;
     try {
-      ui.invalidateBindingsUI?.();
+      notifyTargetOptionsChanged();
     } catch {
     }
   }
@@ -615,6 +628,7 @@ function createWaveLinkCatalog(state, icon, getChannelEffects) {
   return ({ controlType, nav } = {}) => {
     if (!state.wsId || !lastStatus.connected) return [];
     const isButton = controlType === "button";
+    if (!isButton && nav?.section === "soundboards") return [];
     const rows = (items) => Array.isArray(items) ? items : [];
     const levels = () => {
       const options = [];
@@ -713,6 +727,19 @@ function createWaveLinkCatalog(state, icon, getChannelEffects) {
           empty: "No Wave Link effects exposed",
           options: effects,
           show: isButton
+        },
+        {
+          key: "soundboards",
+          label: "Soundboards",
+          description: "Trigger an individual Wave Link sound.",
+          empty: "No sounds in Wave Link",
+          show: isButton && state.sounds.size > 0,
+          options: () => Array.from(
+            state.sounds,
+            ([id, label]) => option(label, "sound", { sound_id: id, label, action_kind: "momentary" }, [
+              { label: "Play Sound", value: "Volume", behavior: "momentary" }
+            ])
+          )
         },
         {
           key: "outputs",
@@ -979,6 +1006,13 @@ function registerPluginIntegration({
       if (label.endsWith(" (Unavailable)")) label = label.slice(0, -" (Unavailable)".length);
       if (label.endsWith(" (Connecting...)")) label = label.slice(0, -" (Connecting...)".length);
       if (label.endsWith(" (Disconnected)")) label = label.slice(0, -" (Disconnected)".length);
+      if (t.kind === "sound") {
+        return {
+          label: state.sounds.get(data.sound_id) || label || "Wave Link Sound",
+          icon_data,
+          ghost: !state.wsId || !state.sounds.has(data.sound_id)
+        };
+      }
       if (t.kind === "channel_mix") {
         const channelName = String(data.channel_name || data.name || data.identifier || "").trim();
         const mixName = String(data.mix_name || data.mixer_name || data.mixer_id || "").trim();
@@ -1043,6 +1077,20 @@ function registerPluginIntegration({
       const targetCount = Number(payload?.target_count ?? 1);
       const target = payload?.target || {};
       const targetData = target?.data || {};
+      if (target.kind === "sound") {
+        if (action !== "Volume" || !state.wsId) return;
+        const pressed = buttonEvent(payload, payload.targets?.[targetIndex]) === "press";
+        if (pressed && !state.sounds.has(targetData.sound_id)) return;
+        const inputValue = pressed ? 1 : 0;
+        const [response] = await Promise.all([
+          pressed ? connection.requestJsonRpc("triggerSound", { id: targetData.sound_id }) : null,
+          bindingId && isPrimaryTarget && ctx.feedback.set(bindingId, inputValue, action, { inputValue })
+        ]);
+        if (pressed && !response?.ok) {
+          throw new Error(response?.error?.message || "Wave Link could not trigger the sound");
+        }
+        return;
+      }
       if (action === "ToggleEffect") {
         const enabled = clamp01(value) > 0.5;
         if (!state.wsId) return;
@@ -1142,6 +1190,27 @@ function createConnection({
   volume,
   state
 }) {
+  let soundsRefreshRunning = false;
+  let soundsRefreshPending = false;
+  async function refreshSounds() {
+    soundsRefreshPending = true;
+    if (soundsRefreshRunning) return;
+    soundsRefreshRunning = true;
+    try {
+      while (soundsRefreshPending && state.wsId && !state.disposed) {
+        soundsRefreshPending = false;
+        const wsId = state.wsId;
+        const sounds = await ctx.tauri.invoke("get_wavelink_sounds").catch(() => null);
+        if (state.wsId !== wsId || state.disposed || soundsRefreshPending || !Array.isArray(sounds)) continue;
+        state.sounds = new Map(
+          sounds.filter((sound) => sound?.id).map((sound) => [sound.id, sound.friendlyName || sound.id])
+        );
+        notifyTargetOptionsChanged();
+      }
+    } finally {
+      soundsRefreshRunning = false;
+    }
+  }
   function describeFromCache(endpoint) {
     if (!endpoint) return null;
     const { identifier, mixer_id } = endpoint;
@@ -1354,6 +1423,14 @@ function createConnection({
       return;
     }
     if (json.method) {
+      if (sourceWsId === state.wsId && state.wsId) {
+        if (json.method === "soundsChanged") {
+          void refreshSounds();
+        } else if (json.method === "soundChanged") {
+          const { id: id2, friendlyName } = json.params || {};
+          if (friendlyName && state.sounds.get(id2) !== friendlyName) void refreshSounds();
+        }
+      }
       if (json.method === "channelsChanged" || json.method === "channelChanged") {
         volume.scheduleChannelsRefresh();
       }
@@ -1455,6 +1532,7 @@ function createConnection({
     feedback.invalidateFeedback();
     setStatus(true, `Connected (:${state.connectedPort})`);
     await requestFullState();
+    if (state.wsId === connected.id) void refreshSounds();
     void meters?.reconcile();
     return true;
   }
@@ -1997,6 +2075,7 @@ async function activate(ctx) {
     applicationInfo: null,
     mixes: [],
     channels: [],
+    sounds: /* @__PURE__ */ new Map(),
     outputDevicesState: { mainOutput: null, outputDevices: [] },
     bindings: [],
     volumeFlushTimer: null,
@@ -2024,6 +2103,7 @@ async function activate(ctx) {
   function resetDisconnectedFeedback({ keepOutputs = false, disconnectedByUser = false } = {}) {
     state.mixes = [];
     state.channels = [];
+    state.sounds.clear();
     if (!keepOutputs) state.outputDevicesState = { mainOutput: null, outputDevices: [] };
     localVolumeIntentByEndpoint.clear();
     state.offlineFeedbackSent = false;
@@ -2057,6 +2137,7 @@ async function activate(ctx) {
     localVolumeIntentByEndpoint.clear();
     state.mixes = [];
     state.channels = [];
+    state.sounds.clear();
     state.outputDevicesState = { mainOutput: null, outputDevices: [] };
     pendingAppInfoByWsId.clear();
     pendingRpcById.clear();

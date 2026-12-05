@@ -159,6 +159,13 @@ export let lastUiSig = "";
 
 export const lastStatus = { connected: false, connecting: false, detail: "Not connected" };
 
+export function notifyTargetOptionsChanged() {
+  ui.invalidateBindingsUI?.();
+  globalThis.window?.dispatchEvent(new CustomEvent("midimaster:integration-targets-changed", {
+    detail: { integrationId: "wavelink" },
+  }));
+}
+
 export function setStatus(connected, detail = "", opts = null) {
   const connecting = Boolean(opts && typeof opts === "object" && opts.connecting);
   const disconnectedByUser = Boolean(opts && typeof opts === "object" && opts.disconnectedByUser);
@@ -169,7 +176,7 @@ export function setStatus(connected, detail = "", opts = null) {
   if (sig !== lastUiSig) {
     lastUiSig = sig;
     try {
-      ui.invalidateBindingsUI?.();
+      notifyTargetOptionsChanged();
     } catch {}
   }
 }
