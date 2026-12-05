@@ -1,3 +1,4 @@
+import { OSD_RANGES } from "../fields.js";
 import { normalizeOsdAppearance } from "../../../core/osd_settings.js";
 
 /** osd appearance workflow. */
@@ -51,27 +52,14 @@ export function createOsdAppearance({ elements, getOsdSettings, setOsdSettings, 
         button.setAttribute("aria-pressed", String(selected));
       });
     }
-    if (elements.osdTransparencyInput) {
-      const transparency = Math.round(appearance.opacity * 100);
-      elements.osdTransparencyInput.value = String(transparency);
-      elements.osdTransparencyInput.style.setProperty(
-        "--range-fill",
-        `${sliderFillPercent(elements.osdTransparencyInput, transparency)}%`,
-      );
-      if (elements.osdTransparencyValue) {
-        elements.osdTransparencyValue.textContent = `${transparency}%`;
-      }
-    }
-    if (elements.osdScaleInput) {
-      const scale = Math.round(appearance.scale * 100);
-      elements.osdScaleInput.value = String(scale);
-      elements.osdScaleInput.style.setProperty(
-        "--range-fill",
-        `${sliderFillPercent(elements.osdScaleInput, scale)}%`,
-      );
-      if (elements.osdScaleValue) {
-        elements.osdScaleValue.textContent = `${scale}%`;
-      }
+    for (const { key, ref } of OSD_RANGES) {
+      const input = elements[ref + "Input"];
+      if (!input) continue;
+      const percent = Math.round(appearance[key] * 100);
+      input.value = String(percent);
+      input.style.setProperty("--range-fill", `${sliderFillPercent(input, percent)}%`);
+      const label = elements[ref + "Value"];
+      if (label) label.textContent = `${percent}%`;
     }
   }
 

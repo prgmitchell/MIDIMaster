@@ -91,13 +91,7 @@
   transform: translateY(-50%);
 }
 
-.sidebar-collapse-toggle:hover {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-  color: var(--accent);
-}
-
+.sidebar-collapse-toggle:hover,
 .sidebar-collapse-toggle:active {
   background: transparent;
   border-color: transparent;
@@ -258,18 +252,11 @@ body[data-theme] .topbar.has-update {
   border: 1px solid transparent;
   border-radius: 4px;
   background: transparent;
-  color: var(--text-secondary);
 }
 
 .target-panel-back svg {
   width: 18px;
   height: 18px;
-}
-
-.target-panel-back:hover {
-  background: var(--control-bg-hover);
-  border-color: var(--control-border);
-  color: var(--text-primary);
 }
 
 body[data-theme] .target-panel-back {

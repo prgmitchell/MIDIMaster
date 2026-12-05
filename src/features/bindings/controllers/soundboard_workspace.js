@@ -1,63 +1,20 @@
-import { createSoundboardPreview } from "./soundboard_preview.js";
 import { createSoundboardConfig } from "./soundboard_config.js";
+import { createSoundboardPreview } from "./soundboard_preview.js";
 
-/** soundboard workspace workflow. */
-export function createSoundboardWorkspace({
-  alertAction,
-  elements,
-  editorState,
-  getConfigBinding,
-  invoke,
-  soundboardState,
-  t,
-  updateSliderFill,
-}) {
-  const {
-    cancelSoundboardPreviewFrame,
-    showSoundboardAlreadyConfiguredError,
-    showSpecialActionConflictError,
-    scheduleSoundboardPreviewFrame,
-    renderSoundboardPreviewVisual,
-    stopSoundboardPreview,
-    loadSoundboardOutputDevices,
-    loadSoundboardVirtualAudioStatus,
-    renderSoundboardOutputOptions,
-    soundboardEndMs,
-    setSoundboardTrim,
-  } = createSoundboardPreview({
-    alertAction,
-    elements,
-    editorState,
-    getConfigBinding,
-    invoke,
-    renderSoundboardEditor: (...args) => renderSoundboardEditor(...args),
-    soundboardState,
-    t,
+export function createSoundboardWorkspace(dependencies) {
+  const preview = createSoundboardPreview({
+    ...dependencies,
+    renderSoundboardEditor: (...args) => editor.renderSoundboardEditor(...args),
   });
-
-  const { loadSoundboardAnalysis, renderSoundboardEditor } = createSoundboardConfig({
-    cancelSoundboardPreviewFrame,
-    elements,
-    getConfigBinding,
-    invoke,
-    renderSoundboardOutputOptions,
-    renderSoundboardPreviewVisual,
-    scheduleSoundboardPreviewFrame,
-    setSoundboardTrim,
-    soundboardEndMs,
-    soundboardState,
-    stopSoundboardPreview,
-    t,
-    updateSliderFill,
-  });
+  const editor = createSoundboardConfig({ ...dependencies, ...preview });
   return {
-    cancelSoundboardPreviewFrame,
-    showSoundboardAlreadyConfiguredError,
-    showSpecialActionConflictError,
-    stopSoundboardPreview,
-    loadSoundboardOutputDevices,
-    loadSoundboardVirtualAudioStatus,
-    loadSoundboardAnalysis,
-    renderSoundboardEditor,
+    cancelSoundboardPreviewFrame: preview.cancelSoundboardPreviewFrame,
+    showSoundboardAlreadyConfiguredError: preview.showSoundboardAlreadyConfiguredError,
+    showSpecialActionConflictError: preview.showSpecialActionConflictError,
+    stopSoundboardPreview: preview.stopSoundboardPreview,
+    loadSoundboardOutputDevices: preview.loadSoundboardOutputDevices,
+    loadSoundboardVirtualAudioStatus: preview.loadSoundboardVirtualAudioStatus,
+    loadSoundboardAnalysis: editor.loadSoundboardAnalysis,
+    renderSoundboardEditor: editor.renderSoundboardEditor,
   };
 }

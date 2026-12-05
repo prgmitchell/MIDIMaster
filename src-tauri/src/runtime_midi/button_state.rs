@@ -132,8 +132,8 @@ pub(super) fn update_activity_button_light_hold_feedback(
 
     let output_control = binding
         .indicator_feedback_control()
-        .map(FeedbackControlKey::from_aux)
-        .unwrap_or_else(|| FeedbackControlKey::from_binding(binding));
+        .map(BindingKey::from_aux)
+        .unwrap_or_else(|| BindingKey::from_binding(binding));
     let hold_context = ActivityButtonLightHoldContext {
         generations: state.activity_button_light_generations.clone(),
         binding_state: state.binding_state.clone(),
@@ -141,7 +141,7 @@ pub(super) fn update_activity_button_light_hold_feedback(
         midi: state.midi.clone(),
         key,
         generation,
-        output_key: output_control.to_binding_key(),
+        output_key: output_control,
         binding: binding.clone(),
     };
 

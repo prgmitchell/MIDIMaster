@@ -23,16 +23,10 @@ export function integrationTargetKey(integration) {
   // Do not strip *_name fields here: some integrations, including OBS, use
   // those as the actual stable identity for stored targets.
   const stableData = { ...data };
-  delete stableData.label;
-  delete stableData.icon_data;
-  delete stableData.iconData;
-  delete stableData.display_label;
-  delete stableData.displayLabel;
-  delete stableData.action_label;
-  delete stableData.action_value;
-  delete stableData.action_kind;
-  delete stableData.button_action;
-  delete stableData.osd_value_text;
+  for (const field of [
+    "label", "icon_data", "iconData", "display_label", "displayLabel",
+    "action_label", "action_value", "action_kind", "button_action", "osd_value_text",
+  ]) delete stableData[field];
   return `${id}:${kind}:${stableStringify(stableData)}`;
 }
 
@@ -127,6 +121,31 @@ function itemIsMuted(item) {
   return Boolean(item?.is_muted ?? item?.muted ?? false);
 }
 
+const stringTargetLabels = new Map([
+  ["CaptureControl", "Capture Controls"], ["Macro", "Macro"], ["Soundboard", "Soundboard"],
+  ["Hotkey", "Hotkey"], ["OpenApplication", "Open Application"], ["AutoHotkeyScript", "AutoHotkey Script"],
+]);
+
+// Stored targets may wrap the payload or carry its fields beside an explicit type.
+function targetPayload(target, type, alias) {
+  const explicit = target.type || target.kind || target.target;
+  return target[type] || target[alias] || (explicit === type ? target : null);
+}
+
+function addressId(payload, snake, camel, flatTarget) {
+  const id = payload?.[snake] ?? payload?.[camel] ?? flatTarget?.[snake] ?? flatTarget?.[camel];
+  if (!id && (typeof payload === "string" || typeof payload === "number")) return payload;
+  return id;
+}
+
+function audioDevice(deviceId, playbackDevices, recordingDevices) {
+  const recording = deviceId.startsWith("recording:");
+  const kind = recording ? "recording" : "playback";
+  const rawId = deviceId.startsWith(kind + ":") ? deviceId.slice(kind.length + 1) : deviceId;
+  const devices = recording ? recordingDevices : playbackDevices;
+  return { kind, device: devices.find((item) => item.id === rawId) };
+}
+
 export function createTargetCore({
   masterIconData,
   focusIconData,
@@ -162,60 +181,28 @@ export function createTargetCore({
       return { label: "Volume", icon_data: masterIconData };
     }
     const focusName = currentFocusSession?.display_name?.trim();
-    if (typeof target === "string") {
-      if (target === "Master") {
-        return { label: "Master", icon_data: masterIconData };
-      }
-      if (target === "Focus") {
-        return {
-          label: focusName ? `Focused: ${focusName}` : "Focused App",
-          icon_data: currentFocusSession?.icon_data ?? focusIconData,
-        };
-      }
-      if (target === "MonitorBrightness") {
-        return { label: "Monitor Brightness", icon_data: null, icon_kind: "monitor-brightness" };
-      }
-      if (target === "MediaControl") {
-        return { label: "Media Controls", icon_data: mediaPlayPauseIconData || null };
-      }
-      if (target === "CaptureControl") {
-        return { label: "Capture Controls", icon_data: null };
-      }
-      if (target === "Macro") {
-        return { label: "Macro", icon_data: null };
-      }
-      if (target === "Soundboard") {
-        return { label: "Soundboard", icon_data: null };
-      }
-      if (target === "Hotkey") {
-        return { label: "Hotkey", icon_data: null };
-      }
-      if (target === "OpenApplication") {
-        return { label: "Open Application", icon_data: null };
-      }
-      if (target === "AutoHotkeyScript") {
-        return { label: "AutoHotkey Script", icon_data: null };
-      }
-      if (target === "Unset") {
-        return null;
-      }
-    }
     const targetType = target.type || target.kind || target.target;
-    const profile = target.Profile || target.profile || (targetType === "Profile" ? target : null);
+    if (typeof target === "string") {
+      if (target === "Unset") return null;
+      if (target === "MediaControl") return { label: "Media Controls", icon_data: mediaPlayPauseIconData || null };
+      const label = stringTargetLabels.get(target);
+      if (label) return { label, icon_data: null };
+    }
+    const profile = targetPayload(target, "Profile", "profile");
     const profileName = typeof profile === "string" ? profile : profile?.name;
     if (profileName) {
       return { label: `Profile: ${profileName}`, icon_data: null };
     }
-    if (targetType === "Master" || target?.Master != null) {
+    if (target === "Master" || targetType === "Master" || target?.Master != null) {
       return { label: "Master", icon_data: masterIconData };
     }
-    if (targetType === "Focus" || target?.Focus != null) {
+    if (target === "Focus" || targetType === "Focus" || target?.Focus != null) {
       return {
         label: focusName ? `Focused: ${focusName}` : "Focused App",
         icon_data: currentFocusSession?.icon_data ?? focusIconData,
       };
     }
-    const brightness = target.MonitorBrightness || target.monitorBrightness || (targetType === "MonitorBrightness" ? target : null);
+    const brightness = target.MonitorBrightness || target.monitorBrightness || (target === "MonitorBrightness" || targetType === "MonitorBrightness" ? target : null);
     if (brightness) {
       const displayName = String(brightness.display_name || brightness.displayName || "").trim();
       return {
@@ -225,7 +212,7 @@ export function createTargetCore({
       };
     }
 
-    const appContainer = target.Application || target.application || (targetType === "Application" ? target : null);
+    const appContainer = targetPayload(target, "Application", "application");
     const appName = (typeof appContainer === "string")
       ? appContainer
       : (appContainer?.name ?? appContainer?.appName ?? target.name ?? target.appName);
@@ -245,11 +232,8 @@ export function createTargetCore({
       };
     }
 
-    const sessionContainer = target.Session || target.session || (targetType === "Session" ? target : null);
-    let sessionId = sessionContainer?.session_id ?? sessionContainer?.sessionId ?? target.session_id ?? target.sessionId;
-    if (!sessionId && sessionContainer && (typeof sessionContainer === "string" || typeof sessionContainer === "number")) {
-      sessionId = sessionContainer;
-    }
+    const sessionContainer = targetPayload(target, "Session", "session");
+    const sessionId = addressId(sessionContainer, "session_id", "sessionId", target);
     if (sessionId) {
       const session = sessions.find((item) => String(item.id) === String(sessionId));
       return {
@@ -258,22 +242,10 @@ export function createTargetCore({
       };
     }
 
-    const deviceContainer = target.Device || target.device || (targetType === "Device" ? target : null);
-    let deviceId = deviceContainer?.device_id ?? deviceContainer?.deviceId ?? target.device_id ?? target.deviceId;
-    if (!deviceId && deviceContainer && (typeof deviceContainer === "string" || typeof deviceContainer === "number")) {
-      deviceId = deviceContainer;
-    }
+    const deviceContainer = targetPayload(target, "Device", "device");
+    const deviceId = addressId(deviceContainer, "device_id", "deviceId", target);
     if (deviceId) {
-      let rawId = deviceId;
-      let kind = "playback";
-      if (deviceId.startsWith("recording:")) {
-        rawId = deviceId.slice("recording:".length);
-        kind = "recording";
-      } else if (deviceId.startsWith("playback:")) {
-        rawId = deviceId.slice("playback:".length);
-      }
-      const deviceList = kind === "recording" ? recordingDevices : playbackDevices;
-      const device = deviceList.find((item) => item.id === rawId);
+      const { kind, device } = audioDevice(deviceId, playbackDevices, recordingDevices);
       return {
         label: device?.display_name || "Audio Device",
         icon_data: device?.icon_data ?? null,
@@ -304,10 +276,7 @@ export function createTargetCore({
       const metadata = getIntegrationMetadata(integration.integration_id);
       const label = data.label || data.display_label || metadata?.label || null;
       const icon_data = data.icon_data || metadata?.icon_data || null;
-      if (label || icon_data) {
-        return { label: label || "Integration", icon_data: icon_data || null };
-      }
-      return { label: "Integration", icon_data: null };
+      return { label: label || "Integration", icon_data: icon_data || null };
     }
 
     return { label: "Volume", icon_data: masterIconData };
@@ -422,8 +391,7 @@ export function createTargetCore({
       return null;
     }
 
-    const targetType = target.type || target.kind || target.target;
-    const appContainer = target.Application || target.application || (targetType === "Application" ? target : null);
+    const appContainer = targetPayload(target, "Application", "application");
     const appName = (typeof appContainer === "string") ? appContainer : (appContainer?.name ?? appContainer?.appName);
     if (appName) {
       const matching = sessions.filter((item) => sessionMatchesAppName(item, appName));
@@ -431,32 +399,17 @@ export function createTargetCore({
       return Math.max(...matching.map((s) => s.volume));
     }
 
-    const sessionContainer = target.Session || target.session || (targetType === "Session" ? target : null);
-    let sessionId = sessionContainer?.session_id ?? sessionContainer?.sessionId;
-    if (!sessionId && sessionContainer && (typeof sessionContainer === "string" || typeof sessionContainer === "number")) {
-      sessionId = sessionContainer;
-    }
+    const sessionContainer = targetPayload(target, "Session", "session");
+    const sessionId = addressId(sessionContainer, "session_id", "sessionId");
     if (sessionId) {
       const session = sessions.find((item) => String(item.id) === String(sessionId));
       return session?.volume ?? null;
     }
 
-    const deviceContainer = target.Device || target.device || (targetType === "Device" ? target : null);
-    let deviceId = deviceContainer?.device_id ?? deviceContainer?.deviceId;
-    if (!deviceId && deviceContainer && (typeof deviceContainer === "string" || typeof deviceContainer === "number")) {
-      deviceId = deviceContainer;
-    }
+    const deviceContainer = targetPayload(target, "Device", "device");
+    const deviceId = addressId(deviceContainer, "device_id", "deviceId");
     if (deviceId) {
-      let rawId = deviceId;
-      let kind = "playback";
-      if (deviceId.startsWith("recording:")) {
-        rawId = deviceId.slice("recording:".length);
-        kind = "recording";
-      } else if (deviceId.startsWith("playback:")) {
-        rawId = deviceId.slice("playback:".length);
-      }
-      const deviceList = kind === "recording" ? recordingDevices : playbackDevices;
-      const device = deviceList.find((item) => item.id === rawId);
+      const { device } = audioDevice(deviceId, playbackDevices, recordingDevices);
       return device?.volume ?? null;
     }
 
@@ -469,10 +422,6 @@ export function createTargetCore({
     }
 
     return null;
-  }
-
-  function getVolumeForTarget(target) {
-    return resolveTargetVolume(target);
   }
 
   function getMuteForTarget(target) {
@@ -538,7 +487,7 @@ export function createTargetCore({
     resolveTargetKey,
     targetsMatch,
     resolveTargetVolume,
-    getVolumeForTarget,
+    getVolumeForTarget: resolveTargetVolume,
     getMuteForTarget,
   };
 }

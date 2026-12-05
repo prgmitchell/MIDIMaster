@@ -206,7 +206,9 @@ fn reconcile_edited_bindings(
     }
 }
 
-pub fn add_binding(state: &AppState, binding: Binding) -> Result<(), String> {
+#[tauri::command]
+pub fn add_binding(state: tauri::State<'_, AppState>, binding: Binding) -> Result<(), String> {
+    let state = state.inner();
     commit_binding_edits(
         state,
         None,
@@ -218,7 +220,12 @@ pub fn add_binding(state: &AppState, binding: Binding) -> Result<(), String> {
     .map(|_| ())
 }
 
-pub fn remove_binding(state: &AppState, binding: Binding) -> Result<(), String> {
+#[tauri::command]
+pub async fn remove_binding(
+    state: tauri::State<'_, AppState>,
+    binding: Binding,
+) -> Result<(), String> {
+    let state = state.inner();
     if state
         .active_profile
         .lock()

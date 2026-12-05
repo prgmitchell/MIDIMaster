@@ -1,5 +1,21 @@
 import { CATEGORY_META, INTEGRATION_META } from "../catalog_presentation.js";
-/** panel metadata workflow. */
+const pickerMetadata = new Map([
+  ["master", ["builtIn", "targets.description.master"]],
+  ["focus", ["builtIn", "targets.description.focus"]],
+  ["monitor-brightness", ["builtIn", "targets.description.monitorBrightness"]],
+  ["monitor-brightness-root", ["builtIn", "targets.description.monitorBrightness"]],
+  ["media-control", ["utilities", "targets.description.mediaControl"]],
+  ["capture-control", ["utilities", "targets.description.captureControls"]],
+  ["macro-target", ["utilities", "targets.description.macro"]],
+  ["soundboard-target", ["utilities", "targets.description.soundboard"]],
+  ["hotkey-target", ["utilities", "targets.description.hotkey"]],
+  ["open-application-target", ["utilities", "targets.description.openApplication"]],
+  ["autohotkey-script-target", ["utilities", "targets.description.autoHotkeyScript"]],
+  ["profile-switch-root", ["utilities", "targets.description.switchProfile"]],
+  ["profile-target", ["utilities", "targets.description.profileTarget"]],
+  ["capture-action", ["utilities", "targets.description.captureAction"]],
+]);
+
 export function createPanelMetadata({ elements, t }) {
   function categoryLabel(id) {
     const meta = CATEGORY_META[id] || CATEGORY_META.other;
@@ -18,33 +34,10 @@ export function createPanelMetadata({ elements, t }) {
     if (!option || option.kind === "divider") return null;
     if (option.category) return option.category;
     if (option.integrationId || option.integration_id) return "integrations";
-    if (
-      option.kind === "master" ||
-      option.kind === "focus" ||
-      option.kind === "monitor-brightness" ||
-      option.kind === "monitor-brightness-root"
-    )
-      return "builtIn";
-    if (
-      option.kind === "media-control" ||
-      option.kind === "capture-control" ||
-      option.kind === "macro-target" ||
-      option.kind === "soundboard-target" ||
-      option.kind === "hotkey-target" ||
-      option.kind === "open-application-target" ||
-      option.kind === "autohotkey-script-target" ||
-      option.kind === "profile-switch-root" ||
-      option.kind === "profile-target" ||
-      option.kind === "action-root" ||
-      option.kind === "capture-action"
-    )
-      return "utilities";
-    if (
-      option.kind === "integration-root" ||
-      option.kind === "integration-target" ||
-      option.kind === "integration-nav"
-    )
-      return "integrations";
+    const metadata = pickerMetadata.get(option.kind);
+    if (metadata) return metadata[0];
+    if (option.kind === "action-root") return "utilities";
+    if (["integration-root", "integration-target", "integration-nav"].includes(option.kind)) return "integrations";
     if (option.kind === "session") return "applications";
     if (option.kind === "device") {
       const value = String(option.value || "");
@@ -53,30 +46,17 @@ export function createPanelMetadata({ elements, t }) {
       return "devices";
     }
     if (option.kind === "action") return "actions";
-    if (option.kind === "placeholder") return fallback;
     return fallback;
   }
 
   function descriptionForOption(option, category) {
     if (option?.description) return String(option.description);
-    if (option?.kind === "master") return t("targets.description.master");
-    if (option?.kind === "focus") return t("targets.description.focus");
-    if (option?.kind === "monitor-brightness" || option?.kind === "monitor-brightness-root")
-      return t("targets.description.monitorBrightness");
-    if (option?.kind === "media-control") return t("targets.description.mediaControl");
-    if (option?.kind === "capture-control") return t("targets.description.captureControls");
-    if (option?.kind === "macro-target") return t("targets.description.macro");
-    if (option?.kind === "soundboard-target") return t("targets.description.soundboard");
-    if (option?.kind === "hotkey-target") return t("targets.description.hotkey");
-    if (option?.kind === "open-application-target") return t("targets.description.openApplication");
-    if (option?.kind === "autohotkey-script-target") return t("targets.description.autoHotkeyScript");
-    if (option?.kind === "profile-switch-root") return t("targets.description.switchProfile");
-    if (option?.kind === "profile-target") return t("targets.description.profileTarget");
+    const metadata = pickerMetadata.get(option?.kind);
+    if (metadata) return t(metadata[1]);
     if (option?.kind === "action-root" && option?.value === "window-focus")
       return t("targets.description.windowFocus");
     if (option?.kind === "action-root" && option?.value === "capture")
       return t("targets.description.captureControls");
-    if (option?.kind === "capture-action") return t("targets.description.captureAction");
     if (option?.kind === "session")
       return option.ghost
         ? t("targets.description.savedApplicationUnavailable")
@@ -162,7 +142,6 @@ export function createPanelMetadata({ elements, t }) {
         continue;
       }
       const category = categoryForOption(option, "other");
-      const meta = CATEGORY_META[category] || CATEGORY_META.other;
       const next = {
         ...option,
         category,

@@ -1,12 +1,14 @@
 use super::*;
 
+#[tauri::command]
 pub fn update_midi_feedback(
-    state: &AppState,
+    state: tauri::State<'_, AppState>,
     target: model::BindingTarget,
     value: f32,
     binding_id: Option<String>,
     action: Option<model::BindingAction>,
 ) -> Result<(), String> {
+    let state = state.inner();
     // Retain the immutable snapshot, then release the profile lock before MIDI I/O.
     let profile = state
         .active_profile
@@ -172,7 +174,7 @@ pub fn set_binding_feedback(
     // - also update aux mute controls on affected target owners
     // - and update all ToggleMute bindings on affected targets
     if matches!(effective_action, model::BindingAction::ToggleMute) {
-        let mut emitted_controls: HashSet<FeedbackControlKey> = HashSet::new();
+        let mut emitted_controls: HashSet<BindingKey> = HashSet::new();
 
         if action_matches_binding && binding.feedback_enabled {
             let emitted_key = resolved_binding_feedback_control_key(binding);
@@ -192,7 +194,7 @@ pub fn set_binding_feedback(
                 .modifier_controls()
                 .filter(|(kind, _, _)| *kind == model::FaderModifierKind::Mute)
             {
-                let aux_key = FeedbackControlKey::from_aux(mute_control);
+                let aux_key = BindingKey::from_aux(mute_control);
                 if emitted_controls.insert(aux_key.clone()) {
                     feedback::send_feedback_to_control(
                         state,
@@ -208,8 +210,8 @@ pub fn set_binding_feedback(
             }
 
             if matches!(candidate.action, model::BindingAction::ToggleMute) {
-                let primary_key = FeedbackControlKey::from_binding(candidate);
-                state.set_binding_action_value(&primary_key.to_binding_key(), value);
+                let primary_key = BindingKey::from_binding(candidate);
+                state.set_binding_action_value(&primary_key, value);
                 let candidate_button_light_value =
                     state.button_light_feedback_value(candidate, None, Some(value > 0.5));
                 let emitted_key = resolved_binding_feedback_control_key(candidate);
@@ -228,7 +230,7 @@ pub fn set_binding_feedback(
         }
     }
     if matches!(effective_action, model::BindingAction::Volume) {
-        let mut emitted_controls: HashSet<FeedbackControlKey> = HashSet::new();
+        let mut emitted_controls: HashSet<BindingKey> = HashSet::new();
         if action_matches_binding && binding.feedback_enabled {
             let emitted_key = resolved_binding_feedback_control_key(binding);
             emitted_controls.insert(emitted_key);
@@ -322,11 +324,13 @@ pub fn set_binding_feedback(
     Ok(())
 }
 
+#[tauri::command]
 pub fn set_integration_connection_state(
-    state: &AppState,
+    state: tauri::State<'_, AppState>,
     integration_id: String,
     connected: bool,
 ) -> Result<(), String> {
+    let state = state.inner();
     let integration_id = integration_id.trim();
     if integration_id.is_empty() {
         return Err("Integration ID is required".to_string());

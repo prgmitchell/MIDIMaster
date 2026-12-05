@@ -99,7 +99,7 @@ fn led_level(
 fn led_key(
     binding: &Binding,
     midi: &crate::midi::MidiManager,
-) -> Option<feedback::FeedbackControlKey> {
+) -> Option<crate::bindings::BindingKey> {
     if !binding.has_led_feedback() {
         return None;
     }
@@ -107,10 +107,10 @@ fn led_key(
         return Some(feedback::binding_feedback_control_key(binding));
     }
     if let Some(control) = binding.led_feedback_control() {
-        return Some(feedback::FeedbackControlKey::from_aux(control));
+        return Some(crate::bindings::BindingKey::from_aux(control));
     }
     let control = midi.automatic_led_output(binding)?;
-    Some(feedback::FeedbackControlKey {
+    Some(crate::bindings::BindingKey {
         device_id: binding.device_id.clone(),
         channel: control.channel,
         controller: control.controller,
@@ -253,15 +253,8 @@ pub(crate) fn spawn(
                     )
                 })
                 .unwrap_or_default();
-            if targets.iter().any(|t| {
-                matches!(
-                    t,
-                    BindingTarget::Master
-                        | BindingTarget::Focus
-                        | BindingTarget::Session { .. }
-                        | BindingTarget::Application { .. }
-                        | BindingTarget::Device { .. }
-                )
+            if targets.iter().any(|target| {
+                target.feedback_source() != crate::model::BindingTargetFeedbackSource::None
             }) {
                 if meter.is_none() {
                     meter = state.audio.create_meter();

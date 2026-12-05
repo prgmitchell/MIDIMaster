@@ -15,18 +15,14 @@ export function createConnection({
   ctx,
   lastSentVolumeByInput,
   localMuteIntentByInput,
-  notifyTargetOptionsChanged,
+  bindings,
   pending,
   pendingVolumeWrites,
   publishConnectionState,
   queueDisconnectedFeedbackClear,
-  resetAudioInputDiscovery,
-  scheduleListRefresh,
-  shouldIgnoreBindingVolumeEcho,
-  shouldIgnoreEcho,
+  volume,
   state,
-  syncAllFeedback,
-  syncSourceVisibilityForScene,
+  feedback,
 }) {
   function nextRequestId() {
     state.requestId += 1;
@@ -241,11 +237,11 @@ export function createConnection({
         await state.disconnectedFeedbackPromise.catch(() => {});
         await publishConnectionState(true);
         await refreshLists();
-        resetAudioInputDiscovery();
-        notifyTargetOptionsChanged();
+        bindings.resetAudioInputDiscovery();
+        bindings.notifyTargetOptionsChanged();
         await discoverAudioInputs();
-        notifyTargetOptionsChanged();
-        await syncAllFeedback({ silent: true });
+        bindings.notifyTargetOptionsChanged();
+        await feedback.syncAllFeedback({ silent: true });
         return;
       }
 
@@ -260,11 +256,11 @@ export function createConnection({
             state.knownVolumes.set(inputName, vol);
             state.audioInputs.add(inputName);
 
-            if (!shouldIgnoreEcho(inputName)) {
+            if (!volume.shouldIgnoreEcho(inputName)) {
               const set = state.bindingsByInputVolume.get(inputName);
               if (set) {
                 set.forEach((bid) => {
-                  if (shouldIgnoreBindingVolumeEcho(bid, vol)) return;
+                  if (volume.shouldIgnoreBindingVolumeEcho(bid, vol)) return;
                   ctx.feedback.set(bid, vol, "Volume", { silent: true }).catch(() => {});
                 });
               }
@@ -294,7 +290,7 @@ export function createConnection({
           if (data.sceneName != null) state.currentScene = String(data.sceneName);
         }
         if (type === "SceneItemEnableStateChanged" && data.sceneName != null) {
-          syncSourceVisibilityForScene(String(data.sceneName), { silent: true }).catch(() => {});
+          feedback.syncSourceVisibilityForScene(String(data.sceneName), { silent: true }).catch(() => {});
         }
         if (type === "SourceFilterEnableStateChanged" && data.sourceName != null && data.filterName != null) {
           const sourceName = String(data.sourceName);
@@ -317,7 +313,7 @@ export function createConnection({
           type === "SceneItemCreated" ||
           type === "SceneItemRemoved"
         ) {
-          scheduleListRefresh(type);
+          bindings.scheduleListRefresh(type);
         }
         if (
           type === "SourceFilterCreated" ||
@@ -325,7 +321,7 @@ export function createConnection({
           type === "SourceFilterNameChanged" ||
           type === "SourceFilterListReindexed"
         ) {
-          notifyTargetOptionsChanged();
+          bindings.notifyTargetOptionsChanged();
         }
         return;
       }
@@ -356,8 +352,8 @@ export function createConnection({
       clearPendingRequests();
       pendingVolumeWrites.clear();
       lastSentVolumeByInput.clear();
-      resetAudioInputDiscovery();
-      notifyTargetOptionsChanged();
+      bindings.resetAudioInputDiscovery();
+      bindings.notifyTargetOptionsChanged();
       queueDisconnectedFeedbackClear().catch(() => {});
     };
 

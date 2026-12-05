@@ -1,3 +1,5 @@
+import { integrationTarget } from "../../../plugin_sources/shared/catalog.js";
+import { renderConnectionStatus } from "../../../plugin_sources/shared/connection_ui.js";
 import { sleep, clamp01 } from "../../../plugin_sources/shared/runtime.js";
 export { sleep, clamp01 };
 
@@ -79,21 +81,15 @@ export function createHueButtonActionOption(target, buttonAction, fallbackIconDa
   return {
     label: def.label,
     icon_data: iconData,
-    target: {
-      Integration: {
-        integration_id: "hue",
-        kind,
-        data: {
-          id,
-          name,
-          label: name,
-          ...(iconData ? { icon_data: iconData } : {}),
-          button_action: def.button_action,
-          action_kind: def.behavior,
-          ...(def.osd_value_text ? { osd_value_text: def.osd_value_text } : {}),
-        },
-      },
-    },
+    target: integrationTarget("hue", kind, {
+      id,
+      name,
+      label: name,
+      ...(iconData ? { icon_data: iconData } : {}),
+      button_action: def.button_action,
+      action_kind: def.behavior,
+      ...(def.osd_value_text ? { osd_value_text: def.osd_value_text } : {}),
+    }),
     buttonActions: [
       {
         label: def.label,
@@ -484,23 +480,10 @@ export const ui = {
 export const lastStatus = { connected: false, connecting: false, detail: "Not connected" };
 
 export function setStatus(connected, detail = "", opts = null) {
-  const connecting = opts && typeof opts === "object" ? Boolean(opts.connecting) : false;
-  const disconnectedByUser = opts && typeof opts === "object" ? Boolean(opts.disconnectedByUser) : false;
-
-  lastStatus.connected = Boolean(connected);
-  lastStatus.connecting = connecting;
-  lastStatus.detail = detail || "";
-
-  if (ui.statusText) {
-    ui.statusText.textContent = connected ? detail || "Connected" : detail || "Not connected";
-  }
-
-  if (ui.statusDot) {
-    ui.statusDot.classList.toggle("connected", Boolean(connected));
-    ui.statusDot.classList.toggle("connecting", !connected && connecting);
-    ui.statusDot.classList.toggle("error", !connected && !connecting && !disconnectedByUser);
-  }
-
+  const connecting = Boolean(opts && typeof opts === "object" && opts.connecting);
+  const disconnectedByUser = Boolean(opts && typeof opts === "object" && opts.disconnectedByUser);
+  Object.assign(lastStatus, { connected: Boolean(connected), connecting, detail: detail || "" });
+  renderConnectionStatus(ui, connected, detail, connecting, disconnectedByUser);
   try {
     ui.invalidateBindingsUI?.();
   } catch {

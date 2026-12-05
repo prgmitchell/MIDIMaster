@@ -94,7 +94,6 @@ export function createCurvePresets({
   }
 
   function syncCurvePresetToolbar(binding) {
-    const presets = currentCurvePresets();
     const activeCustom = activeCustomCurvePreset(binding);
     curveState.selectedCustomCurvePresetId = activeCustom?.id || null;
     if (elements.bindingConfigCurvePresetButton) {

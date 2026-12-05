@@ -1,3 +1,4 @@
+import { VIRTUAL_GAIN_RANGES } from "./fields.js";
 import { createUiLifetime } from "../../app/ui_lifetime.js";
 const INSTALL_STATES = new Set([
   "not_installed",
@@ -11,14 +12,6 @@ const INSTALL_STATES = new Set([
 
 const POST_ACTION_STATUS_REFRESH_MS = 250;
 const POST_ACTION_STATUS_TIMEOUT_MS = 10_000;
-
-export const defaultVirtualAudioSettings = Object.freeze({
-  enabled: false,
-  follow_default_input: true,
-  input_device_id: null,
-  microphone_gain_db: 0,
-  soundboard_gain_db: -6,
-});
 
 function clamp(value, min, max, fallback) {
   const number = Number(value);
@@ -46,13 +39,9 @@ export function normalizeVirtualAudioSettings(raw = {}) {
     enabled: Boolean(raw?.enabled),
     follow_default_input: Boolean(followDefault),
     input_device_id: inputDeviceId || null,
-    microphone_gain_db: clamp(firstDefined(raw, ["microphone_gain_db", "mic_gain_db"]), -24, 24, 0),
-    soundboard_gain_db: clamp(
-      firstDefined(raw, ["soundboard_gain_db", "soundboard_bus_gain_db"]),
-      -24,
-      12,
-      -6,
-    ),
+    ...Object.fromEntries(VIRTUAL_GAIN_RANGES.map(({ key, legacy, min, max, initial }) =>
+      [key, clamp(firstDefined(raw, [key, legacy]), min, max, initial)],
+    )),
   };
 }
 
@@ -208,30 +197,16 @@ export function createVirtualAudioSettingsController({ invoke, dom, i18n, showAl
     setText(elements.virtualAudioRoutingError, routingError);
     elements.virtualAudioRoutingError?.classList.toggle("hidden", !routingError);
     if (elements.virtualAudioInputDevice) elements.virtualAudioInputDevice.disabled = busy;
-    if (elements.virtualAudioMicrophoneGain) {
-      elements.virtualAudioMicrophoneGain.value = String(settings.microphone_gain_db);
-      elements.virtualAudioMicrophoneGain.disabled = busy;
-      elements.virtualAudioMicrophoneGain.style.setProperty(
-        "--range-fill",
-        `${((settings.microphone_gain_db + 24) / 48) * 100}%`,
-      );
+    for (const { key, ref, min, max } of VIRTUAL_GAIN_RANGES) {
+      const input = elements[ref];
+      const value = settings[key];
+      if (input) {
+        input.value = String(value);
+        input.disabled = busy;
+        input.style.setProperty("--range-fill", `${((value - min) / (max - min)) * 100}%`);
+      }
+      setText(elements[ref + "Value"], `${value > 0 ? "+" : ""}${value} dB`);
     }
-    if (elements.virtualAudioSoundboardGain) {
-      elements.virtualAudioSoundboardGain.value = String(settings.soundboard_gain_db);
-      elements.virtualAudioSoundboardGain.disabled = busy;
-      elements.virtualAudioSoundboardGain.style.setProperty(
-        "--range-fill",
-        `${((settings.soundboard_gain_db + 24) / 36) * 100}%`,
-      );
-    }
-    setText(
-      elements.virtualAudioMicrophoneGainValue,
-      `${settings.microphone_gain_db > 0 ? "+" : ""}${settings.microphone_gain_db} dB`,
-    );
-    setText(
-      elements.virtualAudioSoundboardGainValue,
-      `${settings.soundboard_gain_db > 0 ? "+" : ""}${settings.soundboard_gain_db} dB`,
-    );
     setText(elements.virtualAudioDriverVersion, status.usbip_version || t("common.notAvailable"));
     setText(
       elements.virtualAudioServiceStatus,
@@ -414,26 +389,14 @@ export function createVirtualAudioSettingsController({ invoke, dom, i18n, showAl
         input_device_id: value === "__default__" ? null : value,
       });
     });
-    lifetime.listen(elements.virtualAudioMicrophoneGain, "input", () => {
-      settings = normalizeVirtualAudioSettings({
-        ...settings,
-        microphone_gain_db: elements.virtualAudioMicrophoneGain.value,
+    for (const { key, ref } of VIRTUAL_GAIN_RANGES) {
+      const input = elements[ref];
+      lifetime.listen(input, "input", () => {
+        settings = normalizeVirtualAudioSettings({ ...settings, [key]: input.value });
+        render();
       });
-      render();
-    });
-    lifetime.listen(elements.virtualAudioMicrophoneGain, "change", () =>
-      persistSettings({ microphone_gain_db: elements.virtualAudioMicrophoneGain.value }),
-    );
-    lifetime.listen(elements.virtualAudioSoundboardGain, "input", () => {
-      settings = normalizeVirtualAudioSettings({
-        ...settings,
-        soundboard_gain_db: elements.virtualAudioSoundboardGain.value,
-      });
-      render();
-    });
-    lifetime.listen(elements.virtualAudioSoundboardGain, "change", () =>
-      persistSettings({ soundboard_gain_db: elements.virtualAudioSoundboardGain.value }),
-    );
+      lifetime.listen(input, "change", () => persistSettings({ [key]: input.value }));
+    }
     lifetime.listen(window, "midimaster:locale-changed", render);
     render();
   }

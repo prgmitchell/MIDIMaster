@@ -10,15 +10,14 @@ import {
 export function createRuntime({
   applyFeedback,
   ctx,
-  dashboardIsVisible,
+  connection,
   renderMeters,
   state,
-  updateStatusUi,
 }) {
   async function poll(force = false) {
     if (!state.status.connected || state.disposed || state.polling) return;
     const now = Date.now();
-    const dashboardVisible = dashboardIsVisible();
+    const dashboardVisible = connection.dashboardIsVisible();
     const needsLiveFeedback = state.parameterCache.length > 0;
     const pollInterval = pollingInterval({ dashboardVisible, needsLiveFeedback });
     if (!force && now - state.lastPollAt < pollInterval) return;
@@ -50,13 +49,13 @@ export function createRuntime({
       if (snapshot.output_devices?.length) state.outputDevices = snapshot.output_devices;
       state.meters = snapshot.meters || [];
       if (force || snapshot.dirty || snapshot.macro_dirty) await applyFeedback(snapshot, true);
-      updateStatusUi();
+      connection.updateStatusUi();
       if (includeMeters && snapshot.meters?.length) renderMeters();
     } catch (error) {
       state.consecutivePollFailures += 1;
       if (shouldMarkDisconnected(state.consecutivePollFailures)) {
         state.status = { ...state.status, connected: false, detail: "Voicemeeter is not running" };
-        updateStatusUi();
+        connection.updateStatusUi();
       }
     } finally {
       state.polling = false;
@@ -78,7 +77,7 @@ export function createRuntime({
       } catch (error) {
         console.warn("Voicemeeter write failed", error);
         state.status = { ...state.status, detail: "Connected — last control write failed" };
-        updateStatusUi();
+        connection.updateStatusUi();
         poll(true).catch(() => {});
       }
     }, WRITE_INTERVAL_MS);

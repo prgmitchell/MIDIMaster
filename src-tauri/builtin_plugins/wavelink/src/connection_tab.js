@@ -1,37 +1,34 @@
+import { connectionHeader, connectionFooter, bindConnectionElements } from "../../../plugin_sources/shared/connection_ui.js";
 import { bindAutoConnectPreference } from "../../../plugin_sources/shared/runtime.js";
 import { ui, setStatus, lastStatus } from "./protocol.js";
 
 /** connection tab workflow. */
-export function createConnectionTab({
+const elementRoles = {
+  statusText: "text",
+  statusDot: "dot",
+  connectBtn: "connect",
+  appInfoText: "app-info",
+  autoConnectInput: "auto",
+};
+
+export function registerConnectionTab({
   applyProfileSettings,
-  clearPendingAppInfo,
-  connectOnce,
+  connection,
   ctx,
   iconDataUrl,
-  localVolumeIntentByEndpoint,
+  resetDisconnectedFeedback,
   pendingVolumeWrites,
   state,
-  syncOfflineFeedback,
-  updateAppInfoUi,
+  feedback,
 }) {
-  function registerConnectionTab() {
-    ctx.connections?.registerTab?.({
-      id: "wavelink",
-      name: "Wave Link",
-      icon_data: iconDataUrl || null,
-      order: 20,
-      mount: (container) => {
-        container.innerHTML = `
-        <div class="connection-item-header">
-          <div class="connection-info">
-            <img src="${iconDataUrl || ""}" alt="Wave Link" class="connection-icon" />
-            <span class="connection-name">Wave Link</span>
-          </div>
-          <div class="connection-status">
-            <span class="connection-status-dot" data-role="dot"></span>
-            <span data-role="text">Not connected</span>
-          </div>
-        </div>
+  ctx.connections?.registerTab?.({
+    id: "wavelink",
+    name: "Wave Link",
+    icon_data: iconDataUrl || null,
+    order: 20,
+    mount: (container) => {
+      container.innerHTML = `
+        ${connectionHeader("Wave Link", iconDataUrl)}
         <div class="connection-content-wrapper">
           <div class="connection-description">
             <p>Control Elgato Wave Link inputs, outputs, and monitor mix directly from your MIDI device.</p>
@@ -39,73 +36,49 @@ export function createConnectionTab({
             <p data-role="app-info">Wave Link app info unavailable.</p>
           </div>
         </div>
-        <div class="connection-footer">
-          <button type="button" class="connection-button" data-role="connect">Connect</button>
-          <div class="connection-row checkbox-row">
-            <input type="checkbox" data-role="auto" id="wavelink-auto-connect" />
-            <label for="wavelink-auto-connect">Auto connect</label>
-          </div>
-        </div>
+        ${connectionFooter("wavelink")}
       `;
-        ui.statusText = container.querySelector('[data-role="text"]');
-        ui.statusDot = container.querySelector('[data-role="dot"]');
-        ui.connectBtn = container.querySelector('[data-role="connect"]');
-        ui.appInfoText = container.querySelector('[data-role="app-info"]');
-        ui.autoConnectInput = container.querySelector('[data-role="auto"]');
-        ui.invalidateBindingsUI = ctx.app?.invalidateBindingsUI;
-        updateAppInfoUi();
+      bindConnectionElements(ui, elementRoles, container);
+      ui.invalidateBindingsUI = ctx.app?.invalidateBindingsUI;
+      feedback.updateAppInfoUi();
 
-        bindAutoConnectPreference(ui.autoConnectInput, ctx.profile, applyProfileSettings);
+      bindAutoConnectPreference(ui.autoConnectInput, ctx.profile, applyProfileSettings);
 
-        if (ui.connectBtn) {
-          ui.connectBtn.addEventListener("click", () => {
-            if (state.connecting) return;
-            if (state.wsId) {
-              state.disconnectedByUser = true;
-              state.manualConnectRequested = false;
-              try {
-                ctx.ws?.close?.(state.wsId);
-              } catch {}
-              clearPendingAppInfo(state.wsId);
-              state.wsId = null;
-              state.connectedPort = null;
-              state.connecting = false;
-              pendingVolumeWrites.clear();
-              state.mixes = [];
-              state.channels = [];
-              state.outputDevicesState = { mainOutput: null, outputDevices: [] };
-              localVolumeIntentByEndpoint.clear();
-              state.offlineFeedbackSent = false;
-              syncOfflineFeedback().catch(() => {});
-              state.wasConnected = false;
-              setStatus(false, "Disconnected", { disconnectedByUser: true });
-              return;
-            }
+      if (ui.connectBtn) {
+        ui.connectBtn.addEventListener("click", () => {
+          if (state.connecting) return;
+          if (state.wsId) {
+            state.disconnectedByUser = true;
+            state.manualConnectRequested = false;
+            try {
+              ctx.ws?.close?.(state.wsId);
+            } catch {}
+            connection.clearPendingAppInfo(state.wsId);
+            state.wsId = null;
+            state.connectedPort = null;
+            state.connecting = false;
+            pendingVolumeWrites.clear();
+            resetDisconnectedFeedback({ disconnectedByUser: true });
+            return;
+          }
 
-            state.disconnectedByUser = false;
-            state.manualConnectRequested = true;
-            connectOnce().catch(() => {
-              if (state.disposed) return;
-              state.connecting = false;
-              setStatus(false, "Not connected", { disconnectedByUser: state.disconnectedByUser });
-            });
+          state.disconnectedByUser = false;
+          state.manualConnectRequested = true;
+          connection.connectOnce().catch(() => {
+            if (state.disposed) return;
+            state.connecting = false;
+            setStatus(false, "Not connected", { disconnectedByUser: state.disconnectedByUser });
           });
-        }
-
-        setStatus(lastStatus.connected, lastStatus.detail, {
-          connecting: lastStatus.connecting || state.connecting,
-          disconnectedByUser: state.disconnectedByUser,
         });
-      },
-      unmount: () => {
-        ui.statusText = null;
-        ui.statusDot = null;
-        ui.connectBtn = null;
-        ui.appInfoText = null;
-        ui.autoConnectInput = null;
-      },
-    });
-  }
+      }
 
-  return { registerConnectionTab };
+      setStatus(lastStatus.connected, lastStatus.detail, {
+        connecting: lastStatus.connecting || state.connecting,
+        disconnectedByUser: state.disconnectedByUser,
+      });
+    },
+    unmount: () => {
+      bindConnectionElements(ui, elementRoles);
+    },
+  });
 }

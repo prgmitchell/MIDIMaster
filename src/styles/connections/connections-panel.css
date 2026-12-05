@@ -2,14 +2,6 @@
    Connections Panel
    ============================================ */
 
-.connections-panel-content {
-  width: min(520px, 92vw);
-}
-
-.connections-panel-body {
-  padding: 16px;
-}
-
 .connections-list {
   display: flex;
   flex-direction: column;
@@ -32,20 +24,9 @@
   border-bottom: 1px solid #e2e5f2;
 }
 
-.connection-info {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
 .connection-icon {
-  width: 24px;
-  height: 24px;
   object-fit: contain;
-  border-radius: 4px;
 }
-
-
 
 /* Connections Panel Redesign */
 .connections-panel-content {
@@ -86,7 +67,6 @@
   padding: 10px 14px;
   border-radius: 10px;
   background: transparent;
-  color: #5c6280;
   border: 1px solid transparent;
   text-align: left;
   font-weight: 500;
@@ -102,9 +82,6 @@
   width: 0;
   height: 44px;
   border-radius: 10px;
-  background: #fff;
-  border: 1px solid #ccd1e0;
-  box-shadow: none;
   pointer-events: none;
   opacity: 0;
   z-index: 0;
@@ -116,18 +93,6 @@
     transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
     width 180ms cubic-bezier(0.22, 1, 0.36, 1),
     height 180ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.connections-nav-item:hover {
-  background: #edf0f7;
-  color: #2b2d42;
-}
-
-.connections-nav-item.active {
-  background: transparent;
-  color: #2b2d42;
-  border-color: transparent;
-  box-shadow: none;
 }
 
 .connections-nav-item .nav-icon {
@@ -171,11 +136,9 @@
   align-items: center;
   gap: 8px;
   padding: 4px 12px;
-  background: #f0f2f8;
   border-radius: 20px;
   font-size: 11px;
   font-weight: 600;
-  color: #5c6280;
   border: 1px solid #e2e5f2;
 }
 
@@ -197,9 +160,7 @@
 .connection-name {
   font-size: 16px;
   font-weight: 700;
-  color: #1a1c2c;
 }
-
 
 .connection-status-dot {
   width: 10px;
@@ -253,7 +214,6 @@
 .connection-description {
   flex: 1;
   padding: 16px 16px 9px 16px;
-  background: #f8f9fc;
   border-radius: 8px;
   border: 1px solid #e2e5f2;
   margin-top: 19px;
@@ -263,7 +223,6 @@
   margin: 0;
   font-size: 13px;
   line-height: 1.6;
-  color: #5c6280;
 }
 
 .connection-footer {

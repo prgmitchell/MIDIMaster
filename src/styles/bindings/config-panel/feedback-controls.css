@@ -4,10 +4,6 @@
   min-height: 0;
   height: 100%;
   padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
 }
 
 .binding-config-stack input[type="text"] {
@@ -145,13 +141,14 @@
 .binding-config-output-row .binding-config-output-icon { color: var(--accent, #53b2ff); }
 .binding-config-list-placeholder { flex: 0 0 auto; box-sizing: border-box; }
 .binding-config-list-ghost > .binding-config-modifier-row { height: 100%; box-sizing: border-box; }
-.binding-config-list-ghost .target-menu { display: none; }
+.binding-config-list-ghost .target-menu,
+.binding-config-output-row .binding-config-midi-control { display: none; }
 .binding-config-modifier-grip { touch-action: none; }
 .binding-config-output-row .binding-config-midi-device { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.binding-config-output-row .binding-config-midi-control { display: none; }
 .binding-config-output-mode { min-width: 0; display: flex; justify-content: end; }
 .binding-config-output-mode-dropdown .target-display,
-.binding-config-output-mode-dropdown .caret { display: none; }
+.binding-config-output-mode-dropdown .caret,
+.binding-config-output-controls.hidden { display: none; }
 .binding-config-panel--fader .binding-config-output-mode-dropdown .target-button { padding: 0; border-radius: 10px; justify-content: center; }
 #binding-config-panel .binding-config-output-mode-dropdown .target-menu { min-width: 160px; }
 .binding-config-output-row .binding-config-light-dropdown { width: 100%; min-width: 0; }
@@ -159,7 +156,6 @@
 .binding-config-output-row .target-display { white-space: nowrap; }
 .binding-config-output-row .target-display .target-label-main { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .binding-config-output-row button:disabled { opacity: .45; cursor: default; }
-.binding-config-output-controls.hidden { display: none; }
 .binding-config-output-row .binding-config-output-fields,
 .binding-config-output-row .binding-config-output-fields.binding-config-led-fields { display: grid; grid-template-columns: minmax(0, 1fr) 44px 52px; align-items: end; gap: 8px; min-width: 0; }
 .binding-config-output-row .binding-config-output-fields.is-automatic { grid-template-columns: minmax(0, 1fr); }
@@ -310,9 +306,7 @@
   gap: 4px;
   padding: 6px;
   border-radius: 10px;
-  background: #f7f9fe;
   border: 1px solid #d5dbea;
-  box-shadow: 0 10px 20px rgba(0, 0, 0, 0.15);
   z-index: 20;
 }
 

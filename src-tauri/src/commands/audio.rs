@@ -1,116 +1,26 @@
 use crate::{model::PlaybackDeviceInfo, model::SessionInfo, AppState};
 use tauri::State;
 
-#[tauri::command]
-pub fn list_sessions(state: State<AppState>) -> Result<Vec<SessionInfo>, String> {
-    state.audio.list_sessions().map_err(|err| err.to_string())
+macro_rules! audio_command {
+    ($method:ident ($($arg:ident : $ty:ty),*) -> $result:ty, ($($passed:expr),*)) => {
+        #[tauri::command]
+        pub fn $method(state: State<AppState>, $($arg: $ty),*) -> Result<$result, String> {
+            state.audio.$method($($passed),*).map_err(|err| err.to_string())
+        }
+    };
 }
 
-#[tauri::command]
-pub fn focused_session(state: State<AppState>) -> Result<Option<SessionInfo>, String> {
-    state.audio.focused_session().map_err(|err| err.to_string())
-}
+audio_command!(list_sessions() -> Vec<SessionInfo>, ());
+audio_command!(focused_session() -> Option<SessionInfo>, ());
+audio_command!(list_playback_devices() -> Vec<PlaybackDeviceInfo>, ());
+audio_command!(list_recording_devices() -> Vec<PlaybackDeviceInfo>, ());
 
-#[tauri::command]
-pub fn list_playback_devices(state: State<AppState>) -> Result<Vec<PlaybackDeviceInfo>, String> {
-    state
-        .audio
-        .list_playback_devices()
-        .map_err(|err| err.to_string())
-}
+audio_command!(set_master_volume(volume: f32) -> (), (volume));
+audio_command!(set_session_volume(session_id: String, volume: f32) -> (), (&session_id, volume));
+audio_command!(set_application_volume(name: String, volume: f32) -> (), (&name, volume));
+audio_command!(set_device_volume(device_id: String, volume: f32) -> (), (&device_id, volume));
 
-#[tauri::command]
-pub fn list_recording_devices(state: State<AppState>) -> Result<Vec<PlaybackDeviceInfo>, String> {
-    state
-        .audio
-        .list_recording_devices()
-        .map_err(|err| err.to_string())
-}
-
-#[tauri::command]
-pub fn set_master_volume(state: State<AppState>, volume: f32) -> Result<(), String> {
-    state
-        .audio
-        .set_master_volume(volume)
-        .map_err(|err| err.to_string())
-}
-
-#[tauri::command]
-pub fn set_session_volume(
-    state: State<AppState>,
-    session_id: String,
-    volume: f32,
-) -> Result<(), String> {
-    state
-        .audio
-        .set_session_volume(&session_id, volume)
-        .map_err(|err| err.to_string())
-}
-
-#[tauri::command]
-pub fn set_application_volume(
-    state: State<AppState>,
-    name: String,
-    volume: f32,
-) -> Result<(), String> {
-    state
-        .audio
-        .set_application_volume(&name, volume)
-        .map_err(|err| err.to_string())
-}
-
-#[tauri::command]
-pub fn set_device_volume(
-    state: State<AppState>,
-    device_id: String,
-    volume: f32,
-) -> Result<(), String> {
-    state
-        .audio
-        .set_device_volume(&device_id, volume)
-        .map_err(|err| err.to_string())
-}
-
-#[tauri::command]
-pub fn set_master_mute(state: State<AppState>, muted: bool) -> Result<(), String> {
-    state
-        .audio
-        .set_master_mute(muted)
-        .map_err(|err| err.to_string())
-}
-
-#[tauri::command]
-pub fn set_session_mute(
-    state: State<AppState>,
-    session_id: String,
-    muted: bool,
-) -> Result<(), String> {
-    state
-        .audio
-        .set_session_mute(&session_id, muted)
-        .map_err(|err| err.to_string())
-}
-
-#[tauri::command]
-pub fn set_application_mute(
-    state: State<AppState>,
-    name: String,
-    muted: bool,
-) -> Result<(), String> {
-    state
-        .audio
-        .set_application_mute(&name, muted)
-        .map_err(|err| err.to_string())
-}
-
-#[tauri::command]
-pub fn set_device_mute(
-    state: State<AppState>,
-    device_id: String,
-    muted: bool,
-) -> Result<(), String> {
-    state
-        .audio
-        .set_device_mute(&device_id, muted)
-        .map_err(|err| err.to_string())
-}
+audio_command!(set_master_mute(muted: bool) -> (), (muted));
+audio_command!(set_session_mute(session_id: String, muted: bool) -> (), (&session_id, muted));
+audio_command!(set_application_mute(name: String, muted: bool) -> (), (&name, muted));
+audio_command!(set_device_mute(device_id: String, muted: bool) -> (), (&device_id, muted));

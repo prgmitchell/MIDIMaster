@@ -1,45 +1,8 @@
 use crate::bindings::{BindingKey, BindingState};
-use crate::model::{self, AuxiliaryControl, Binding};
+use crate::model::{self, Binding};
 use crate::run_logger;
 use crate::AppState;
 use std::collections::HashSet;
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct FeedbackControlKey {
-    pub device_id: String,
-    pub channel: u8,
-    pub controller: u8,
-    pub msg_type: model::MidiMessageType,
-}
-
-impl FeedbackControlKey {
-    pub fn from_binding(binding: &Binding) -> Self {
-        Self {
-            device_id: binding.device_id.clone(),
-            channel: binding.control.channel,
-            controller: binding.control.controller,
-            msg_type: binding.control.msg_type.clone(),
-        }
-    }
-
-    pub fn from_aux(mapping: &AuxiliaryControl) -> Self {
-        Self {
-            device_id: mapping.device_id.clone(),
-            channel: mapping.channel,
-            controller: mapping.controller,
-            msg_type: mapping.msg_type.clone(),
-        }
-    }
-
-    pub fn to_binding_key(&self) -> BindingKey {
-        BindingKey {
-            device_id: self.device_id.clone(),
-            channel: self.channel,
-            controller: self.controller,
-            msg_type: self.msg_type.clone(),
-        }
-    }
-}
 
 /// Acquire locks in route-reconciliation order. A late poll for a previous
 /// profile must never repopulate the hardware state after the profile changes.
@@ -97,25 +60,25 @@ pub fn set_feedback_cache_value(state: &AppState, key: &BindingKey, value: f32) 
     }
 }
 
-pub fn button_light_feedback_control_key(binding: &Binding) -> FeedbackControlKey {
+pub fn button_light_feedback_control_key(binding: &Binding) -> BindingKey {
     binding
         .indicator_feedback_control()
-        .map(FeedbackControlKey::from_aux)
-        .unwrap_or_else(|| FeedbackControlKey::from_binding(binding))
+        .map(BindingKey::from_aux)
+        .unwrap_or_else(|| BindingKey::from_binding(binding))
 }
 
-pub fn binding_feedback_control_key(binding: &Binding) -> FeedbackControlKey {
+pub fn binding_feedback_control_key(binding: &Binding) -> BindingKey {
     if binding.is_button_binding() {
         return button_light_feedback_control_key(binding);
     }
 
     binding
         .custom_feedback_output_control()
-        .map(FeedbackControlKey::from_aux)
-        .unwrap_or_else(|| FeedbackControlKey::from_binding(binding))
+        .map(BindingKey::from_aux)
+        .unwrap_or_else(|| BindingKey::from_binding(binding))
 }
 
-pub fn assign_buttons_feedback(binding: &Binding) -> Vec<(FeedbackControlKey, f32)> {
+pub fn assign_buttons_feedback(binding: &Binding) -> Vec<(BindingKey, f32)> {
     let has_real_targets = binding
         .normalized_targets_ref()
         .iter()
@@ -127,18 +90,18 @@ pub fn assign_buttons_feedback(binding: &Binding) -> Vec<(FeedbackControlKey, f3
             if matches!(control.msg_type, model::MidiMessageType::ProgramChange) {
                 return None;
             }
-            let output = FeedbackControlKey::from_aux(control);
-            let conflicts = FeedbackControlKey::from_binding(binding) == output
+            let output = BindingKey::from_aux(control);
+            let conflicts = BindingKey::from_binding(binding) == output
                 || binding.modifier_controls().any(|(kind, candidate, _)| {
                     matches!(
                         kind,
                         model::FaderModifierKind::Mute | model::FaderModifierKind::Solo
-                    ) && FeedbackControlKey::from_aux(candidate) == output
+                    ) && BindingKey::from_aux(candidate) == output
                 })
                 || binding
                     .indicator_control
                     .as_ref()
-                    .is_some_and(|candidate| FeedbackControlKey::from_aux(candidate) == output);
+                    .is_some_and(|candidate| BindingKey::from_aux(candidate) == output);
             (!conflicts).then_some((output, if has_real_targets { 1.0 } else { 0.0 }))
         })
         .collect()
@@ -164,7 +127,7 @@ pub fn send_assign_button_feedback(
     }
 }
 
-fn assign_feedback_outputs(bindings: &[Binding]) -> HashSet<FeedbackControlKey> {
+fn assign_feedback_outputs(bindings: &[Binding]) -> HashSet<BindingKey> {
     bindings
         .iter()
         .flat_map(|binding| {
@@ -180,7 +143,7 @@ fn assign_feedback_outputs(bindings: &[Binding]) -> HashSet<FeedbackControlKey> 
                                 model::FaderModifierKind::Mute | model::FaderModifierKind::Solo
                             ) && control.msg_type != model::MidiMessageType::ProgramChange
                         })
-                        .map(|(_, control, _)| FeedbackControlKey::from_aux(control)),
+                        .map(|(_, control, _)| BindingKey::from_aux(control)),
                 )
         })
         .collect()
@@ -189,18 +152,18 @@ fn assign_feedback_outputs(bindings: &[Binding]) -> HashSet<FeedbackControlKey> 
 fn stale_assign_feedback_outputs(
     previous_bindings: &[Binding],
     current_bindings: &[Binding],
-) -> HashSet<FeedbackControlKey> {
+) -> HashSet<BindingKey> {
     let mut current_outputs = assign_feedback_outputs(current_bindings);
     for binding in current_bindings {
         if binding.feedback_enabled {
             current_outputs.insert(binding_feedback_control_key(binding));
         }
         for (_, control, _) in binding.modifier_controls() {
-            current_outputs.insert(FeedbackControlKey::from_aux(control));
+            current_outputs.insert(BindingKey::from_aux(control));
         }
         if binding.feedback_enabled {
             if let Some(control) = binding.indicator_control.as_ref() {
-                current_outputs.insert(FeedbackControlKey::from_aux(control));
+                current_outputs.insert(BindingKey::from_aux(control));
             }
         }
     }
@@ -216,9 +179,8 @@ pub fn reconcile_assign_feedback_outputs(
     current_bindings: &[Binding],
 ) {
     for control in stale_assign_feedback_outputs(previous_bindings, current_bindings) {
-        let key = control.to_binding_key();
         if let Ok(mut feedback_values) = state.feedback_values.lock() {
-            feedback_values.remove(&key);
+            feedback_values.remove(&control);
         }
         if let Ok(mut midi) = state.midi.lock() {
             let _ = midi.send_feedback(
@@ -235,9 +197,9 @@ pub fn reconcile_assign_feedback_outputs(
 fn primary_button_light_suppression_control(
     binding: &Binding,
     output_key: &BindingKey,
-) -> Option<FeedbackControlKey> {
-    let primary_control = FeedbackControlKey::from_binding(binding);
-    if primary_control.to_binding_key() == *output_key {
+) -> Option<BindingKey> {
+    let primary_control = BindingKey::from_binding(binding);
+    if primary_control == *output_key {
         None
     } else {
         Some(primary_control)
@@ -246,23 +208,22 @@ fn primary_button_light_suppression_control(
 
 pub fn send_feedback_to_control(
     state: &AppState,
-    control: &FeedbackControlKey,
+    control: &BindingKey,
     options: FeedbackSendOptions<'_>,
 ) {
-    let key = control.to_binding_key();
     let is_note = matches!(control.msg_type, model::MidiMessageType::Note);
-    let user_active = binding_user_active(state, &key, is_note);
+    let user_active = binding_user_active(state, control, is_note);
 
     if user_active && options.silent && !options.force_hardware_feedback {
         run_logger::debug(
             "feedback",
             "silent_ignored_user_active",
-            &format!("context={} key={:?}", options.context, key),
+            &format!("context={} key={:?}", options.context, control),
         );
         return;
     }
 
-    if !update_feedback_cache_if_changed(state, &key, options.value)
+    if !update_feedback_cache_if_changed(state, control, options.value)
         && !options.force_hardware_feedback
     {
         run_logger::debug(
@@ -270,7 +231,7 @@ pub fn send_feedback_to_control(
             "skipped_unchanged",
             &format!(
                 "context={} key={:?} value={}",
-                options.context, key, options.value
+                options.context, control, options.value
             ),
         );
         return;
@@ -301,7 +262,6 @@ pub fn send_button_light_feedback_to_binding(
     }
     let logical_key = BindingKey::from_binding(binding);
     let output_control = button_light_feedback_control_key(binding);
-    let output_key = output_control.to_binding_key();
     let is_note = matches!(binding.control.msg_type, model::MidiMessageType::Note);
     let user_active = binding_user_active(state, &logical_key, is_note);
 
@@ -314,11 +274,11 @@ pub fn send_button_light_feedback_to_binding(
         return;
     }
 
-    if output_key != logical_key {
+    if output_control != logical_key {
         set_feedback_cache_value(state, &logical_key, options.value);
     }
 
-    if !update_feedback_cache_if_changed(state, &output_key, options.value)
+    if !update_feedback_cache_if_changed(state, &output_control, options.value)
         && !options.force_hardware_feedback
     {
         run_logger::debug(
@@ -326,7 +286,7 @@ pub fn send_button_light_feedback_to_binding(
             "button_light_skipped_unchanged",
             &format!(
                 "context={} logical_key={:?} output_key={:?} value={}",
-                options.context, logical_key, output_key, options.value
+                options.context, logical_key, output_control, options.value
             ),
         );
         return;
@@ -340,10 +300,10 @@ pub fn send_button_light_feedback_to_binding(
                     output_control.channel,
                     output_control.controller,
                     options.value,
-                    output_control.msg_type,
+                    output_control.msg_type.clone(),
                 );
                 if let Some(primary_control) =
-                    primary_button_light_suppression_control(binding, &output_key)
+                    primary_button_light_suppression_control(binding, &output_control)
                 {
                     let _ = midi.send_feedback(
                         &primary_control.device_id,
@@ -371,7 +331,6 @@ pub fn send_feedback_to_binding(
     }
     let logical_key = BindingKey::from_binding(binding);
     let output_control = binding_feedback_control_key(binding);
-    let output_key = output_control.to_binding_key();
     let is_note = matches!(binding.control.msg_type, model::MidiMessageType::Note);
     let user_active = binding_user_active(state, &logical_key, is_note);
 
@@ -384,11 +343,11 @@ pub fn send_feedback_to_binding(
         return;
     }
 
-    if output_key != logical_key {
+    if output_control != logical_key {
         set_feedback_cache_value(state, &logical_key, options.value);
     }
 
-    if !update_feedback_cache_if_changed(state, &output_key, options.value)
+    if !update_feedback_cache_if_changed(state, &output_control, options.value)
         && !options.force_hardware_feedback
     {
         run_logger::debug(
@@ -396,7 +355,7 @@ pub fn send_feedback_to_binding(
             "skipped_unchanged",
             &format!(
                 "context={} logical_key={:?} output_key={:?} value={}",
-                options.context, logical_key, output_key, options.value
+                options.context, logical_key, output_control, options.value
             ),
         );
         return;

@@ -34,20 +34,14 @@ impl MidiDeviceRoute {
         input_device_name: Option<String>,
         output_device_name: Option<String>,
     ) -> Option<Self> {
-        let input_device_id = clean_option(input_device_id);
-        let output_device_id = clean_option(output_device_id);
-        if input_device_id.is_none() || output_device_id.is_none() {
-            return None;
-        }
-
-        Some(Self {
+        Self {
             input_device_id,
             output_device_id,
-            input_device_name: clean_option(input_device_name),
-            output_device_name: clean_option(output_device_name),
-            enabled: true,
-            periodic_feedback: false,
-        })
+            input_device_name,
+            output_device_name,
+            ..Self::default()
+        }
+        .normalized()
     }
 
     pub fn normalized(&self) -> Option<Self> {
@@ -109,23 +103,12 @@ pub fn normalized_routes_with_legacy(
     legacy_input_device_name: Option<String>,
     legacy_output_device_name: Option<String>,
 ) -> Vec<MidiDeviceRoute> {
-    let mut normalized = Vec::new();
-    for route in routes {
-        let Some(route) = route.normalized() else {
-            continue;
-        };
-        let Some(input_id) = route.input_id() else {
-            continue;
-        };
-        if normalized
-            .iter()
-            .any(|existing: &MidiDeviceRoute| existing.input_id() == Some(input_id))
-        {
-            continue;
-        }
-        normalized.push(route);
-    }
-
+    let mut seen_inputs = std::collections::HashSet::new();
+    let mut normalized: Vec<_> = routes
+        .iter()
+        .filter_map(MidiDeviceRoute::normalized)
+        .filter(|route| seen_inputs.insert(route.input_device_id.clone()))
+        .collect();
     if normalized.is_empty() {
         if let Some(route) = MidiDeviceRoute::from_legacy(
             legacy_input_device_id,

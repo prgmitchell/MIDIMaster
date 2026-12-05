@@ -1,72 +1,12 @@
 import { createCurvePresets } from "./curve_presets.js";
 import { createCurveEditor } from "./curve_editor.js";
 
-/** curve workspace workflow. */
-export function createCurveWorkspace({
-  alertAction,
-  confirmAction,
-  curveState,
-  elements,
-  getConfigBinding,
-  getCurvePresets,
-  renderConfigModal,
-  renderConfigPreview,
-  saveCurvePresets,
-  setActionIcon,
-  t,
-}) {
-  const {
-    activeCustomCurvePreset,
-    setCurvePresetMenuOpen,
-    closeCurvePresetMenu,
-    closeCurvePresetForm,
-    openCurvePresetForm,
-    syncCurvePresetToolbar,
-    renderCurvePresetMenu,
-    submitCurvePresetForm,
-  } = createCurvePresets({
-    alertAction,
-    confirmAction,
-    curveState,
-    elements,
-    getConfigBinding,
-    getCurvePresets,
-    renderConfigModal,
-    saveCurvePresets,
-    setActionIcon,
-    t,
+export function createCurveWorkspace(dependencies) {
+  const presets = createCurvePresets(dependencies);
+  const editor = createCurveEditor({
+    ...dependencies,
+    closeCurvePresetForm: presets.closeCurvePresetForm,
+    syncCurvePresetToolbar: presets.syncCurvePresetToolbar,
   });
-
-  const {
-    renderCurveCards,
-    renderCustomCurveEditor,
-    customCurveSurfaceFromEvent,
-    addCustomCurvePoint,
-    removeCustomCurvePoint,
-    updateCustomCurveFromPointer,
-  } = createCurveEditor({
-    closeCurvePresetForm,
-    curveState,
-    elements,
-    getConfigBinding,
-    renderConfigModal,
-    renderConfigPreview,
-    syncCurvePresetToolbar,
-  });
-  return {
-    activeCustomCurvePreset,
-    setCurvePresetMenuOpen,
-    closeCurvePresetMenu,
-    closeCurvePresetForm,
-    openCurvePresetForm,
-    syncCurvePresetToolbar,
-    renderCurvePresetMenu,
-    submitCurvePresetForm,
-    renderCurveCards,
-    renderCustomCurveEditor,
-    customCurveSurfaceFromEvent,
-    addCustomCurvePoint,
-    removeCustomCurvePoint,
-    updateCustomCurveFromPointer,
-  };
+  return { ...presets, ...editor };
 }

@@ -8,7 +8,6 @@ export function createProfileMenu({
   getActiveProfileName,
   importProfileFromFile,
   loadProfileByName,
-  renderProfilePage,
   setProfileSelection,
   t,
   updateProfileMenuSelection,
@@ -16,172 +15,78 @@ export function createProfileMenu({
 }) {
   async function refreshProfiles(preferredName = "") {
     const profiles = await listProfilesWithDefault();
+    const selected = preferredName || (typeof getActiveProfileName === "function" && getActiveProfileName()) || "Default";
+    const list = d.profileList;
+    if (!list) return;
+    const clone = (id) => document.getElementById(id).content.firstElementChild.cloneNode(true);
 
-    const currentSelection =
-      preferredName ||
-      (typeof getActiveProfileName === "function" ? getActiveProfileName() || "" : "") ||
-      "Default";
-
-    if (!d.profileList) return;
-    d.profileList.innerHTML = "";
-
-    const createItem = document.createElement("div");
-    createItem.className = "dropdown-item create profile-menu-tools";
-
-    const createInput = document.createElement("input");
-    createInput.type = "text";
-    createInput.placeholder = t("profiles.newProfileName");
-    ["pointerdown", "mousedown", "click"].forEach((eventName) => {
-      createInput.addEventListener(eventName, (event) => {
-        event.stopPropagation();
-      });
-    });
-
-    const createButton = document.createElement("button");
-    createButton.type = "button";
-    createButton.textContent = t("profiles.create");
-    ["pointerdown", "mousedown", "click"].forEach((eventName) => {
-      createButton.addEventListener(eventName, (event) => {
-        event.stopPropagation();
-      });
-    });
-
-    const importButton = document.createElement("button");
-    importButton.type = "button";
-    importButton.className = "icon-action";
-    importButton.innerHTML =
-      '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>';
+    const tools = clone("profile-menu-tools-template");
+    const editor = tools.querySelector(".profile-menu-create-row");
+    const input = editor.querySelector("input");
+    const [create, importButton, exportButton] = editor.querySelectorAll("button");
+    input.placeholder = t("profiles.newProfileName");
+    create.textContent = t("profiles.create");
     importButton.title = t("profiles.importJson");
     importButton.setAttribute("aria-label", t("profiles.importProfile"));
-    ["pointerdown", "mousedown", "click"].forEach((eventName) => {
-      importButton.addEventListener(eventName, (event) => {
-        event.stopPropagation();
-      });
+    exportButton.title = t("profiles.exportNamed", { name: selected });
+    exportButton.setAttribute("aria-label", t("profiles.exportCurrentNamed", { name: selected }));
+    async function submit() {
+      if (!(await createProfileByName(input.value))) return;
+      input.value = "";
+    }
+    input.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      submit();
     });
-    importButton.addEventListener("click", async (event) => {
+    for (const type of ["pointerdown", "mousedown"]) {
+      editor.addEventListener(type, (event) => event.stopPropagation());
+    }
+    editor.addEventListener("click", (event) => {
       event.stopPropagation();
-      await importProfileFromFile();
+      const button = event.target.closest("button");
+      if (button === create) submit();
+      if (button === importButton) importProfileFromFile();
+      if (button === exportButton) exportProfileByName(selected);
     });
+    list.replaceChildren(tools);
 
-    const exportCurrentButton = document.createElement("button");
-    exportCurrentButton.type = "button";
-    exportCurrentButton.className = "icon-action";
-    exportCurrentButton.innerHTML =
-      '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 21V9"/><path d="m7 14 5-5 5 5"/><path d="M5 3h14"/></svg>';
-    exportCurrentButton.title = t("profiles.exportNamed", { name: currentSelection || "Default" });
-    exportCurrentButton.setAttribute(
-      "aria-label",
-      t("profiles.exportCurrentNamed", { name: currentSelection || "Default" }),
-    );
-    ["pointerdown", "mousedown", "click"].forEach((eventName) => {
-      exportCurrentButton.addEventListener(eventName, (event) => {
-        event.stopPropagation();
-      });
-    });
-    exportCurrentButton.addEventListener("click", async (event) => {
-      event.stopPropagation();
-      await exportProfileByName(currentSelection || "Default");
-    });
-
-    const createProfile = async () => {
-      if (!(await createProfileByName(createInput.value))) return;
-      createInput.value = "";
-      if (d.profilePageCreateInput) d.profilePageCreateInput.value = "";
-    };
-
-    createInput.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") {
-        event.preventDefault();
-        createProfile();
-      }
-    });
-    createButton.addEventListener("click", createProfile);
-
-    const createRow = document.createElement("div");
-    createRow.className = "profile-menu-create-row";
-    ["pointerdown", "mousedown", "click"].forEach((eventName) => {
-      createRow.addEventListener(eventName, (event) => {
-        event.stopPropagation();
-      });
-    });
-    createRow.appendChild(createInput);
-    createRow.appendChild(createButton);
-    createRow.appendChild(importButton);
-    createRow.appendChild(exportCurrentButton);
-
-    createItem.appendChild(createRow);
-    d.profileList.appendChild(createItem);
-
-    profiles.forEach((profile) => {
-      const item = document.createElement("div");
-      item.className = "dropdown-item";
-      item.dataset.profileName = profile.name;
-      if (profile.name === currentSelection) {
-        item.classList.add("selected");
-      }
-
-      if (viewState.pendingDeleteName === profile.name) {
-        item.classList.add("confirming");
-      }
-
-      const selectButton = document.createElement("button");
-      selectButton.type = "button";
-      selectButton.textContent = profile.name;
-      selectButton.addEventListener("click", async () => {
-        viewState.pendingDeleteName = null;
-        await loadProfileByName(profile.name);
-        closeProfileDropdown();
-      });
-
-      const deleteButton = document.createElement("button");
-      deleteButton.type = "button";
-      deleteButton.className = "delete";
-      deleteButton.textContent = "x";
-      if (profile.name === "Default") {
-        deleteButton.disabled = true;
-      }
-      deleteButton.addEventListener("click", (event) => {
-        event.stopPropagation();
-        if (profile.name === "Default") return;
-        viewState.pendingDeleteName = profile.name;
-        refreshProfiles(currentSelection || "Default");
-      });
-
-      item.appendChild(selectButton);
-
-      if (viewState.pendingDeleteName === profile.name && profile.name !== "Default") {
-        const confirmButton = document.createElement("button");
-        confirmButton.type = "button";
-        confirmButton.className = "delete confirm";
-        confirmButton.textContent = t("common.delete");
-        confirmButton.addEventListener("click", async (event) => {
-          event.stopPropagation();
-          viewState.pendingDeleteName = null;
-          await deleteProfileByName(profile.name);
-        });
-
-        const cancelButton = document.createElement("button");
-        cancelButton.type = "button";
-        cancelButton.className = "secondary";
-        cancelButton.textContent = t("common.cancel");
-        cancelButton.addEventListener("click", (event) => {
-          event.stopPropagation();
-          viewState.pendingDeleteName = null;
-          refreshProfiles(currentSelection || "Default");
-        });
-
-        item.appendChild(cancelButton);
-        item.appendChild(confirmButton);
+    for (const profile of profiles) {
+      const name = profile.name;
+      const item = clone("profile-menu-row-template");
+      item.dataset.profileName = name;
+      item.classList.toggle("selected", name === selected);
+      item.classList.toggle("confirming", viewState.pendingDeleteName === name);
+      const [select, remove, cancel, confirm] = item.querySelectorAll("button");
+      select.textContent = name;
+      if (viewState.pendingDeleteName === name && name !== "Default") {
+        remove.remove();
+        cancel.textContent = t("common.cancel");
+        confirm.textContent = t("common.delete");
       } else {
-        item.appendChild(deleteButton);
+        cancel.remove();
+        confirm.remove();
+        remove.disabled = name === "Default";
       }
-
-      d.profileList.appendChild(item);
-    });
-
-    setProfileSelection(currentSelection || "Default");
-    updateProfileMenuSelection(currentSelection || "Default");
-    renderProfilePage(profiles, currentSelection || "Default");
+      item.addEventListener("click", async (event) => {
+        const button = event.target.closest("button");
+        if (!button) return;
+        if (button === select) {
+          viewState.pendingDeleteName = null;
+          await loadProfileByName(name);
+          closeProfileDropdown();
+          return;
+        }
+        event.stopPropagation();
+        if (button === remove && name === "Default") return;
+        viewState.pendingDeleteName = button === remove ? name : null;
+        if (button === confirm) await deleteProfileByName(name);
+        else refreshProfiles(selected);
+      });
+      list.append(item);
+    }
+    setProfileSelection(selected);
+    updateProfileMenuSelection(selected);
   }
 
   return { refreshProfiles };

@@ -2,14 +2,11 @@ import { clamp01, displayChannelLabel, parseNumberedAliases, parsePresetLines } 
 
 /** dashboard workflow. */
 export function createDashboard({
-  connect,
+  connection,
   ctx,
-  disconnect,
   icon,
   poll,
-  refreshDevices,
   state,
-  updateStatusUi,
 }) {
   function renderMeters() {
     if (!state.ui.meters) return;
@@ -110,11 +107,11 @@ export function createDashboard({
       deviceDiagnostic: root.querySelector('[data-role="device-diagnostic"]'),
     };
     state.ui.connect.onclick = () =>
-      state.status.connected ? disconnect({ manual: true }) : connect({ manual: true });
+      state.status.connected ? connection.disconnect({ manual: true }) : connection.connect({ manual: true });
     root.querySelector('[data-role="launch"]').onclick = async () => {
       await saveDashboardSettings();
       await ctx.tauri.invoke("voicemeeter_launch", { edition: state.ui.launchEdition.value });
-      setTimeout(() => connect({ manual: true }), 900);
+      setTimeout(() => connection.connect({ manual: true }), 900);
     };
     root.querySelector('[data-role="show"]').onclick = () =>
       ctx.tauri.invoke("voicemeeter_safe_command", { action: "show", index: null }).catch(() => {});
@@ -129,7 +126,7 @@ export function createDashboard({
       if (confirmed) await ctx.tauri.invoke("voicemeeter_safe_command", { action: "restart", index: null });
     };
     root.querySelector('[data-role="refresh"]').onclick = async () => {
-      await refreshDevices();
+      await connection.refreshDevices();
       await poll(true);
       renderDashboard();
     };
@@ -141,13 +138,13 @@ export function createDashboard({
       await saveDashboardSettings();
       if (state.settings.auto_connect) {
         state.disconnectedByUser = false;
-        connect().catch(() => {});
+        connection.connect().catch(() => {});
       } else {
         state.disconnectedByUser = true;
       }
     };
     state.lastStatusUiSignature = "";
-    updateStatusUi();
+    connection.updateStatusUi();
     renderMeters();
   }
 

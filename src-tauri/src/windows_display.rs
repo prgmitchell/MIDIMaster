@@ -123,7 +123,7 @@ fn enum_registry_subkeys(sub_path: &str) -> Vec<String> {
 }
 
 #[cfg(target_os = "windows")]
-fn read_registry_string(sub_path: &str, name: &str) -> Option<String> {
+fn read_registry_value(sub_path: &str, name: &str, min_bytes: u32) -> Option<Vec<u8>> {
     let key = open_enum_key(sub_path)?;
     let value_name: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
     let mut data_len = 0u32;
@@ -137,7 +137,7 @@ fn read_registry_string(sub_path: &str, name: &str) -> Option<String> {
             Some(&mut data_len),
         )
     };
-    if query_len_result.is_err() || data_len < 2 {
+    if query_len_result.is_err() || data_len < min_bytes {
         let _ = unsafe { RegCloseKey(key) };
         return None;
     }
@@ -158,6 +158,12 @@ fn read_registry_string(sub_path: &str, name: &str) -> Option<String> {
         return None;
     }
 
+    Some(data)
+}
+
+#[cfg(target_os = "windows")]
+fn read_registry_string(sub_path: &str, name: &str) -> Option<String> {
+    let data = read_registry_value(sub_path, name, 2)?;
     let words: Vec<u16> = data
         .as_chunks::<2>()
         .0
@@ -185,40 +191,10 @@ fn read_edid_name(device_id: &str) -> Option<String> {
         "SYSTEM\\CurrentControlSet\\Enum\\{}\\Device Parameters",
         device_id
     );
-    let key = open_enum_key(&sub_key)?;
-    let value_name: Vec<u16> = "EDID".encode_utf16().chain(Some(0)).collect();
-    let mut data_len = 0u32;
-    let query_len_result = unsafe {
-        RegQueryValueExW(
-            key,
-            PCWSTR(value_name.as_ptr()),
-            None,
-            None,
-            None,
-            Some(&mut data_len),
-        )
-    };
-    if query_len_result.is_err() || data_len == 0 {
-        let _ = unsafe { RegCloseKey(key) };
+    let data = read_registry_value(&sub_key, "EDID", 1)?;
+    if data.len() < 128 {
         return None;
     }
-
-    let mut data = vec![0u8; data_len as usize];
-    let query_result = unsafe {
-        RegQueryValueExW(
-            key,
-            PCWSTR(value_name.as_ptr()),
-            None,
-            None,
-            Some(data.as_mut_ptr()),
-            Some(&mut data_len),
-        )
-    };
-    let _ = unsafe { RegCloseKey(key) };
-    if query_result.is_err() || data.len() < 128 {
-        return None;
-    }
-
     for idx in 0..4 {
         let start = 54 + idx * 18;
         if data[start] == 0x00

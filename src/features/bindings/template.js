@@ -397,6 +397,16 @@ export const bindingsTemplate = `<div id="binding-config-panel" class="target-pa
                   </div>
                 </div>
                 <p class="binding-config-toggle-help" data-i18n="bindings.modifiersHelp" data-i18n-title="bindings.modifiersHelp">Add mute, solo, or assign actions for this fader. Multiple modifiers can be added.</p>
+                <template id="binding-config-modifier-row-template">
+                  <div class="binding-config-modifier-row">
+                    <button type="button" class="binding-config-modifier-grip"><span class="drag-grip" aria-hidden="true"></span></button>
+                    <span class="binding-config-modifier-icon" aria-hidden="true"></span>
+                    <div class="binding-config-modifier-copy"><strong></strong><span class="binding-config-modifier-mapping"></span></div>
+                    <select class="binding-config-modifier-mode"></select>
+                    <button type="button" class="binding-config-button binding-config-button--primary binding-config-icon-button" data-modifier-learn></button>
+                    <button type="button" class="binding-config-button binding-config-button--secondary binding-config-icon-button" data-modifier-remove></button>
+                  </div>
+                </template>
                 <div id="binding-config-modifiers-list" class="binding-config-modifiers-list"></div>
               </section>
           </aside>

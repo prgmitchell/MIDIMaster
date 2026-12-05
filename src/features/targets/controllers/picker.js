@@ -23,9 +23,8 @@ export function createPicker({
   closeTargetPanel,
   pickAutoHotkeyScript,
   getHost,
-  getPlayback,
-  getRecording,
-  targetKey,
+  integrationRequest,
+  integrationOption,
   buildActionOptionsForTargetOption,
   currentTarget,
   filterPickerOptions,
@@ -319,24 +318,16 @@ export function createPicker({
     const showIntegrationSubmenu = async (integrationId, navStack = [], navState = null) => {
       const pluginHost = getHost();
       const handler = pluginHost?.getIntegration(integrationId);
-      const loadSubOptions = async (controlType) => {
-        const sessions = getSess();
-        const playbackDevices = getPlayback();
-        const recordingDevices = getRecording();
+      async function loadSubOptions(controlType) {
+        const request = integrationRequest(controlType, navState);
         try {
-          const res = handler?.getTargetOptions?.({
-            sessions,
-            playbackDevices,
-            recordingDevices,
-            controlType,
-            nav: navState,
-          });
-          const loaded = res && typeof res.then === "function" ? await res : res || [];
-          return Array.isArray(loaded) ? loaded : [];
+          let list = handler?.getTargetOptions?.(request);
+          if (typeof list?.then === "function") list = await list;
+          return Array.isArray(list) ? list : [];
         } catch {
           return [];
         }
-      };
+      }
 
       const mapIntegrationOption = (o) => {
         if (!o || typeof o !== "object") return null;
@@ -354,21 +345,13 @@ export function createPicker({
           };
         }
         const mapped = {
-          label: o.label || t("targets.integrationTarget"),
-          icon_data: o.icon_data || handler?.icon_data || null,
-          kind: o.kind || "integration-target",
-          value: targetKey(o.target?.Integration || o.target?.integration || {}),
-          target: o.target,
-          category: o.category || "integrations",
-          integrationId,
+          ...integrationOption(o, handler, integrationId),
           description: o.description || null,
           tags: Array.isArray(o.tags) ? o.tags : [],
           suppressUnavailableTag: Boolean(o.suppressUnavailableTag),
         };
         // Carry per-target buttonActions from plugin's getTargetOptions.
-        if (Array.isArray(o.buttonActions) && o.buttonActions.length > 0) {
-          mapped.buttonActions = o.buttonActions;
-        }
+        if (!mapped.buttonActions.length) delete mapped.buttonActions;
         return mapped;
       };
 
@@ -379,12 +362,9 @@ export function createPicker({
           .trim();
 
       let buttonSub = await loadSubOptions(isBindingButton ? "button" : "fader");
-      let faderSub = isBindingButton && includeValueAction ? await loadSubOptions("fader") : [];
+      const faderSub = isBindingButton && includeValueAction ? await loadSubOptions("fader") : [];
 
-      if (
-        (!Array.isArray(buttonSub) || buttonSub.length === 0) &&
-        (!Array.isArray(faderSub) || faderSub.length === 0)
-      ) {
+      if (!buttonSub.length && !faderSub.length) {
         let isDisconnected = true;
         try {
           const desc = handler?.describeTarget?.({});
@@ -406,12 +386,8 @@ export function createPicker({
         ];
       }
 
-      const buttonOptions = (Array.isArray(buttonSub) ? buttonSub : [])
-        .map(mapIntegrationOption)
-        .filter(Boolean);
-      const faderOptions = (Array.isArray(faderSub) ? faderSub : [])
-        .map(mapIntegrationOption)
-        .filter(Boolean);
+      const buttonOptions = buttonSub.map(mapIntegrationOption).filter(Boolean);
+      const faderOptions = faderSub.map(mapIntegrationOption).filter(Boolean);
       const faderByKey = new Map();
       const faderByLabel = new Map();
       faderOptions.forEach((option) => {

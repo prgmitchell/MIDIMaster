@@ -1,5 +1,5 @@
 import { iconDataForApplicationName } from "../../core/target_core.js";
-import { targetFromPickerKind } from "../../core/target_model.js";
+import { BUILT_IN_TARGETS, targetFromPickerKind } from "../../core/target_model.js";
 
 export function normalizeSelectedTargets(value) {
   if (Array.isArray(value)) return value.filter((target) => target && target !== "Unset");
@@ -16,16 +16,9 @@ export function targetIdentity(target, integrationTargetKey = () => "") {
     const monitorId = brightness?.monitor_id ?? brightness?.monitorId;
     return monitorId ? `monitor-brightness:${monitorId}` : "monitor-brightness";
   }
-  const builtIn = new Map([
-    ["MediaControl", "media-control"],
-    ["CaptureControl", "capture-control"],
-    ["Macro", "macro-target"],
-    ["Soundboard", "soundboard-target"],
-    ["Hotkey", "hotkey-target"],
-    ["OpenApplication", "open-application-target"],
-    ["AutoHotkeyScript", "autohotkey-script-target"],
-  ]).get(target);
-  if (builtIn) return builtIn;
+  if (typeof target === "string" && Object.hasOwn(BUILT_IN_TARGETS, target)) {
+    return BUILT_IN_TARGETS[target].pickerKind;
+  }
   const profile = target?.Profile || target?.profile;
   if (profile?.name) return `profile:${profile.name}`;
   const integration = target?.Integration || target?.integration;
@@ -80,13 +73,9 @@ export function resolveTargetSelection(currentTarget, {
     else if (currentTarget === "Master" || currentTarget?.Master != null) selectedKind = "master";
     else if (currentTarget === "Focus" || currentTarget?.Focus != null) selectedKind = "focus";
     else if (currentTarget === "MonitorBrightness" || selectedBrightness != null) selectedKind = "monitor-brightness";
-    else if (currentTarget === "MediaControl") selectedKind = "media-control";
-    else if (currentTarget === "CaptureControl") selectedKind = "capture-control";
-    else if (currentTarget === "Macro") selectedKind = "macro-target";
-    else if (currentTarget === "Soundboard") selectedKind = "soundboard-target";
-    else if (currentTarget === "Hotkey") selectedKind = "hotkey-target";
-    else if (currentTarget === "OpenApplication") selectedKind = "open-application-target";
-    else if (currentTarget === "AutoHotkeyScript") selectedKind = "autohotkey-script-target";
+    else if (typeof currentTarget === "string" && Object.hasOwn(BUILT_IN_TARGETS, currentTarget)) {
+      selectedKind = BUILT_IN_TARGETS[currentTarget].pickerKind;
+    }
   }
 
   let selectedValue = "";

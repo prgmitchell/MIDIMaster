@@ -7,10 +7,7 @@ body[data-theme] .page-heading-row {
   justify-content: flex-end;
 }
 
-body[data-theme] .page-heading-row h1 {
-  display: none;
-}
-
+body[data-theme] .page-heading-row h1,
 body[data-theme] #plugins-page > .page-heading-row,
 body[data-theme] #settings-panel > .page-heading-row {
   display: none;
@@ -34,10 +31,6 @@ body[data-theme] #main-screen > .page-heading-row {
   margin: 0;
   padding: 10px 14px;
   justify-content: stretch;
-  background: var(--surface-raised);
-  border: 1px solid var(--control-border);
-  border-bottom: 0;
-  border-radius: 5px 5px 0 0;
 }
 
 body[data-theme] .binding-type-filter {

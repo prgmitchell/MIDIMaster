@@ -1,7 +1,7 @@
 mod button_state;
 use crate::binding_actions;
 use crate::bindings::{apply_midi_event as apply_binding_midi_event, BindingKey, BindingState};
-use crate::feedback::{self, FeedbackControlKey, FeedbackSendOptions};
+use crate::feedback::{self, FeedbackSendOptions};
 use crate::model::{self, MidiEvent};
 use crate::run_logger;
 use crate::AppState;
@@ -307,42 +307,7 @@ pub(crate) fn apply_midi_event(
         state.set_binding_action_value(&key, if muted { 1.0 } else { 0.0 });
         send_immediate_button_light_feedback(state, binding, feedback_value, "toggle_mute");
 
-        let settings_enabled = state
-            .osd_settings
-            .lock()
-            .map(|settings| settings.enabled)
-            .unwrap_or(true);
-
-        let binding_primary_target = outcome
-            .applied_target_indices
-            .first()
-            .and_then(|index| targets.get(*index))
-            .cloned();
-        for target_index in outcome.applied_target_indices {
-            let Some(target) = targets.get(target_index) else {
-                continue;
-            };
-            let focus_session = if matches!(target, model::BindingTarget::Focus) {
-                state.audio.focused_session().ok().flatten()
-            } else {
-                None
-            };
-            let payload = crate::binding_events::binding_event_payload(
-                binding,
-                &binding_primary_target,
-                serde_json::json!({
-                  "target": target,
-                  "muted": muted,
-                  "action": "toggle_mute",
-                  "focus_session": focus_session,
-                }),
-            );
-            let _ = app.emit("mute_update", payload.clone());
-
-            if settings_enabled {
-                AppState::emit_osd_update(app, state, &payload, false);
-            }
-        }
+        actions::emit_mute_updates(state, app, binding, &outcome.applied_target_indices, muted);
 
         return Ok(());
     }
@@ -519,7 +484,7 @@ pub(crate) fn apply_midi_event(
     }
 
     if !integration_button_feedback_owned && button_light_feedback_value.is_none() {
-        let output_key = feedback::binding_feedback_control_key(binding).to_binding_key();
+        let output_key = feedback::binding_feedback_control_key(binding);
         if let Ok(mut feedback) = state.feedback_values.lock() {
             feedback.insert(key.clone(), primary_feedback_value);
             if output_key != key {

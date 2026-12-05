@@ -146,9 +146,7 @@ export function createConnectionsPanelController({
       });
     }
 
-    const [browserSections] = await Promise.all([
-      pluginsTabs.getPluginsBrowserSections().catch(() => ({ primary: [], categories: [] })),
-    ]);
+    const browserSections = await pluginsTabs.getPluginsBrowserSections().catch(() => ({ primary: [], categories: [] }));
     if (runId !== mountRunId) return;
     const pluginHost = getPluginHost();
     const pluginTabs = pluginHost ? pluginHost.getConnectionTabs() : [];
@@ -276,11 +274,20 @@ export function createConnectionsPanelController({
     });
   }
 
-  async function reloadPlugins() {
-    const nextActiveTab = getCurrentActiveTab();
+  async function whilePanelBusy(work) {
     d.connectionsPanel.inert = true;
     d.connectionsPanel.setAttribute("aria-busy", "true");
     try {
+      await work();
+    } finally {
+      d.connectionsPanel.inert = false;
+      d.connectionsPanel.removeAttribute("aria-busy");
+    }
+  }
+
+  async function reloadPlugins() {
+    const nextActiveTab = getCurrentActiveTab();
+    await whilePanelBusy(async () => {
       const pluginHost = getPluginHost();
       if (pluginHost) {
         await pluginHost.stop().catch(() => { });
@@ -288,10 +295,7 @@ export function createConnectionsPanelController({
       setPluginHost(null);
       await startPluginHostIfNeeded();
       await mountConnectionsTabs({ force: true, activeTabId: nextActiveTab });
-    } finally {
-      d.connectionsPanel.inert = false;
-      d.connectionsPanel.removeAttribute("aria-busy");
-    }
+    });
   }
 
   async function openConnectionsPanel() {
@@ -308,15 +312,10 @@ export function createConnectionsPanelController({
     await Promise.all(preloadTasks);
 
     d.connectionsPanel.classList.remove("hidden");
-    d.connectionsPanel.inert = true;
-    d.connectionsPanel.setAttribute("aria-busy", "true");
-    try {
+    await whilePanelBusy(async () => {
       await startPluginHostIfNeeded();
       await mountConnectionsTabs({ activeTabId });
-    } finally {
-      d.connectionsPanel.inert = false;
-      d.connectionsPanel.removeAttribute("aria-busy");
-    }
+    });
   }
 
   function bindUi() {

@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use midimaster_virtual_audio_protocol::{
-    SERVICE_DISPLAY_NAME, SERVICE_FILE_NAME as SERVICE_FILE, SERVICE_NAME, USBIP_FILE,
-    USBIP_SHA256, USBIP_SIZE, USBIP_VERSION,
+    restart_marker_path, usbip_path_file, SERVICE_DISPLAY_NAME, SERVICE_FILE_NAME as SERVICE_FILE,
+    SERVICE_NAME, USBIP_FILE, USBIP_SHA256, USBIP_SIZE, USBIP_VERSION,
 };
 const RESTART_REQUIRED: i32 = 3010;
 
@@ -121,7 +121,7 @@ fn install_or_repair<'a>(
     // A retry before Windows has rebooted must not erase a restart request
     // created by the driver installer. The service removes this marker only
     // after it attaches the device during a later boot.
-    let mut restart_required = restart_marker().is_file();
+    let mut restart_required = restart_marker_path().is_file();
     match inspect_usbip() {
         DriverState::Missing => {
             let installer = payload_dir.join(USBIP_FILE);
@@ -272,12 +272,7 @@ fn remove_component(operation: &str) -> Result<SetupResult<'_>, SetupError> {
         }
     }
     let _ = fs::remove_dir(&install_dir);
-    let _ = fs::remove_file(
-        program_data_dir()
-            .join("MIDIMaster")
-            .join("VirtualAudio")
-            .join("usbip-path"),
-    );
+    let _ = fs::remove_file(usbip_path_file());
     remove_restart_marker();
     Ok(SetupResult {
         schema_version: 1,
@@ -292,7 +287,7 @@ fn remove_component(operation: &str) -> Result<SetupResult<'_>, SetupError> {
 }
 
 fn status(operation: &str) -> Result<SetupResult<'_>, SetupError> {
-    let restart = restart_marker().is_file();
+    let restart = restart_marker_path().is_file();
     let installed = service_exists();
     let state = match inspect_usbip() {
         DriverState::Unsafe => "blocked_unsafe_version",
@@ -573,36 +568,22 @@ fn run_hidden(command: &mut Command) -> io::Result<Output> {
     command.output()
 }
 
-fn program_data_dir() -> PathBuf {
-    std::env::var_os("ProgramData")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"))
-}
-fn restart_marker() -> PathBuf {
-    program_data_dir()
-        .join("MIDIMaster")
-        .join("VirtualAudio")
-        .join("restart-required")
-}
 fn write_usbip_path(executable: &Path) -> io::Result<()> {
-    let path = program_data_dir()
-        .join("MIDIMaster")
-        .join("VirtualAudio")
-        .join("usbip-path");
+    let path = usbip_path_file();
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
     fs::write(path, executable.as_os_str().to_string_lossy().as_bytes())
 }
 fn write_restart_marker() -> io::Result<()> {
-    let marker = restart_marker();
+    let marker = restart_marker_path();
     if let Some(parent) = marker.parent() {
         fs::create_dir_all(parent)?;
     }
     fs::write(marker, b"USBIP restart required\r\n")
 }
 fn remove_restart_marker() {
-    let _ = fs::remove_file(restart_marker());
+    let _ = fs::remove_file(restart_marker_path());
 }
 fn service_io_error(error: io::Error) -> SetupError {
     SetupError {

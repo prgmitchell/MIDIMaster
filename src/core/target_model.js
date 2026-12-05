@@ -1,138 +1,47 @@
-const descriptorList = [
-  {
-    type: "Master",
-    pickerKind: "master",
-    pickerValue: "master",
-    labelKey: "targets.master",
-    category: "system",
-    iconKind: "master",
-    key: "::master::",
-    controls: ["continuous", "button"],
-    actions: ["Volume", "ToggleMute"],
-    capabilities: { value: true, mute: true, feedback: true },
-  },
-  {
-    type: "Focus",
-    pickerKind: "focus",
-    pickerValue: "focus",
-    labelKey: "targets.focus",
-    category: "applications",
-    iconKind: "focus",
-    key: "::focus::",
-    controls: ["continuous", "button"],
-    actions: ["Volume", "ToggleMute"],
-    capabilities: { value: true, mute: true, feedback: true },
-  },
-  {
-    type: "MonitorBrightness",
-    pickerKind: "monitor-brightness",
-    pickerValue: "monitor-brightness",
-    labelKey: "targets.monitorBrightness",
-    category: "system",
-    iconKind: "monitor-brightness",
-    key: "::monitor-brightness::",
-    controls: ["continuous"],
-    actions: ["Volume"],
-    capabilities: { value: true, mute: false, feedback: false },
-  },
-  {
-    type: "MediaControl",
-    pickerKind: "media-control",
-    pickerValue: "media-control",
-    labelKey: "targets.mediaControls",
-    category: "system",
-    iconKind: "media-play-pause",
-    key: "::media-control::",
-    controls: ["button"],
-    actions: ["MediaPlayPause", "MediaNextTrack", "MediaPrevTrack", "MediaStop"],
-    capabilities: { value: false, mute: false, feedback: false },
-  },
-  {
-    type: "CaptureControl",
-    pickerKind: "capture-control",
-    pickerValue: "capture-control",
-    labelKey: "targets.captureControls",
-    category: "system",
-    iconKind: "capture",
-    key: "::capture-control::",
-    controls: ["button"],
-    actions: ["FullScreenshot", "SnipScreenshot", "ToggleScreenRecording"],
-    capabilities: { value: false, mute: false, feedback: false },
-  },
-  {
-    type: "Macro",
-    pickerKind: "macro-target",
-    pickerValue: "macro-target",
-    labelKey: "macro.title",
-    category: "system",
-    iconKind: "macro",
-    key: "::macro::",
-    controls: ["button"],
-    actions: ["Macro"],
-    capabilities: { value: false, mute: false, feedback: false },
-  },
-  {
-    type: "Soundboard",
-    pickerKind: "soundboard-target",
-    pickerValue: "soundboard-target",
-    labelKey: "soundboard.title",
-    category: "system",
-    iconKind: "soundboard",
-    key: "::soundboard::",
-    controls: ["button"],
-    actions: ["Soundboard"],
-    capabilities: { value: false, mute: false, feedback: false },
-  },
-  {
-    type: "Hotkey",
-    pickerKind: "hotkey-target",
-    pickerValue: "hotkey-target",
-    labelKey: "targets.hotkey",
-    category: "system",
-    iconKind: "hotkey",
-    key: "::hotkey::",
-    controls: ["button"],
-    actions: ["Hotkey"],
-    capabilities: { value: false, mute: false, feedback: false },
-  },
-  {
-    type: "OpenApplication",
-    pickerKind: "open-application-target",
-    pickerValue: "open-application-target",
-    labelKey: "targets.openApplication",
-    category: "system",
-    iconKind: "open-application",
-    key: "::open-application::",
-    controls: ["button"],
-    actions: ["OpenApplication"],
-    capabilities: { value: false, mute: false, feedback: false },
-  },
-  {
-    type: "AutoHotkeyScript",
-    pickerKind: "autohotkey-script-target",
-    pickerValue: "autohotkey-script-target",
-    labelKey: "targets.autoHotkeyScript",
-    category: "system",
-    iconKind: "autohotkey-script",
-    key: "::autohotkey-script::",
-    controls: ["button"],
+function builtIn(type, pickerKind, labelKey, {
+  iconKind = pickerKind.replace(/-target$/, ""),
+  category = "system",
+  controls = ["button"],
+  actions = [type],
+  feedback = false,
+} = {}) {
+  const value = controls.includes("continuous");
+  const mute = actions.includes("ToggleMute");
+  return Object.freeze({
+    type, pickerKind, pickerValue: pickerKind, labelKey, category, iconKind,
+    key: "::" + pickerKind.replace(/-target$/, "") + "::",
+    controls: Object.freeze(controls),
+    actions: Object.freeze(actions),
+    capabilities: Object.freeze({ value, mute, feedback }),
+  });
+}
+
+const volumeTarget = { controls: ["continuous", "button"], actions: ["Volume", "ToggleMute"], feedback: true };
+const descriptors = [
+  builtIn("Master", "master", "targets.master", volumeTarget),
+  builtIn("Focus", "focus", "targets.focus", {
+    ...volumeTarget, category: "applications",
+  }),
+  builtIn("MonitorBrightness", "monitor-brightness", "targets.monitorBrightness", {
+    controls: ["continuous"], actions: ["Volume"],
+  }),
+  builtIn("MediaControl", "media-control", "targets.mediaControls", {
+    iconKind: "media-play-pause", actions: ["MediaPlayPause", "MediaNextTrack", "MediaPrevTrack", "MediaStop"],
+  }),
+  builtIn("CaptureControl", "capture-control", "targets.captureControls", {
+    iconKind: "capture", actions: ["FullScreenshot", "SnipScreenshot", "ToggleScreenRecording"],
+  }),
+  builtIn("Macro", "macro-target", "macro.title"),
+  builtIn("Soundboard", "soundboard-target", "soundboard.title"),
+  builtIn("Hotkey", "hotkey-target", "targets.hotkey"),
+  builtIn("OpenApplication", "open-application-target", "targets.openApplication"),
+  builtIn("AutoHotkeyScript", "autohotkey-script-target", "targets.autoHotkeyScript", {
     actions: ["RunAutoHotkeyScript"],
-    capabilities: { value: false, mute: false, feedback: false },
-  },
+  }),
 ];
 
 export const BUILT_IN_TARGETS = Object.freeze(
-  Object.fromEntries(
-    descriptorList.map((descriptor) => [
-      descriptor.type,
-      Object.freeze({
-        ...descriptor,
-        controls: Object.freeze([...descriptor.controls]),
-        actions: Object.freeze([...descriptor.actions]),
-        capabilities: Object.freeze({ ...descriptor.capabilities }),
-      }),
-    ]),
-  ),
+  Object.fromEntries(descriptors.map((entry) => [entry.type, entry])),
 );
 
 const descriptorByPickerKind = new Map(
@@ -307,7 +216,7 @@ export function actionPickerOption(action, translate, iconData, overrides = {}) 
   const definition = actionDefinition(action);
   return {
     value: action,
-    label: translate(definition?.labelKey || action),
+    label: overrides.label ?? translate(definition?.labelKey || action),
     kind: "action",
     icon_data: iconData,
     role: definition?.role || "command",

@@ -139,30 +139,10 @@ impl MidiManager {
 
     pub fn list_devices(&self) -> Result<Vec<DeviceInfo>> {
         let midi_in = MidiInput::new("MIDIMaster")?;
-        let ports = midi_in.ports();
-        let mut devices = Vec::new();
-        for (index, port) in ports.iter().enumerate() {
-            let name = midi_in
-                .port_name(port)
-                .unwrap_or_else(|_| format!("Device {}", index));
-            devices.push(DeviceInfo {
-                id: format!("{}{}", MIDI_PORT_PREFIX, index),
-                name,
-            });
-        }
+        let mut devices = enumerate_ports(&midi_in, "Device");
         if devices.is_empty() {
             log_empty_input_enumeration_if_needed();
-            let midi_in_retry = MidiInput::new("MIDIMaster")?;
-            let ports = midi_in_retry.ports();
-            for (index, port) in ports.iter().enumerate() {
-                let name = midi_in_retry
-                    .port_name(port)
-                    .unwrap_or_else(|_| format!("Device {}", index));
-                devices.push(DeviceInfo {
-                    id: format!("{}{}", MIDI_PORT_PREFIX, index),
-                    name,
-                });
-            }
+            devices = enumerate_ports(&MidiInput::new("MIDIMaster")?, "Device");
         }
         if !devices.is_empty() {
             note_non_empty_input_enumeration();
@@ -172,18 +152,7 @@ impl MidiManager {
     }
 
     pub fn list_output_devices(&self) -> Result<Vec<DeviceInfo>> {
-        let midi_out = MidiOutput::new("MIDIMaster")?;
-        let ports = midi_out.ports();
-        let mut devices = Vec::new();
-        for (index, port) in ports.iter().enumerate() {
-            let name = midi_out
-                .port_name(port)
-                .unwrap_or_else(|_| format!("Output {}", index));
-            devices.push(DeviceInfo {
-                id: format!("{}{}", MIDI_PORT_PREFIX, index),
-                name,
-            });
-        }
+        let devices = enumerate_ports(&MidiOutput::new("MIDIMaster")?, "Output");
         log_inventory_if_changed("output", &devices);
         Ok(devices)
     }

@@ -1,3 +1,4 @@
+import { readPluginIcon } from "../../../plugin_sources/shared/runtime.js";
 import {
   ID,
   innerTarget,
@@ -11,12 +12,7 @@ import { createRuntime } from "./runtime.js";
 import { createConnectionTab } from "./connection_tab.js";
 
 export async function activate(ctx) {
-  let icon = null;
-  try {
-    icon = await ctx.assets.readDataUrl("icon.svg", "image/svg+xml");
-  } catch {
-    /* optional icon */
-  }
+  const icon = ctx.assets?.readDataUrl ? await readPluginIcon(ctx, "icon.svg", "image/svg+xml") : null;
   const state = {
     snapshot: {
       installed: false,

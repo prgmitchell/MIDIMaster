@@ -43,10 +43,6 @@ export function createPluginRuntime({
   let invalidationTimer = null;
   const displayMetadata = createPluginDisplayMetadataCache({ invoke });
 
-  function getPluginHost() {
-    return pluginHost;
-  }
-
   function setPluginHost(next) {
     pluginHost = next;
     if (!next) {
@@ -89,7 +85,7 @@ export function createPluginRuntime({
         invoke,
         listen,
         onUpdatePluginSettings: updateProfilePluginSettings,
-        onInvalidateBindingsUI: createBindingsInvalidator(),
+        onInvalidateBindingsUI: invalidateBindingsUI,
         showAlert,
         showConfirm,
       });
@@ -149,24 +145,17 @@ export function createPluginRuntime({
     return { started: !wasStarted && pluginHostStarted, metadataChanged };
   }
 
-  function createBindingsInvalidator() {
-    return () => {
-      if (bindingsInvalidationSuppressed || disposed) return;
-      if (invalidationTimer) return;
-      invalidationTimer = setTimeout(() => {
-        invalidationTimer = null;
-        try {
-          if (getBindingsFeature()?.isInlineNameEditingActive?.()) {
-            requestBindingsRerender("plugin_invalidate");
-            return;
-          }
-          if (isBindingInteractionActive()) {
-            return;
-          }
+  function invalidateBindingsUI() {
+    if (bindingsInvalidationSuppressed || disposed) return;
+    if (invalidationTimer) return;
+    invalidationTimer = setTimeout(() => {
+      invalidationTimer = null;
+      try {
+        if (getBindingsFeature()?.isInlineNameEditingActive?.() || !isBindingInteractionActive()) {
           requestBindingsRerender("plugin_invalidate");
-        } catch {}
-      }, 75);
-    };
+        }
+      } catch {}
+    }, 75);
   }
 
   async function hydrateIntegrationDisplayMetadata() {
@@ -232,7 +221,7 @@ export function createPluginRuntime({
       invalidationTimer = null;
       await pluginHost?.stop?.();
     },
-    getPluginHost,
+    getPluginHost: () => pluginHost,
     setPluginHost,
     startPluginHostIfNeeded,
     updateProfilePluginSettings,

@@ -1,3 +1,4 @@
+import { PREFERENCE_TOGGLES, STARTUP_TOGGLES } from "../fields.js";
 import {
   normalizeMidiDeviceInventorySettings,
   MIDI_DEVICE_INVENTORY_NOTICE_VERSION,
@@ -32,17 +33,8 @@ export function createPreferences({
     if (typeof setAppSettings === "function") {
       setAppSettings(merged);
     }
-    if (elements.startWithWindowsSelect) {
-      elements.startWithWindowsSelect.checked = Boolean(merged.startWithWindows);
-    }
-    if (elements.startInTraySelect) {
-      elements.startInTraySelect.checked = Boolean(merged.startInTray);
-    }
-    if (elements.minimizeToTraySelect) {
-      elements.minimizeToTraySelect.checked = Boolean(merged.minimizeToTray);
-    }
-    if (elements.exitToTraySelect) {
-      elements.exitToTraySelect.checked = Boolean(merged.exitToTray);
+    for (const { key, ref } of STARTUP_TOGGLES) {
+      if (elements[ref]) elements[ref].checked = Boolean(merged[key]);
     }
     if (elements.languageSelect) {
       elements.languageSelect.value = normalizeLanguage(merged.language);
@@ -105,14 +97,8 @@ export function createPreferences({
 
   function bindUi({ lifetime, invoke, ensureAutoUpdateCheck, onMidiDeviceInventoryConsentChanged }) {
     populateLanguageSelect();
-    const toggles = [
-      ["startWithWindows", elements.startWithWindowsSelect],
-      ["startInTray", elements.startInTraySelect],
-      ["minimizeToTray", elements.minimizeToTraySelect],
-      ["exitToTray", elements.exitToTraySelect],
-      ["autoCheckUpdates", elements.autoCheckUpdatesButton],
-    ];
-    for (const [key, input] of toggles) {
+    for (const { key, ref } of PREFERENCE_TOGGLES) {
+      const input = elements[ref];
       lifetime.listen(input, "change", () => {
         const previousSettings = getAppSettings();
         syncAppSettingsUI({ [key]: input.checked });

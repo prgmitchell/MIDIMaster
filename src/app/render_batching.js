@@ -70,11 +70,6 @@ export function midiPayloadControlKey(payload = {}) {
   ].join(":");
 }
 
-export function midiPayloadIsButtonLike(payload = {}) {
-  const msgType = String(payload.msg_type || payload.msgType || "");
-  return msgType === "Note" || msgType === "ProgramChange";
-}
-
 export function volumePayloadKey(payload = {}) {
   if (payload.binding_id != null) {
     return `binding:${String(payload.binding_id)}:target:${stableKey(payload.target)}`;

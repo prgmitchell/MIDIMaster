@@ -1,6 +1,7 @@
 use super::*;
 
-pub fn reset_app_data(app: AppHandle, state: &AppState) -> Result<(), String> {
+#[tauri::command]
+pub fn reset_app_data(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     run_logger::warn("settings", "reset_app_data_requested", "");
     state
         .profile_store
@@ -40,6 +41,7 @@ pub fn reset_app_data(app: AppHandle, state: &AppState) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
 pub fn open_logs_folder(app: AppHandle) -> Result<String, String> {
     let config_dir = app_data_root_dir(&app)?;
     let logs_dir = crate::run_logger::logs_dir_from_app_data(&config_dir);
@@ -65,6 +67,7 @@ pub fn open_logs_folder(app: AppHandle) -> Result<String, String> {
     Ok(path)
 }
 
+#[tauri::command]
 pub fn pick_executable_path() -> Result<Option<PickExecutableResult>, String> {
     #[cfg(target_os = "windows")]
     {
@@ -104,6 +107,7 @@ pub fn pick_executable_path() -> Result<Option<PickExecutableResult>, String> {
     }
 }
 
+#[tauri::command]
 pub fn pick_autohotkey_script_path() -> Result<Option<PickAutoHotkeyScriptResult>, String> {
     #[cfg(target_os = "windows")]
     {

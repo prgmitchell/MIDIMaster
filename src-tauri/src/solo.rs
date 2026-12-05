@@ -1,8 +1,5 @@
 //! Temporary playback isolation. The saved mute states live only for this Solo.
-use crate::audio::{
-    target_match::{application_name_matches, ApplicationMatchInfo},
-    AudioBackend, SoloAudioSource,
-};
+use crate::audio::{target_state::session_matches_application, AudioBackend, SoloAudioSource};
 use crate::model::{Binding, BindingTarget, FaderModifierKind, PlaybackDeviceInfo};
 use crate::{feedback, AppState};
 use serde::{Deserialize, Serialize};
@@ -47,20 +44,6 @@ pub(crate) struct SoloContext {
     wave_link_channel_ids: Vec<String>,
 }
 
-fn matches_application(source: &SoloAudioSource, name: &str) -> bool {
-    let s = &source.session;
-    application_name_matches(
-        name,
-        ApplicationMatchInfo {
-            process_path: s.process_path.as_deref(),
-            process_name: s.process_name.as_deref(),
-            display_name: Some(&s.display_name),
-            application_key: s.application_key.as_deref(),
-            ..Default::default()
-        },
-    )
-}
-
 fn selected(
     source: &SoloAudioSource,
     targets: &[BindingTarget],
@@ -77,7 +60,9 @@ fn selected(
                     == Some(id))
     };
     targets.iter().any(|target| match target {
-        BindingTarget::Application { name, .. } => matches_application(source, name),
+        BindingTarget::Application { name, .. } => {
+            session_matches_application(&source.session, name)
+        }
         BindingTarget::Session { session_id } => matches_session(session_id),
         BindingTarget::Focus => focused_id.is_some_and(matches_session),
         BindingTarget::Device { device_id } => {
@@ -112,7 +97,7 @@ fn desired_mute(active: &ActiveSolo, source: &SoloAudioSource) -> bool {
     if let Some(plan) = &active.wave_link {
         let engine = ["Elgato.WaveLink", "WaveLink", "WavelinkSEService"]
             .iter()
-            .any(|name| matches_application(source, name));
+            .any(|name| session_matches_application(&source.session, name));
         if engine {
             return false;
         }
@@ -374,7 +359,7 @@ fn send_lights(state: &AppState, binding: &Binding, active: bool) {
     {
         feedback::send_feedback_to_control(
             state,
-            &feedback::FeedbackControlKey::from_aux(control),
+            &crate::bindings::BindingKey::from_aux(control),
             feedback::FeedbackSendOptions {
                 value: if active { 1.0 } else { 0.0 },
                 silent: false,

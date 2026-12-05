@@ -1,3 +1,4 @@
+import { integrationTarget } from "../../../plugin_sources/shared/catalog.js";
 import {
   displayChannelLabel,
   STRIP_BUTTONS,
@@ -133,21 +134,15 @@ export function createTargets({
         label: "Clear device",
         icon_data: icon,
         buttonActions: [buttonAction("Clear Device", "momentary")],
-        target: {
-          Integration: {
-            integration_id: INTEGRATION_ID,
-            kind: "device_assignment",
-            data: {
-              scope: nav.scope,
-              index: Number(nav.index),
-              direction: nav.direction,
-              driver_type: null,
-              device_name: "",
-              label: `Clear ${nav.direction} device`,
-              action_kind: "momentary",
-            },
-          },
-        },
+        target: integrationTarget(INTEGRATION_ID, "device_assignment", {
+          scope: nav.scope,
+          index: Number(nav.index),
+          direction: nav.direction,
+          driver_type: null,
+          device_name: "",
+          label: `Clear ${nav.direction} device`,
+          action_kind: "momentary",
+        }),
       };
       const devices = assignableDevices(state.devices[nav.direction], nav.direction, nav.index);
       const confirmed = state.confirmedDevices.get(deviceSlotKey(nav.scope, nav.index));
@@ -164,21 +159,15 @@ export function createTargets({
             label: `${device.driver_type.toUpperCase()}: ${device.name}${selected ? " (Selected)" : ""}`,
             icon_data: icon,
             buttonActions: [buttonAction("Select Device", "momentary")],
-            target: {
-              Integration: {
-                integration_id: INTEGRATION_ID,
-                kind: "device_assignment",
-                data: {
-                  scope: nav.scope,
-                  index: Number(nav.index),
-                  direction: nav.direction,
-                  driver_type: device.driver_type,
-                  device_name: device.name,
-                  label: `${nav.direction === "input" ? "Input" : `A${Number(nav.index) + 1}`}: ${device.name}`,
-                  action_kind: "momentary",
-                },
-              },
-            },
+            target: integrationTarget(INTEGRATION_ID, "device_assignment", {
+              scope: nav.scope,
+              index: Number(nav.index),
+              direction: nav.direction,
+              driver_type: device.driver_type,
+              device_name: device.name,
+              label: `${nav.direction === "input" ? "Input" : `A${Number(nav.index) + 1}`}: ${device.name}`,
+              action_kind: "momentary",
+            }),
           };
         }),
       ];
@@ -213,13 +202,7 @@ export function createTargets({
         label: preset.label,
         icon_data: icon,
         buttonActions: [buttonAction("Recall Preset", "momentary")],
-        target: {
-          Integration: {
-            integration_id: INTEGRATION_ID,
-            kind: "preset",
-            data: { slot: preset.slot, label: preset.label, action_kind: "momentary" },
-          },
-        },
+        target: integrationTarget(INTEGRATION_ID, "preset", { slot: preset.slot, label: preset.label, action_kind: "momentary" }),
       }));
     if (section === "commands")
       return [
@@ -227,29 +210,17 @@ export function createTargets({
           label: "Show Voicemeeter",
           icon_data: icon,
           buttonActions: [buttonAction("Show", "momentary")],
-          target: {
-            Integration: {
-              integration_id: INTEGRATION_ID,
-              kind: "command",
-              data: { command: "show", label: "Show Voicemeeter", action_kind: "momentary" },
-            },
-          },
+          target: integrationTarget(INTEGRATION_ID, "command", { command: "show", label: "Show Voicemeeter", action_kind: "momentary" }),
         },
         {
           label: "Restart Audio Engine",
           icon_data: icon,
           buttonActions: [buttonAction("Restart", "momentary")],
-          target: {
-            Integration: {
-              integration_id: INTEGRATION_ID,
-              kind: "command",
-              data: {
-                command: "restart",
-                label: "Restart Voicemeeter Audio Engine",
-                action_kind: "momentary",
-              },
-            },
-          },
+          target: integrationTarget(INTEGRATION_ID, "command", {
+            command: "restart",
+            label: "Restart Voicemeeter Audio Engine",
+            action_kind: "momentary",
+          }),
         },
       ];
     return [];

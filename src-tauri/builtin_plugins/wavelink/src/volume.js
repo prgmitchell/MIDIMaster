@@ -1,10 +1,10 @@
+import { scheduleOnce } from "../../../plugin_sources/shared/runtime.js";
 import {
   FEEDBACK_INTENT_HOLD_MS,
   FEEDBACK_INTENT_MATCH_EPSILON,
   LOCAL_WRITE_QUIET_MS,
   STATE_REFRESH_DEBOUNCE_MS,
   VOLUME_WRITE_INTERVAL_MS,
-  setStatus,
   VOLUME_WRITE_EPSILON,
 } from "./protocol.js";
 
@@ -16,7 +16,7 @@ export function createVolume({
   requestFullState,
   sendJsonRpc,
   state,
-  syncOfflineFeedback,
+  resetDisconnectedFeedback,
 }) {
   function endpointKey(endpoint) {
     if (!endpoint) return "";
@@ -58,20 +58,16 @@ export function createVolume({
   }
 
   function schedulePostLocalWriteRefresh() {
-    if (state.postLocalWriteRefreshTimer) return;
-    state.postLocalWriteRefreshTimer = setTimeout(() => {
-      state.postLocalWriteRefreshTimer = null;
+    scheduleOnce(state, "postLocalWriteRefreshTimer", LOCAL_WRITE_QUIET_MS + STATE_REFRESH_DEBOUNCE_MS, () => {
       if (!state.wsId) return;
       requestFullState().catch(() => {});
-    }, LOCAL_WRITE_QUIET_MS + STATE_REFRESH_DEBOUNCE_MS);
+    });
   }
 
   function scheduleVolumeFlush() {
-    if (state.volumeFlushTimer) return;
-    state.volumeFlushTimer = setTimeout(() => {
-      state.volumeFlushTimer = null;
+    scheduleOnce(state, "volumeFlushTimer", VOLUME_WRITE_INTERVAL_MS, () => {
       flushVolumeWrites().catch(() => {});
-    }, VOLUME_WRITE_INTERVAL_MS);
+    });
   }
 
   async function flushVolumeWrites() {
@@ -107,14 +103,7 @@ export function createVolume({
       // If send failed, force reconnect.
       state.wsId = null;
       state.connectedPort = null;
-      state.mixes = [];
-      state.channels = [];
-      state.outputDevicesState = { mainOutput: null, outputDevices: [] };
-      localVolumeIntentByEndpoint.clear();
-      state.offlineFeedbackSent = false;
-      syncOfflineFeedback().catch(() => {});
-      state.wasConnected = false;
-      setStatus(false, "Disconnected");
+      resetDisconnectedFeedback();
     } finally {
       state.volumeFlushInFlight = false;
       if (pendingVolumeWrites.size > 0) {
@@ -150,21 +139,17 @@ export function createVolume({
   }
 
   function scheduleChannelsRefresh() {
-    if (state.channelsRefreshTimer) return;
-    state.channelsRefreshTimer = setTimeout(() => {
-      state.channelsRefreshTimer = null;
+    scheduleOnce(state, "channelsRefreshTimer", STATE_REFRESH_DEBOUNCE_MS, () => {
       if (!state.wsId) return;
       sendJsonRpc("getChannels", {}, 3).catch(() => {});
-    }, STATE_REFRESH_DEBOUNCE_MS);
+    });
   }
 
   function scheduleMixesRefresh() {
-    if (state.mixesRefreshTimer) return;
-    state.mixesRefreshTimer = setTimeout(() => {
-      state.mixesRefreshTimer = null;
+    scheduleOnce(state, "mixesRefreshTimer", STATE_REFRESH_DEBOUNCE_MS, () => {
       if (!state.wsId) return;
       sendJsonRpc("getMixes", {}, 2).catch(() => {});
-    }, STATE_REFRESH_DEBOUNCE_MS);
+    });
   }
 
   function scheduleOutputDevicesRefresh() {

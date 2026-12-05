@@ -13,8 +13,8 @@ import {
   primaryControlMapping,
 } from "../../../core/control_mapping.js";
 import { getFaderModifiers } from "../../../core/fader_modifiers.js";
-import { renderLedModeDropdown } from "./led_feedback_editor.js";
-import { createFaderListDrag } from "./fader_list_drag.js";
+import { readOutputAddress, renderLedModeDropdown, showOutputAddress } from "./led_feedback_editor.js";
+import { bindFaderAddMenu, createFaderListDrag } from "./fader_list_drag.js";
 
 const icon = (paths) =>
   `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
@@ -41,6 +41,8 @@ export function createFaderOutputs({
   t,
 }) {
   const rows = new Map();
+  let owner = null;
+  let localeRevision = 0;
   const locked = () =>
     Boolean(editorState.learnField || editorState.transferPrompt);
   const drag = createFaderListDrag({
@@ -49,13 +51,13 @@ export function createFaderOutputs({
     gripSelector: "[data-output-grip]",
     getId: (row) => row.dataset.outputId,
     move: (id, index) => moveOutput(id, getOutputOrder(getConfigBinding())[index]),
+    getOrder: () => getOutputOrder(getConfigBinding()),
+    afterKeyboardMove: (id) => rows.get(id)?.grip.focus(),
     locked,
     lifetime,
   });
   const label = (kind) =>
     t(kind === "Led" ? "bindings.ledOutput" : "bindings.feedbackOutput");
-  const number = (value, max) =>
-    Math.min(max, Math.max(0, Math.trunc(Number(value) || 0)));
   const option = (text, value) => {
     const element = document.createElement("option");
     element.textContent = text;
@@ -86,54 +88,33 @@ export function createFaderOutputs({
     ...(binding.additional_outputs || []),
   ];
 
-  function disposeOutputs() {
-    drag.cancel();
-    // Keep the permanent controls and their event handlers when rebuilding rows.
-    const ledHome = elements.bindingConfigOutputLedSettings;
-    if (ledHome && listState.feedbackModeDropdown) {
-      ledHome
-        .querySelector(".binding-config-led-heading")
-        .append(
-          elements.bindingConfigFeedbackMode,
-          listState.feedbackModeDropdown.root,
-        );
-    }
-    if (
-      elements.bindingConfigFeedbackLearn &&
-      elements.bindingConfigFeedbackOutputCustom
-    ) {
-      elements.bindingConfigFeedbackOutputCustom
-        .querySelector(".binding-config-indicator-actions")
-        .prepend(elements.bindingConfigFeedbackLearn);
-      elements.bindingConfigFeedbackOutputCustom
-        .querySelector(".binding-config-indicator-actions")
-        .append(elements.bindingConfigFeedbackClear);
-    }
-    for (const [id, { row, dropdowns, fields }] of rows) {
-      if (id === "default-feedback" || id === "default-led") {
-        const home =
-          id === "default-feedback"
-            ? elements.bindingConfigFeedbackOutputCustom
-            : ledHome.querySelector(".binding-config-led-fields");
-        home.append(...fields.children);
-      }
-      for (const entry of dropdowns.values()) {
-        window.removeEventListener("resize", entry.root.__positionDropdownMenu);
-        window.removeEventListener(
-          "scroll",
-          entry.root.__positionDropdownMenu,
-          true,
-        );
-      }
-      row.remove();
-    }
-    rows.clear();
+  // Permanent controls keep their original event listeners and return to their own section on disposal.
+  const restoreControls = [];
+  function borrowControl(node, prepend = false) {
+    const home = node.parentElement;
+    restoreControls.push(() => prepend ? home.prepend(node) : home.append(node));
+    return node;
   }
 
-  function syncRow(output, binding) {
+  function disposeOutputs() {
+    drag.cancel();
+    for (const restore of restoreControls) restore();
+    restoreControls.length = 0;
+    for (const { row } of rows.values()) row.remove();
+    rows.clear();
+    owner = null;
+  }
+
+  function incompleteNumberField() {
+    const focused = document.activeElement;
+    if (!focused?.matches("[data-output-channel], [data-output-control]")) return null;
+    return focused.value === "" || !focused.validity.valid ? focused : null;
+  }
+
+  function syncRow(output, binding, editingField = null) {
     const entry = rows.get(output.id);
     if (!entry) return;
-    const { row, type, channel, control, mode, dropdowns, fields, summary } =
+    const { type, channel, control, mode, dropdowns, fields, summary } =
       entry;
     const mapping = output.control;
     if (output.permanent) {
@@ -147,14 +128,8 @@ export function createFaderOutputs({
       const meter = mapping.msg_type === "ChannelPressure",
         pitch = mapping.msg_type === "PitchBend";
       type.value = output.enabled === false ? "Disabled" : mapping.msg_type;
-      channel.value = String(mapping.channel + 1);
+      showOutputAddress(channel, control, mapping.msg_type, mapping.channel, mapping.controller, editingField);
       channel.disabled = locked() || !output.enabled || meter;
-      control.type = pitch ? "text" : "number";
-      control.min = meter ? "1" : "0";
-      control.max = meter ? "8" : "127";
-      control.value = pitch
-        ? "N/A"
-        : String(mapping.controller + (meter ? 1 : 0));
       control.disabled = locked() || !output.enabled || pitch;
       control.previousElementSibling.textContent = t(
         meter ? "bindings.ledMeterStrip" : "bindings.indicatorControl",
@@ -204,6 +179,8 @@ export function createFaderOutputs({
     for (const [select, dropdown] of dropdowns) {
       select.disabled = locked();
       dropdown.button.disabled = select.disabled;
+      if (entry.displayValues.get(select) === select.value) continue;
+      entry.displayValues.set(select, select.value);
       if (select === mode) renderLedModeDropdown(dropdown, select, t);
       else renderNativeSelectDropdown({ entry: dropdown, selectEl: select });
     }
@@ -243,7 +220,7 @@ export function createFaderOutputs({
               elements.bindingConfigFeedbackChannel,
               elements.bindingConfigFeedbackController,
             ];
-      fields.append(...controls.map((control) => control.closest("label")));
+      fields.append(...controls.map((control) => borrowControl(control.closest("label"))));
       return { fields };
     }
     fields.innerHTML = `
@@ -253,29 +230,38 @@ export function createFaderOutputs({
     const type = fields.querySelector("select"),
       channel = fields.querySelector("[data-output-channel]"),
       control = fields.querySelector("[data-output-control]");
-    for (const [value, text] of [
-      ["Disabled", t("bindings.feedbackDisabled")],
-      ["Note", "Note"],
-      ["ControlChange", "CC"],
-      output.kind === "Led"
-        ? ["ChannelPressure", t("bindings.ledMackieMeter")]
-        : ["PitchBend", t("bindings.pitchBend")],
-    ])
-      type.appendChild(option(text, value));
-    for (const [field, key] of [
-      [type, "bindings.indicatorType"],
-      [channel, "bindings.indicatorChannel"],
-      [control, "bindings.indicatorControl"],
-    ]) {
-      field.previousElementSibling.textContent = t(key);
-      field.setAttribute("aria-label", t(key));
+    const lastType = output.kind === "Led" ? "ChannelPressure" : "PitchBend";
+    type.append(option("", "Disabled"), option("Note", "Note"), option("CC", "ControlChange"), option("", lastType));
+    return { fields, type, channel, control };
+  }
+
+  function localizeRow(entry, output) {
+    const { row, grip, remove, learn, mode, type, channel, control, dropdowns } = entry;
+    row.querySelector("strong").textContent = label(output.kind);
+    grip.title = t("bindings.reorderOutput");
+    grip.setAttribute("aria-label", grip.title);
+    remove.title = t(output.permanent ? "bindings.defaultOutput" : "bindings.removeOutput");
+    remove.setAttribute("aria-label", remove.title);
+    if (output.id !== "default-feedback") learn.setAttribute("aria-label", t("common.learn"));
+    if (type) {
+      for (const [field, key] of [
+        [type, "bindings.indicatorType"], [channel, "bindings.indicatorChannel"], [control, "bindings.indicatorControl"],
+      ]) {
+        field.previousElementSibling.textContent = t(key);
+        field.setAttribute("aria-label", t(key));
+      }
+      dropdowns.get(type).button.title = t("bindings.indicatorType");
+      type.options[0].textContent = t("bindings.feedbackDisabled");
+      type.options[3].textContent = t(output.kind === "Led" ? "bindings.ledMackieMeter" : "bindings.pitchBend");
     }
-    return {
-      fields,
-      type,
-      channel,
-      control,
-    };
+    if (mode && !output.permanent) {
+      mode.setAttribute("aria-label", t("bindings.feedbackMode"));
+      mode.options[0].textContent = t("bindings.followValue");
+      mode.options[1].textContent = t("bindings.audioReactive");
+      mode.options[2].textContent = t("bindings.alwaysOn");
+    }
+    entry.localeRevision = localeRevision;
+    entry.displayValues.clear();
   }
 
   function createRow(output) {
@@ -289,23 +275,15 @@ export function createFaderOutputs({
       <div class="binding-config-output-mode"></div>
       <button type="button" class="binding-config-button binding-config-button--primary binding-config-icon-button" data-output-learn></button>
       <button type="button" class="binding-config-button binding-config-button--secondary binding-config-icon-button" data-output-remove></button>`;
-    row.querySelector("strong").textContent = label(output.kind);
     row.querySelector(".binding-config-output-icon").innerHTML =
       icons[output.kind];
     const grip = row.querySelector("[data-output-grip]"),
       remove = row.querySelector("[data-output-remove]");
-    grip.title = t("bindings.reorderOutput");
-    grip.setAttribute("aria-label", grip.title);
     remove.innerHTML = output.permanent ? icons.lock : icons.remove;
-    remove.title = t(
-      output.permanent ? "bindings.defaultOutput" : "bindings.removeOutput",
-    );
-    remove.setAttribute("aria-label", remove.title);
     let learn = row.querySelector("[data-output-learn]");
     learn.innerHTML = elements.bindingConfigFeedbackLearn?.innerHTML || "";
-    learn.setAttribute("aria-label", t("common.learn"));
     if (output.id === "default-feedback") {
-      learn.replaceWith(elements.bindingConfigFeedbackLearn);
+      learn.replaceWith(borrowControl(elements.bindingConfigFeedbackLearn, true));
       learn = elements.bindingConfigFeedbackLearn;
     }
     const dropdowns = new Map();
@@ -314,24 +292,19 @@ export function createFaderOutputs({
       const root = row.querySelector(".binding-config-output-mode");
       if (output.permanent) {
         mode = elements.bindingConfigFeedbackMode;
-        root.append(mode, listState.feedbackModeDropdown.root);
+        root.append(borrowControl(mode), borrowControl(listState.feedbackModeDropdown.root));
       } else {
         mode = document.createElement("select");
         mode.className = "binding-config-light-select";
         mode.dataset.outputMode = "true";
-        mode.setAttribute("aria-label", t("bindings.feedbackMode"));
-        mode.append(
-          option(t("bindings.followValue"), "FollowValue"),
-          option(t("bindings.audioReactive"), "AudioReactive"),
-          option(t("bindings.alwaysOn"), "AlwaysOn"),
-        );
+        mode.append(option("", "FollowValue"), option("", "AudioReactive"), option("", "AlwaysOn"));
         root.appendChild(mode);
         dropdowns.set(
           mode,
           createSelectDropdownShell({
             selectEl: mode,
             rootClass: "binding-config-light-dropdown settings-select-dropdown",
-            title: mode.getAttribute("aria-label"),
+            title: t("bindings.feedbackMode"),
             preferUp: true,
           }),
         );
@@ -339,7 +312,7 @@ export function createFaderOutputs({
     } else if (output.permanent) {
       row
         .querySelector(".binding-config-output-mode")
-        .append(elements.bindingConfigFeedbackClear);
+        .append(borrowControl(elements.bindingConfigFeedbackClear));
     }
     const fields = createFields(output);
     row.querySelector("[data-output-fields]").replaceWith(fields.fields);
@@ -353,8 +326,10 @@ export function createFaderOutputs({
           preferUp: true,
         }),
       );
-    rows.set(output.id, {
+    const entry = {
       row,
+      kind: output.kind,
+      displayValues: new Map(),
       ...fields,
       mode,
       dropdowns,
@@ -362,28 +337,51 @@ export function createFaderOutputs({
       grip,
       learn,
       summary: row.querySelector(".binding-config-modifier-mapping"),
-    });
-    return row;
+    };
+    rows.set(output.id, entry);
+    return entry;
   }
 
   function renderOutputs(binding) {
-    if (!elements.bindingConfigOutputsList) return;
-    const scroll = elements.bindingConfigOutputsList.scrollTop;
-    disposeOutputs();
-    const items = outputs(binding);
-    for (const id of getOutputOrder(binding)) {
-      const output = items.find((item) => item.id === id);
-      elements.bindingConfigOutputsList.appendChild(createRow(output));
-      syncRow(output, binding);
+    const list = elements.bindingConfigOutputsList;
+    if (!list) return;
+    const scroll = list.scrollTop;
+    const focused = owner === binding && list.contains(document.activeElement) ? document.activeElement : null;
+    const editingField = owner === binding ? incompleteNumberField() : null;
+    if (binding !== owner) disposeOutputs();
+    else drag.cancel();
+    owner = binding;
+
+    const items = new Map();
+    for (const output of outputs(binding)) {
+      if (!items.has(output.id)) items.set(output.id, output);
     }
-    elements.bindingConfigOutputsList.scrollTop = scroll;
-    updateOutputLearnUi();
+    for (const [id, entry] of rows) {
+      if (entry.kind === items.get(id)?.kind) continue;
+      entry.row.remove();
+      rows.delete(id);
+    }
+    let next = list.firstElementChild;
+    for (const id of getOutputOrder(binding)) {
+      const output = items.get(id);
+      const entry = rows.get(id) || createRow(output);
+      if (entry.localeRevision !== localeRevision) localizeRow(entry, output);
+      // The feedback editor sets these layout classes when it synchronizes the permanent LED fields.
+      if (id === "default-led") entry.fields.classList.remove("is-automatic", "is-existing");
+      if (entry.row !== next) list.insertBefore(entry.row, next);
+      next = entry.row.nextElementSibling;
+      syncRow(output, binding, editingField);
+    }
+    if (focused?.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
+    list.scrollTop = scroll;
+    if (elements.bindingConfigOutputAdd) elements.bindingConfigOutputAdd.disabled = locked();
   }
 
-  function updateOutputLearnUi() {
+  function updateOutputLearnUi(committedField = null) {
     const binding = getConfigBinding();
     if (!binding) return;
-    for (const output of outputs(binding)) syncRow(output, binding);
+    const focused = incompleteNumberField();
+    for (const output of outputs(binding)) syncRow(output, binding, focused === committedField ? null : focused);
     if (elements.bindingConfigOutputAdd)
       elements.bindingConfigOutputAdd.disabled = locked();
   }
@@ -417,22 +415,13 @@ export function createFaderOutputs({
         oldType = output.control.msg_type;
       output.enabled = entry.type.value !== "Disabled";
       if (output.enabled) output.control.msg_type = entry.type.value;
-      const meter = output.control.msg_type === "ChannelPressure";
-      output.control.channel = meter
-        ? 0
-        : number(Number(entry.channel.value) - 1, 15);
-      output.control.controller =
-        output.control.msg_type === "PitchBend"
-          ? 0
-          : meter
-            ? oldType !== "ChannelPressure"
-              ? number(binding.control.channel, 7)
-              : number(Number(entry.control.value) - 1, 7)
-            : number(entry.control.value, 127);
+      Object.assign(output.control, readOutputAddress(
+        output.control.msg_type, entry.channel.value, entry.control.value, oldType, binding.control?.channel,
+      ));
       if (entry.mode) output.feedback_mode = entry.mode.value;
       syncFeedbackOutputUi(binding);
     }
-    updateOutputLearnUi();
+    updateOutputLearnUi(event.type === "change" ? event.target : null);
   }
 
   function moveOutput(fromId, toId) {
@@ -451,13 +440,8 @@ export function createFaderOutputs({
   }
 
   function bindOutputsUi() {
-    lifetime.listen(elements.bindingConfigOutputAdd, "click", () => {
-      const open = !elements.bindingConfigOutputMenu.classList.toggle("hidden");
-      elements.bindingConfigOutputAdd.setAttribute(
-        "aria-expanded",
-        String(open),
-      );
-    });
+    lifetime.listen(window, "midimaster:locale-changed", () => { localeRevision += 1; });
+    const closeMenu = bindFaderAddMenu(lifetime, elements.bindingConfigOutputAdd, elements.bindingConfigOutputMenu);
     lifetime.listen(elements.bindingConfigOutputMenu, "click", (event) => {
       const kind =
           event.target.closest("[data-output-kind]")?.dataset.outputKind,
@@ -466,8 +450,7 @@ export function createFaderOutputs({
       const output = createFaderOutput(binding, kind);
       if (!output) return;
       (binding.additional_outputs ||= []).push(output);
-      elements.bindingConfigOutputMenu.classList.add("hidden");
-      elements.bindingConfigOutputAdd.setAttribute("aria-expanded", "false");
+      closeMenu();
       renderOutputs(binding);
       rows.get(output.id)?.row.scrollIntoView({ block: "nearest" });
     });
@@ -478,41 +461,13 @@ export function createFaderOutputs({
       if (event.target.closest("[data-output-remove]"))
         removeOutput(id);
       else if (event.target.closest("[data-output-learn]")) {
-        startAuxLearn(
-          id === "default-led"
-            ? "led_control"
-            : outputField(id),
-        ).catch(console.error);
+        startAuxLearn(id === "default-led" ? "led_control" : outputField(id));
       }
       updateOutputLearnUi();
     });
     lifetime.listen(elements.bindingConfigOutputsList, "change", update);
     lifetime.listen(elements.bindingConfigOutputsList, "input", update);
     drag.bind();
-    lifetime.listen(elements.bindingConfigOutputsList, "keydown", (event) => {
-      if (
-        !event.altKey ||
-        !["ArrowUp", "ArrowDown"].includes(event.key) ||
-        locked()
-      )
-        return;
-      const id = event.target.closest("[data-output-id]")?.dataset.outputId,
-        order = getOutputOrder(getConfigBinding());
-      const index = order.indexOf(id),
-        target = order[index + (event.key === "ArrowUp" ? -1 : 1)];
-      if (index < 0 || !target) return;
-      event.preventDefault();
-      moveOutput(id, target);
-      rows.get(id)?.grip.focus();
-    });
-    lifetime.listen(document, "pointerdown", (event) => {
-      if (
-        !elements.bindingConfigOutputAdd?.parentElement.contains(event.target)
-      ) {
-        elements.bindingConfigOutputMenu?.classList.add("hidden");
-        elements.bindingConfigOutputAdd?.setAttribute("aria-expanded", "false");
-      }
-    });
   }
   return { renderOutputs, bindOutputsUi, updateOutputLearnUi, disposeOutputs };
 }

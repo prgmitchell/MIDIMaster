@@ -40,7 +40,6 @@ export function createDiscovery({
       selectedAppDisplayName,
       selectedAppIconData,
       selectedDeviceId,
-      selectedBrightnessId,
       selectedKind,
       selectedValue,
     } = resolveTargetSelection(currentTarget, {
@@ -119,30 +118,18 @@ export function createDiscovery({
       });
     }
 
-    if (playbackDevices.length > 0) {
-      options.push({ kind: "divider", label: t("targets.category.playback") });
-      playbackDevices.forEach((device) => {
+    for (const [kind, devices] of [["playback", playbackDevices], ["recording", recordingDevices]]) {
+      if (!devices.length) continue;
+      options.push({ kind: "divider", label: kind === "playback" ? t("targets.category.playback") : t("targets.category.recording") });
+      for (const device of devices) {
         options.push({
-          value: `playback:${device.id}`,
+          value: kind + ":" + device.id,
           label: device.display_name,
           icon_data: device.icon_data,
-          icon_kind: "playback-device",
+          icon_kind: kind + "-device",
           kind: "device",
         });
-      });
-    }
-
-    if (recordingDevices.length > 0) {
-      options.push({ kind: "divider", label: t("targets.category.recording") });
-      recordingDevices.forEach((device) => {
-        options.push({
-          value: `recording:${device.id}`,
-          label: device.display_name,
-          icon_data: device.icon_data,
-          icon_kind: "recording-device",
-          kind: "device",
-        });
-      });
+      }
     }
 
     if (selectedDeviceId) {

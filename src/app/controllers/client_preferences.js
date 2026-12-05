@@ -13,27 +13,30 @@ export function createClientPreferences({
   settingsStore,
   stripDeviceStateSuffix,
 }) {
-  function getSavedMidiDeviceIds() {
-    let inputId = "";
-    let outputId = "";
-    let inputName = "";
-    let outputName = "";
-    try {
-      inputId = localStorage.getItem(midiInputStorageKey) || "";
-      outputId = localStorage.getItem(midiOutputStorageKey) || "";
-      inputName = localStorage.getItem(midiInputNameStorageKey) || "";
-      outputName = localStorage.getItem(midiOutputNameStorageKey) || "";
-    } catch {
-      // ignore storage failures
-    }
+  // Keep the same precedence and read order for legacy local and persisted MIDI preferences.
+  const midiFields = [
+    { name: "inputId", storage: midiInputStorageKey, field: "persistedMidiInputId",
+      snake: "midi_input_device_id", camel: "midiInputDeviceId" },
+    { name: "outputId", storage: midiOutputStorageKey, field: "persistedMidiOutputId",
+      snake: "midi_output_device_id", camel: "midiOutputDeviceId" },
+    { name: "inputName", storage: midiInputNameStorageKey, field: "persistedMidiInputName",
+      snake: "midi_input_device_name", camel: "midiInputDeviceName" },
+    { name: "outputName", storage: midiOutputNameStorageKey, field: "persistedMidiOutputName",
+      snake: "midi_output_device_name", camel: "midiOutputDeviceName" },
+  ];
 
-    return {
-      inputId: inputId || clientPreferences.persistedMidiInputId || "",
-      outputId: outputId || clientPreferences.persistedMidiOutputId || "",
-      inputName: inputName || clientPreferences.persistedMidiInputName || "",
-      outputName: outputName || clientPreferences.persistedMidiOutputName || "",
-      routes: clientPreferences.persistedMidiRoutes || [],
-    };
+  function getSavedMidiDeviceIds() {
+    const local = {};
+    try {
+      for (const { name, storage } of midiFields) local[name] = localStorage.getItem(storage);
+    } catch {
+      // Fall back to the persisted settings if local storage is unavailable.
+    }
+    const saved = {};
+    for (const { name, field } of midiFields) {
+      saved[name] = local[name] || clientPreferences[field] || "";
+    }
+    return { ...saved, routes: clientPreferences.persistedMidiRoutes || [] };
   }
 
   function midiDeviceLabelForBindingDevice(deviceId) {
@@ -60,27 +63,15 @@ export function createClientPreferences({
     ];
 
     const allRoutes = [...routes, ...legacyRoutes];
-    const inputMatch = allRoutes.find(
-      (route) => String(route?.inputDeviceId || route?.input_device_id || "").trim() === normalizedId,
-    );
-    if (inputMatch) {
-      return (
-        stripDeviceStateSuffix(inputMatch.inputDeviceName || inputMatch.input_device_name || normalizedId) ||
-        normalizedId
+    for (const kind of ["input", "output"]) {
+      const route = allRoutes.find((entry) =>
+        String(entry?.[kind + "DeviceId"] || entry?.[kind + "_device_id"] || "").trim() === normalizedId,
       );
+      if (route) {
+        const label = route[kind + "DeviceName"] || route[kind + "_device_name"] || normalizedId;
+        return stripDeviceStateSuffix(label) || normalizedId;
+      }
     }
-
-    const outputMatch = allRoutes.find(
-      (route) => String(route?.outputDeviceId || route?.output_device_id || "").trim() === normalizedId,
-    );
-    if (outputMatch) {
-      return (
-        stripDeviceStateSuffix(
-          outputMatch.outputDeviceName || outputMatch.output_device_name || normalizedId,
-        ) || normalizedId
-      );
-    }
-
     return normalizedId;
   }
 
@@ -94,30 +85,18 @@ export function createClientPreferences({
       const hydratedSettings = settingsStore.hydrate(settings);
       applyAppearanceToDocument(hydratedSettings.appearance, { matchMediaSource: window });
 
-      const savedInputId = settings.midi_input_device_id ?? settings.midiInputDeviceId ?? "";
-      const savedOutputId = settings.midi_output_device_id ?? settings.midiOutputDeviceId ?? "";
-      const savedInputName = settings.midi_input_device_name ?? settings.midiInputDeviceName ?? "";
-      const savedOutputName = settings.midi_output_device_name ?? settings.midiOutputDeviceName ?? "";
-      clientPreferences.persistedMidiInputId = savedInputId || "";
-      clientPreferences.persistedMidiOutputId = savedOutputId || "";
-      clientPreferences.persistedMidiInputName = savedInputName || "";
-      clientPreferences.persistedMidiOutputName = savedOutputName || "";
+      for (const { field, snake, camel } of midiFields) {
+        clientPreferences[field] = (settings[snake] ?? settings[camel]) || "";
+      }
       clientPreferences.persistedMidiRoutes = normalizeMidiRoutes(settings);
       const savedActiveProfileName = settings.active_profile_name ?? settings.activeProfileName ?? "";
       clientPreferences.persistedActiveProfileName = String(savedActiveProfileName || "").trim();
 
       try {
-        if (clientPreferences.persistedMidiInputId && !localStorage.getItem(midiInputStorageKey)) {
-          localStorage.setItem(midiInputStorageKey, clientPreferences.persistedMidiInputId);
-        }
-        if (clientPreferences.persistedMidiOutputId && !localStorage.getItem(midiOutputStorageKey)) {
-          localStorage.setItem(midiOutputStorageKey, clientPreferences.persistedMidiOutputId);
-        }
-        if (clientPreferences.persistedMidiInputName && !localStorage.getItem(midiInputNameStorageKey)) {
-          localStorage.setItem(midiInputNameStorageKey, clientPreferences.persistedMidiInputName);
-        }
-        if (clientPreferences.persistedMidiOutputName && !localStorage.getItem(midiOutputNameStorageKey)) {
-          localStorage.setItem(midiOutputNameStorageKey, clientPreferences.persistedMidiOutputName);
+        for (const { storage, field } of midiFields) {
+          if (clientPreferences[field] && !localStorage.getItem(storage)) {
+            localStorage.setItem(storage, clientPreferences[field]);
+          }
         }
         if (clientPreferences.persistedActiveProfileName) {
           localStorage.setItem("activeProfileName", clientPreferences.persistedActiveProfileName);

@@ -1,3 +1,4 @@
+import { APPEARANCE_RANGES } from "../fields.js";
 import {
   findAppearanceColorControl,
   colorInputValue,
@@ -125,12 +126,7 @@ export function bindAppearanceControls({
     appearancePreset.click();
   });
 
-  const sliders = new Map([
-    ["appearance-temperature", "colorTemperature"],
-    ["appearance-font-size", "fontSize"],
-    ["appearance-surface-contrast", "surfaceContrast"],
-    ["appearance-icon-glow", "iconGlow"],
-  ]);
+  const sliders = new Map(APPEARANCE_RANGES.filter(({ key }) => key !== "backgroundGlow").map(({ id, key }) => [id, key]));
   function editColor(event) {
     const input = event.target;
     const persist = event.type === "change";

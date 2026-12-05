@@ -1,3 +1,17 @@
+export function bindFaderAddMenu(lifetime, button, menu) {
+  lifetime.listen(button, "click", () => {
+    button.setAttribute("aria-expanded", String(!menu.classList.toggle("hidden")));
+  });
+  function close() {
+    menu?.classList.add("hidden");
+    button?.setAttribute("aria-expanded", "false");
+  }
+  lifetime.listen(document, "pointerdown", (event) => {
+    if (!button?.parentElement?.contains(event.target)) close();
+  });
+  return close;
+}
+
 // Outputs and modifiers use the same floating row and drop outline as bindings.
 export function createFaderListDrag({
   container,
@@ -5,6 +19,8 @@ export function createFaderListDrag({
   gripSelector,
   getId,
   move,
+  getOrder,
+  afterKeyboardMove,
   locked,
   lifetime,
 }) {
@@ -98,6 +114,19 @@ export function createFaderListDrag({
   }
 
   function bind() {
+    lifetime.listen(container, "keydown", (event) => {
+      if (!event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key) || locked()) return;
+      const row = event.target.closest(rowSelector);
+      if (!row) return;
+      const id = getId(row);
+      const order = getOrder();
+      const from = order.indexOf(id);
+      const to = from + (event.key === "ArrowUp" ? -1 : 1);
+      if (from < 0 || to < 0 || to >= order.length) return;
+      event.preventDefault();
+      move(id, to);
+      afterKeyboardMove?.(id);
+    });
     lifetime.listen(container, "pointerdown", start);
     lifetime.listen(document, "pointermove", update);
     lifetime.listen(document, "pointerup", end);

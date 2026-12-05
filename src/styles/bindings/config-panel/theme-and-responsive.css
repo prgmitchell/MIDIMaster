@@ -41,7 +41,10 @@ body[data-theme] .binding-config-panel--button .binding-config-preview-summary-v
 }
 
 body[data-theme] .binding-config-panel--button .binding-config-toggle-help,
-body[data-theme] .binding-config-panel--button .binding-config-preview-summary-label {
+body[data-theme] .binding-config-panel--button .binding-config-preview-summary-label,
+body[data-theme] .binding-config-macro-name-field,
+body[data-theme] .binding-config-macro-add-label,
+body[data-theme] .binding-config-macro-properties-nav {
   color: var(--text-secondary);
 }
 
@@ -50,12 +53,6 @@ body[data-theme] .binding-config-panel--macro-page .binding-config-section--macr
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-}
-
-body[data-theme] .binding-config-macro-name-field,
-body[data-theme] .binding-config-macro-add-label,
-body[data-theme] .binding-config-macro-properties-nav {
-  color: var(--text-secondary);
 }
 
 body[data-theme] .binding-config-macro-name-field input,
@@ -291,17 +288,14 @@ body[data-theme] .binding-config-midi-control {
 
   .binding-config-main-column,
   .binding-config-stack,
-  .binding-config-section {
+  .binding-config-section,
+  .binding-config-section--curve {
     gap: 8px;
   }
 
   .binding-config-section,
   .binding-config-preview-shell {
     padding: 8px;
-  }
-
-  .binding-config-section--curve {
-    gap: 8px;
   }
 
   .binding-config-button,
@@ -340,17 +334,14 @@ body[data-theme] .binding-config-midi-control {
 }
 
 @media (max-width: 1100px) {
-  .binding-config-layout {
+  .binding-config-layout,
+  .binding-config-preview-card {
     grid-template-columns: 1fr;
   }
 
   .binding-config-main-column {
     border-right: none;
     border-bottom: 1px solid rgba(122, 141, 179, 0.16);
-  }
-
-  .binding-config-preview-card {
-    grid-template-columns: 1fr;
   }
 
   .binding-config-panel--fader:not(.binding-config-panel--macro-page) .binding-config-layout {
@@ -406,10 +397,7 @@ body[data-theme] .binding-config-midi-control {
     padding: 14px;
   }
 
-  .binding-config-curve-cards {
-    grid-template-columns: 1fr;
-  }
-
+  .binding-config-curve-cards,
   .binding-config-curve-toolbar {
     grid-template-columns: 1fr;
   }

@@ -1,5 +1,4 @@
 use crate::app_settings::{AppSettings, AppSettingsStore};
-use crate::audio::target_match::{application_name_matches, ApplicationMatchInfo};
 use crate::audio::target_state::{feedback_sync_needs, target_snapshot};
 use crate::audio::AudioBackend;
 use crate::bindings::{BindingKey, BindingState};
@@ -416,68 +415,33 @@ impl AppState {
     }
 
     pub(crate) fn current_target_mute_state(&self, target: &model::BindingTarget) -> Option<bool> {
-        match target {
-            model::BindingTarget::Master => self
-                .audio
-                .list_sessions()
-                .ok()
-                .and_then(|sessions| sessions.into_iter().find(|s| s.is_master))
-                .map(|s| s.is_muted)
-                .or(Some(false)),
-            model::BindingTarget::Focus => self
-                .audio
-                .focused_session()
-                .ok()
-                .flatten()
-                .map(|s| s.is_muted)
-                .or(Some(false)),
-            model::BindingTarget::Session { session_id } => self
-                .audio
-                .list_sessions()
-                .ok()
-                .and_then(|sessions| sessions.into_iter().find(|s| s.id == *session_id))
-                .map(|s| s.is_muted)
-                .or(Some(false)),
-            model::BindingTarget::Application { name, .. } => self
-                .audio
-                .list_sessions()
-                .ok()
-                .and_then(|sessions| {
-                    sessions.into_iter().find(|s| {
-                        application_name_matches(
-                            name,
-                            ApplicationMatchInfo {
-                                process_path: s.process_path.as_deref(),
-                                process_name: s.process_name.as_deref(),
-                                display_name: Some(s.display_name.as_str()),
-                                application_key: s.application_key.as_deref(),
-                                ..Default::default()
-                            },
-                        )
-                    })
-                })
-                .map(|s| s.is_muted),
-            model::BindingTarget::Device { device_id } => {
-                let (kind, raw_id) = parse_device_target(device_id);
-                match kind {
-                    DeviceTargetKind::Playback => self
-                        .audio
-                        .list_playback_devices()
-                        .ok()
-                        .and_then(|devices| devices.into_iter().find(|d| d.id == raw_id))
-                        .map(|d| d.is_muted)
-                        .or(Some(false)),
-                    DeviceTargetKind::Recording => self
-                        .audio
-                        .list_recording_devices()
-                        .ok()
-                        .and_then(|devices| devices.into_iter().find(|d| d.id == raw_id))
-                        .map(|d| d.is_muted)
-                        .or(Some(false)),
-                }
+        use model::BindingTarget as Target;
+        let snapshot = match target {
+            Target::Master | Target::Session { .. } | Target::Application { .. } => {
+                let sessions = self.audio.list_sessions().unwrap_or_default();
+                target_snapshot(target, &sessions, None, &[], &[])
             }
-            model::BindingTarget::Integration { .. } => None,
-            _ => Some(false),
+            Target::Focus => {
+                let focus = self.audio.focused_session().ok().flatten();
+                target_snapshot(target, &[], focus.as_ref(), &[], &[])
+            }
+            Target::Device { device_id } => match parse_device_target(device_id).0 {
+                DeviceTargetKind::Playback => {
+                    let devices = self.audio.list_playback_devices().unwrap_or_default();
+                    target_snapshot(target, &[], None, &devices, &[])
+                }
+                DeviceTargetKind::Recording => {
+                    let devices = self.audio.list_recording_devices().unwrap_or_default();
+                    target_snapshot(target, &[], None, &[], &devices)
+                }
+            },
+            Target::Integration { .. } => return None,
+            _ => return Some(false),
+        };
+        if matches!(target, Target::Application { .. }) {
+            snapshot.muted
+        } else {
+            Some(snapshot.muted.unwrap_or(false))
         }
     }
 
@@ -570,7 +534,7 @@ impl AppState {
                 continue;
             }
             let key = BindingKey::from_binding(binding);
-            let output_key = feedback::binding_feedback_control_key(binding).to_binding_key();
+            let output_key = feedback::binding_feedback_control_key(binding);
             feedback.remove(&key);
             feedback.remove(&output_key);
         }
@@ -578,12 +542,12 @@ impl AppState {
         for binding in &profile.bindings {
             let key = BindingKey::from_binding(binding);
             for (assign_control, value) in feedback::assign_buttons_feedback(binding) {
-                feedback.insert(assign_control.to_binding_key(), value);
+                feedback.insert(assign_control, value);
             }
             if !binding.has_value_feedback() && !binding.has_any_led_feedback() {
                 continue;
             }
-            let output_key = feedback::binding_feedback_control_key(binding).to_binding_key();
+            let output_key = feedback::binding_feedback_control_key(binding);
             if !self.binding_has_available_target(binding) {
                 if binding.is_button_binding() {
                     feedback.insert(key.clone(), 0.0);
@@ -621,8 +585,7 @@ impl AppState {
                     | model::BindingAction::SetDefaultDevice
             ) {
                 if let Some(value) = idle_feedback_value {
-                    let output_key =
-                        feedback::binding_feedback_control_key(binding).to_binding_key();
+                    let output_key = feedback::binding_feedback_control_key(binding);
                     feedback.insert(key.clone(), value);
                     if binding.feedback_enabled && output_key != key {
                         feedback.insert(output_key, value);
@@ -644,7 +607,7 @@ impl AppState {
                     .modifier_controls()
                     .filter(|(kind, _, _)| *kind == model::FaderModifierKind::Mute)
                 {
-                    let address = feedback::FeedbackControlKey::from_aux(control).to_binding_key();
+                    let address = crate::bindings::BindingKey::from_aux(control);
                     if address != key && address != output_key {
                         feedback.insert(address, if muted { 1.0 } else { 0.0 });
                     }
@@ -733,8 +696,7 @@ impl AppState {
                     self.button_light_feedback_value(binding, Some(false), state_active)
                 {
                     feedback_values.insert(key.clone(), value);
-                    let output_key =
-                        feedback::button_light_feedback_control_key(binding).to_binding_key();
+                    let output_key = feedback::button_light_feedback_control_key(binding);
                     if output_key != key {
                         feedback_values.insert(output_key, value);
                     }

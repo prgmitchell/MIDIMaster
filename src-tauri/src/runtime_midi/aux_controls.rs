@@ -100,7 +100,7 @@ pub(super) fn handle_aux_or_unmatched(
         if role == "mute" && !state.binding_has_available_target(&owner) {
             feedback::send_feedback_to_control(
                 state,
-                &feedback::FeedbackControlKey::from_aux(&aux_mapping),
+                &crate::bindings::BindingKey::from_aux(&aux_mapping),
                 feedback::FeedbackSendOptions {
                     value: 0.0,
                     silent: false,
@@ -330,7 +330,7 @@ pub(super) fn handle_aux_or_unmatched(
         {
             feedback::send_feedback_to_control(
                 state,
-                &feedback::FeedbackControlKey::from_aux(control),
+                &crate::bindings::BindingKey::from_aux(control),
                 feedback::FeedbackSendOptions {
                     value: if next_muted { 1.0 } else { 0.0 },
                     silent: false,
@@ -356,43 +356,13 @@ pub(super) fn handle_aux_or_unmatched(
             }),
         );
 
-        let settings_enabled = state
-            .osd_settings
-            .lock()
-            .map(|settings| settings.enabled)
-            .unwrap_or(true);
-
-        let owner_targets = owner.normalized_targets_ref();
-        let binding_primary_target = outcome
-            .applied_target_indices
-            .first()
-            .and_then(|index| owner_targets.get(*index))
-            .cloned();
-        for target_index in outcome.applied_target_indices {
-            let Some(target) = owner_targets.get(target_index) else {
-                continue;
-            };
-            let focus_session = if matches!(target, model::BindingTarget::Focus) {
-                state.audio.focused_session().ok().flatten()
-            } else {
-                None
-            };
-            let payload = crate::binding_events::binding_event_payload(
-                &owner,
-                &binding_primary_target,
-                serde_json::json!({
-                  "target": target,
-                  "muted": next_muted,
-                  "action": "toggle_mute",
-                  "focus_session": focus_session,
-                }),
-            );
-            let _ = app.emit("mute_update", payload.clone());
-
-            if settings_enabled {
-                AppState::emit_osd_update(app, state, &payload, false);
-            }
-        }
+        super::actions::emit_mute_updates(
+            state,
+            app,
+            &owner,
+            &outcome.applied_target_indices,
+            next_muted,
+        );
         return Ok(());
     }
 

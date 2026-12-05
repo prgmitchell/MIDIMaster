@@ -2,7 +2,6 @@ import { normalizeLocale, supportedLocales } from "./locales.js";
 
 export { supportedLocales };
 
-const supportedLocaleCodes = new Set(supportedLocales.map((locale) => locale.code));
 let currentLocale = "en";
 let englishCatalog = {};
 let activeCatalog = {};
@@ -29,10 +28,6 @@ function interpolate(template, params = {}) {
 
 export function getLocale() {
   return currentLocale;
-}
-
-export function isSupportedLocale(locale) {
-  return supportedLocaleCodes.has(String(locale || "").trim());
 }
 
 export async function initI18n(locale = "en") {

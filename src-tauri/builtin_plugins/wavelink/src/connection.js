@@ -13,15 +13,11 @@ export function createConnection({
   ctx,
   meters,
   iconDataUrl,
-  invalidateFeedback,
+  feedback,
   pendingAppInfoByWsId,
   pendingRpcById,
-  scheduleChannelsRefresh,
-  scheduleMixesRefresh,
-  scheduleOutputDevicesRefresh,
+  volume,
   state,
-  syncAllFeedback,
-  updateAppInfoUi,
 }) {
   function describeFromCache(endpoint) {
     if (!endpoint) return null;
@@ -212,7 +208,7 @@ export function createConnection({
           } catch {}
           pendingAppInfoByWsId.delete(key);
           state.applicationInfo = json.result || null;
-          updateAppInfoUi();
+          feedback.updateAppInfoUi();
           pending.resolve(state.applicationInfo);
         }
       }
@@ -224,7 +220,7 @@ export function createConnection({
       if (Array.isArray(payload)) {
         state.mixes = payload;
         meters?.refresh("mixes");
-        syncAllFeedback("mixes").catch(() => {});
+        feedback.syncAllFeedback("mixes").catch(() => {});
       }
       return;
     }
@@ -234,7 +230,7 @@ export function createConnection({
       if (Array.isArray(payload)) {
         state.channels = payload;
         meters?.refresh("channels");
-        syncAllFeedback("channels").catch(() => {});
+        feedback.syncAllFeedback("channels").catch(() => {});
       }
       return;
     }
@@ -245,7 +241,7 @@ export function createConnection({
           mainOutput: result.mainOutput || null,
           outputDevices: Array.isArray(result.outputDevices) ? result.outputDevices : [],
         };
-        syncAllFeedback("outputs").catch(() => {});
+        feedback.syncAllFeedback("outputs").catch(() => {});
       }
       return;
     }
@@ -253,10 +249,10 @@ export function createConnection({
     // Notifications (no id)
     if (json.method) {
       if (json.method === "channelsChanged" || json.method === "channelChanged") {
-        scheduleChannelsRefresh();
+        volume.scheduleChannelsRefresh();
       }
       if (json.method === "mixesChanged" || json.method === "mixChanged") {
-        scheduleMixesRefresh();
+        volume.scheduleMixesRefresh();
       }
       if (
         json.method === "outputDevicesChanged" ||
@@ -264,7 +260,7 @@ export function createConnection({
         json.method === "mainOutputChanged" ||
         json.method === "outputsChanged"
       ) {
-        scheduleOutputDevicesRefresh();
+        volume.scheduleOutputDevicesRefresh();
       }
     }
   }
@@ -365,7 +361,7 @@ export function createConnection({
     state.disconnectedByUser = false;
     state.wasConnected = true;
     state.offlineFeedbackSent = false;
-    invalidateFeedback();
+    feedback.invalidateFeedback();
     setStatus(true, `Connected (:${state.connectedPort})`);
 
     await requestFullState();

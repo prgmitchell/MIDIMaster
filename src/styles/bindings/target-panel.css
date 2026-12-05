@@ -5,7 +5,6 @@
   align-items: center;
   justify-content: center;
   padding: 10px;
-  background: rgba(26, 28, 44, 0.45);
   z-index: 50;
 }
 
@@ -13,13 +12,13 @@
   z-index: 70;
 }
 
-.target-panel.hidden {
+.target-panel.hidden,
+.target-panel--application .target-panel-search-shell,
+.target-panel--application .target-panel-categories {
   display: none;
 }
 
 #target-panel.target-panel--application .target-panel-content { width: min(640px, calc(100vw - 48px)); height: auto; }
-.target-panel--application .target-panel-search-shell,
-.target-panel--application .target-panel-categories { display: none; }
 .target-panel--application .target-panel-body { display: block; overflow-y: auto; }
 .application-launch-editor { display: flex; flex-direction: column; gap: 18px; padding: 8px; }
 .application-launch-editor label { display: flex; flex-direction: column; gap: 8px; font-weight: 600; }
@@ -32,13 +31,11 @@
 .application-launch-editor .application-launch-error { color: var(--danger, #dc4545); }
 
 .target-panel-content {
-  background: #fff;
   border-radius: 12px;
   width: min(720px, 92vw);
   max-height: 70vh;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 16px 30px rgba(0, 0, 0, 0.2);
 }
 
 .learn-panel-content {
@@ -62,18 +59,9 @@
 }
 
 .target-panel-back {
-  background: transparent;
-  color: #2b2d42;
-  border: none;
   font-size: 18px;
   line-height: 1;
-  padding: 4px 8px;
-  border-radius: 8px;
   display: none;
-}
-
-.target-panel-back:hover {
-  background: #f1f3fa;
 }
 
 .target-option:disabled {
@@ -83,15 +71,10 @@
 
 .target-panel-close {
   background: transparent;
-  color: #2b2d42;
   border: none;
   font-size: 18px;
   line-height: 1;
   padding: 4px 8px;
-}
-
-.target-panel-close:hover {
-  background: #f1f3fa;
 }
 
 .target-panel-list {
@@ -105,7 +88,6 @@
   width: min(1128px, calc(100vw - 48px));
   height: min(760px, calc(100vh - 48px));
   max-height: calc(100vh - 48px);
-  overflow: hidden;
 }
 
 #target-panel .target-panel-header {
@@ -132,7 +114,6 @@
   border: 1px solid #ccd1e0;
   border-radius: 8px;
   padding: 0 12px;
-  background: #f8f9fd;
 }
 
 .target-panel-search svg {
@@ -144,7 +125,6 @@
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
-  color: #6b6f80;
 }
 
 .target-panel-search input {
@@ -185,9 +165,7 @@
   width: 0;
   height: 0;
   border-radius: 5px;
-  background: #fff;
   border: 1px solid #ccd1e0;
-  box-shadow: inset 3px 0 0 #2f78d4;
   opacity: 0;
   pointer-events: none;
   z-index: 0;
@@ -215,23 +193,7 @@
   border: 1px solid transparent;
   border-radius: 5px;
   background: transparent;
-  color: #4b5265;
   text-align: left;
-}
-
-.target-category:hover {
-  background: #f1f3fa;
-  color: #2b2d42;
-}
-
-.target-category.active {
-  background: transparent;
-  border-color: transparent;
-  color: #2b2d42;
-}
-
-.target-category.active .target-category-icon {
-  color: #2f78d4;
 }
 
 .target-category-icon {
@@ -275,13 +237,6 @@
   padding: 0 7px;
   font-size: 11px;
   font-weight: 650;
-  background: #f1f3fa;
-  color: #596174;
-}
-
-.target-category.active .target-category-count {
-  background: #e8ebf6;
-  color: #2f78d4;
 }
 
 #target-panel .target-panel-list {
@@ -346,7 +301,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
-  color: #6b6f80;
 }
 
 .target-card-tags {
@@ -367,8 +321,6 @@
   padding: 2px 7px;
   font-size: 11px;
   font-weight: 600;
-  background: #f1f3fa;
-  color: #596174;
 }
 
 .target-card-nav-meta {
@@ -377,7 +329,6 @@
   justify-self: end;
   gap: 8px;
   min-width: 0;
-  color: #596174;
 }
 
 .target-card-kind-badge {
@@ -385,15 +336,12 @@
   padding: 2px 8px;
   font-size: 11px;
   font-weight: 650;
-  background: #f1f3fa;
-  color: #596174;
   white-space: nowrap;
 }
 
 .target-card-arrow {
   font-size: 22px;
   line-height: 1;
-  color: #8a91a3;
 }
 
 .target-panel-empty {
@@ -403,7 +351,6 @@
   justify-content: center;
   border: 1px dashed #ccd1e0;
   border-radius: 8px;
-  color: #6b6f80;
   font-size: 14px;
 }
 
@@ -477,13 +424,11 @@
     flex-direction: row;
     gap: 8px;
   }
-
 }
 
 .learn-panel-body {
   padding: 20px 16px 24px;
   font-size: 14px;
-  color: #2b2d42;
   display: flex;
   flex-direction: column;
   align-items: center;

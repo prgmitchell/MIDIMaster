@@ -1,3 +1,4 @@
+import { APPEARANCE_RANGES } from "../fields.js";
 import {
   resolveAppearance,
   appearanceBackgroundGlowValue,
@@ -30,31 +31,16 @@ export function createAppearanceEditor({
     appearanceColorControls.forEach((control) => {
       const value = appearanceColorControlValue(control, appearance, resolved);
       const name = t(control.labelKey);
-      const card = document.createElement("div");
-      card.className = "appearance-token-color";
+      const card = appearanceEl("appearance-token-card-template").content.firstElementChild.cloneNode(true);
       card.style.setProperty("--theme-color", value);
-
-      const header = document.createElement("div");
-      header.className = "appearance-token-color-header";
-
-      const label = document.createElement("span");
-      label.className = "appearance-token-color-label";
-      label.textContent = name;
-      header.appendChild(label);
-
-      const edit = document.createElement("button");
-      edit.type = "button";
-      edit.className = "appearance-token-color-edit";
+      card.querySelector(".appearance-token-color-label").textContent = name;
+      const edit = card.querySelector(".appearance-token-color-edit");
       edit.dataset.appearanceColorTrigger = control.target;
       edit.dataset.appearanceColorName = name;
       if (control.token) edit.dataset.appearanceToken = control.token;
       edit.setAttribute("aria-label", t("settings.appearance.themeColorValue", { name, color: value }));
       appendSvgIcon(edit, ["M12 20h9", "M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"]);
-      header.appendChild(edit);
-      card.appendChild(header);
-
-      const swatches = document.createElement("div");
-      swatches.className = "appearance-token-swatches";
+      const swatches = card.querySelector(".appearance-token-swatches");
       const presetSwatches = control.swatches;
       const hasCurrentSwatch = presetSwatches.some((color) => color.toLowerCase() === value.toLowerCase());
       const displaySwatches = hasCurrentSwatch
@@ -77,30 +63,14 @@ export function createAppearanceEditor({
         swatch.setAttribute("aria-pressed", String(selected));
         swatches.appendChild(swatch);
       });
-      card.appendChild(swatches);
 
       const intensity = appearanceColorControlIntensity(control, appearance);
-      const intensityRow = document.createElement("div");
-      intensityRow.className = "appearance-token-intensity";
-
-      const intensityInput = document.createElement("input");
-      intensityInput.type = "range";
-      intensityInput.min = "0";
-      intensityInput.max = "100";
-      intensityInput.step = "1";
+      const intensityInput = card.querySelector("input");
       intensityInput.value = String(intensity);
-      intensityInput.className = "binding-volume-slider appearance-token-intensity-slider";
       intensityInput.dataset.appearanceIntensityToken = control.intensityToken;
       intensityInput.setAttribute("aria-label", `${name} ${t("settings.appearance.intensity")}`);
       intensityInput.style.setProperty("--range-fill", `${sliderFillPercent(intensityInput, intensity)}%`);
-      intensityRow.appendChild(intensityInput);
-
-      const intensityValue = document.createElement("span");
-      intensityValue.className = "appearance-token-intensity-value";
-      intensityValue.textContent = `${intensity}%`;
-      intensityRow.appendChild(intensityValue);
-      card.appendChild(intensityRow);
-
+      card.querySelector(".appearance-token-intensity-value").textContent = `${intensity}%`;
       container.appendChild(card);
     });
   }
@@ -111,37 +81,10 @@ export function createAppearanceEditor({
     });
     renderAppearancePresets(appearance);
     renderThemeColorControls(appearance);
-    syncRange(
-      appearanceEl("appearance-temperature"),
-      appearanceEl("appearance-temperature-value"),
-      appearance.colorTemperature,
-      "%",
-    );
-    syncRange(
-      appearanceEl("appearance-font-size"),
-      appearanceEl("appearance-font-size-value"),
-      appearance.fontSize,
-      "px",
-    );
-    syncRange(
-      appearanceEl("appearance-background-glow"),
-      appearanceEl("appearance-background-glow-value"),
-      appearanceBackgroundGlowValue(appearance),
-      "%",
-    );
-    syncRange(
-      appearanceEl("appearance-surface-contrast"),
-      appearanceEl("appearance-surface-contrast-value"),
-      appearance.surfaceContrast,
-      "%",
-    );
-    syncRange(
-      appearanceEl("appearance-icon-glow"),
-      appearanceEl("appearance-icon-glow-value"),
-      appearance.iconGlow,
-      "%",
-    );
-
+    for (const { id, key, unit } of APPEARANCE_RANGES) {
+      const value = key === "backgroundGlow" ? appearanceBackgroundGlowValue(appearance) : appearance[key];
+      syncRange(appearanceEl(id), appearanceEl(id + "-value"), value, unit);
+    }
     return appearance;
   }
 
@@ -181,19 +124,9 @@ export function createAppearanceEditor({
     if (!theme) return current;
     return normalizeAppearanceSettings({
       ...current,
+      ...theme,
       activeThemeId: theme.id,
-      accentColor: theme.accentColor,
-      colorTemperature: theme.colorTemperature,
-      cornerRadius: theme.cornerRadius,
-      animations: theme.animations,
-      backgroundEffects: theme.backgroundEffects,
-      effectIntensity: theme.effectIntensity,
-      surfaceContrast: theme.surfaceContrast,
-      iconGlow: theme.iconGlow,
-      transparency: theme.transparency,
-      fontFamily: theme.fontFamily,
-      fontSize: theme.fontSize,
-      textRendering: theme.textRendering,
+      tokens: current.tokens,
     });
   }
 

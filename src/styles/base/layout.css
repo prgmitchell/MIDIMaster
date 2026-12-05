@@ -15,15 +15,6 @@
   background: rgba(255, 255, 255, 0.18);
 }
 
-
-
-.app-name {
-  font-size: 26px;
-  letter-spacing: 0.06em;
-  color: #ffffff;
-  text-shadow: -1px 0 #1b2033, 0 1px #1b2033, 1px 0 #1b2033, 0 -1px #1b2033;
-}
-
 .app-name-strong {
   font-weight: 800;
 }
@@ -37,7 +28,6 @@ h2 {
 }
 
 main {
-  padding: 12px 12px 28px;
   max-width: none;
   width: 100%;
   margin: 0 auto;
@@ -97,7 +87,6 @@ main {
 #main-screen {
   display: flex;
   flex-direction: column;
-  gap: 18px;
   width: 100%;
   flex: 1;
   min-height: 0;

@@ -73,21 +73,6 @@ export function createSessionRefresher({
   let refreshInFlight = null;
   let lastDeviceRefreshAt = 0;
 
-  function structurallyEqual(list1, list2) {
-    if (!Array.isArray(list1) || !Array.isArray(list2)) return false;
-    const sample = list1.find((item) => item && typeof item === "object")
-      || list2.find((item) => item && typeof item === "object")
-      || null;
-    const signature = sample && (
-      Object.prototype.hasOwnProperty.call(sample, "process_path")
-      || Object.prototype.hasOwnProperty.call(sample, "process_name")
-      || Object.prototype.hasOwnProperty.call(sample, "is_master")
-    )
-      ? sessionStructureSignature
-      : deviceStructureSignature;
-    return listSignature(list1, signature) === listSignature(list2, signature);
-  }
-
   function volumeInputIsActive() {
     const lastUpdate = Number(getLastVolumeUpdateAt?.() || 0);
     return lastUpdate > 0 && Date.now() - lastUpdate < ACTIVE_VOLUME_REFRESH_DEFER_MS;
@@ -166,26 +151,6 @@ export function createSessionRefresher({
       }
     }
 
-    const state = getState();
-    if (sessionsStructureChanged && state.sessionsContainer) {
-      state.sessionsContainer.innerHTML = "";
-      state.sessions.forEach((session) => {
-        if (session.is_master || session.id === "master") {
-          return;
-        }
-        const item = document.createElement("div");
-        item.className = "list-item";
-        const title = document.createElement("div");
-        title.textContent = session.display_name;
-        const detail = document.createElement("div");
-        detail.className = "path";
-        detail.textContent = session.process_path || "System";
-        item.appendChild(title);
-        item.appendChild(detail);
-        state.sessionsContainer.appendChild(item);
-      });
-    }
-
     if (focusedSessionChanged) {
       actions.updateBindingTargetDisplays?.();
     }
@@ -218,6 +183,5 @@ export function createSessionRefresher({
 
   return {
     refreshSessions,
-    structurallyEqual,
   };
 }

@@ -1,6 +1,20 @@
 //! Stable identifiers and wire data shared by the desktop app, service, and setup helper.
 use serde::{Deserialize, Serialize};
 
+fn data_directory() -> std::path::PathBuf {
+    std::env::var_os("ProgramData")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(r"C:\ProgramData"))
+        .join("MIDIMaster")
+        .join("VirtualAudio")
+}
+pub fn restart_marker_path() -> std::path::PathBuf {
+    data_directory().join("restart-required")
+}
+pub fn usbip_path_file() -> std::path::PathBuf {
+    data_directory().join("usbip-path")
+}
+
 pub const SERVICE_NAME: &str = "MIDIMasterVirtualAudio";
 pub const SERVICE_DISPLAY_NAME: &str = "MIDIMaster Virtual Audio";
 pub const SERVICE_FILE_NAME: &str = "midimaster-virtual-audio-service.exe";

@@ -52,24 +52,31 @@ export function createFeedbackEditor({
     });
   }
 
+  const buttonFields = {
+    select: elements.bindingConfigIndicatorMsgType,
+    channel: elements.bindingConfigIndicatorChannel,
+    controller: elements.bindingConfigIndicatorController,
+    container: elements.bindingConfigIndicatorCustom,
+    dropdown: "indicatorMsgTypeDropdown",
+  };
+  const faderFields = {
+    select: elements.bindingConfigFeedbackMsgType,
+    channel: elements.bindingConfigFeedbackChannel,
+    controller: elements.bindingConfigFeedbackController,
+    container: elements.bindingConfigFeedbackOutputCustom,
+    dropdown: "feedbackOutputMsgTypeDropdown",
+  };
+
   function renderIndicatorDropdowns() {
-    if (listState.indicatorMsgTypeDropdown && elements.bindingConfigIndicatorMsgType) {
+    for (const fields of [buttonFields, faderFields]) {
+      const entry = listState[fields.dropdown];
+      if (!entry || !fields.select) continue;
       renderNativeSelectDropdown({
-        entry: listState.indicatorMsgTypeDropdown,
-        selectEl: elements.bindingConfigIndicatorMsgType,
+        entry,
+        selectEl: fields.select,
         fallbackText: "Note",
         formatOptionText: (option) => option.textContent || option.value,
-        onOptionSelected: () => updateIndicatorFromFields(),
-        truncateDisplayLabel: false,
-      });
-    }
-    if (listState.feedbackOutputMsgTypeDropdown && elements.bindingConfigFeedbackMsgType) {
-      renderNativeSelectDropdown({
-        entry: listState.feedbackOutputMsgTypeDropdown,
-        selectEl: elements.bindingConfigFeedbackMsgType,
-        fallbackText: "Note",
-        formatOptionText: (option) => option.textContent || option.value,
-        onOptionSelected: () => updateFeedbackOutputFromFields(),
+        onOptionSelected: () => updateMapping(fields),
         truncateDisplayLabel: false,
       });
     }
@@ -162,120 +169,57 @@ export function createFeedbackEditor({
     elements.bindingConfigFeedbackController.classList.remove("is-readonly");
   }
 
-  function syncIndicatorUi(binding, options = {}) {
-    const feedbackDisabled = binding?.feedback_enabled === false;
-    let custom = normalizeIndicatorControl(binding?.indicator_control);
-    if (binding && custom) binding.indicator_control = custom;
-    if (options.forceCustom && binding && !custom) {
-      custom = ensureIndicatorControl(binding);
+  function syncMapping(fields, binding, { forceCustom = false } = {}) {
+    const fader = fields === faderFields;
+    if (fader) led.sync(binding);
+    const options = fader ? { allowPitchBend: true, controlKind: "Continuous" } : {};
+    const kind = fader ? "Continuous" : "Button";
+    const disabled = binding?.feedback_enabled === false;
+    let mapping = normalizeIndicatorControl(binding?.indicator_control, options);
+    if (binding && mapping) binding.indicator_control = mapping;
+    if (!mapping && binding && forceCustom) mapping = ensureIndicatorControl(binding, kind);
+    const control = mapping || defaultIndicatorControl(binding, kind);
+
+    if (fields.container) {
+      fields.container.classList.remove("hidden");
+      fields.container.classList.add("is-visible");
+      fields.container.setAttribute("aria-hidden", "false");
+      fields.container.classList.toggle("is-feedback-disabled", disabled);
     }
-    if (elements.bindingConfigIndicatorCustom) {
-      elements.bindingConfigIndicatorCustom.classList.remove("hidden");
-      elements.bindingConfigIndicatorCustom.classList.add("is-visible");
-      elements.bindingConfigIndicatorCustom.setAttribute("aria-hidden", "false");
-      elements.bindingConfigIndicatorCustom.classList.toggle("is-feedback-disabled", feedbackDisabled);
+    if (fields.select) fields.select.value = fader && disabled ? "Disabled" : control?.msg_type || "Note";
+    if (fields.channel) fields.channel.value = String((control?.channel ?? 0) + 1);
+    if (fields.controller) fields.controller.value = String(control?.controller ?? 0);
+    if (fader) {
+      syncFeedbackControllerInputState(Boolean(editorState.transferPrompt || editorState.learnField), disabled);
+    } else {
+      elements.bindingConfigButtonLightSection?.classList.add("is-indicator-custom");
     }
-    elements.bindingConfigButtonLightSection?.classList.add("is-indicator-custom");
-    const control = custom || defaultIndicatorControl(binding);
-    if (elements.bindingConfigIndicatorMsgType)
-      elements.bindingConfigIndicatorMsgType.value = control?.msg_type || "Note";
-    if (elements.bindingConfigIndicatorChannel)
-      elements.bindingConfigIndicatorChannel.value = String((control?.channel ?? 0) + 1);
-    if (elements.bindingConfigIndicatorController)
-      elements.bindingConfigIndicatorController.value = String(control?.controller ?? 0);
     renderIndicatorDropdowns();
   }
 
-  function syncFeedbackOutputUi(binding, options = {}) {
-    led.sync(binding);
-    const feedbackDisabled = binding?.feedback_enabled === false;
-    let custom = normalizeIndicatorControl(binding?.indicator_control, {
-      allowPitchBend: true,
-      controlKind: "Continuous",
-    });
-    if (binding && custom) binding.indicator_control = { ...custom, control_kind: "Continuous" };
-    if (options.forceCustom && binding && !custom) {
-      custom = ensureIndicatorControl(binding, "Continuous");
-    }
-    if (elements.bindingConfigFeedbackOutputCustom) {
-      elements.bindingConfigFeedbackOutputCustom.classList.remove("hidden");
-      elements.bindingConfigFeedbackOutputCustom.classList.add("is-visible");
-      elements.bindingConfigFeedbackOutputCustom.setAttribute("aria-hidden", "false");
-      elements.bindingConfigFeedbackOutputCustom.classList.toggle("is-feedback-disabled", feedbackDisabled);
-    }
-    const control = custom || defaultIndicatorControl(binding, "Continuous");
-    if (elements.bindingConfigFeedbackMsgType) {
-      elements.bindingConfigFeedbackMsgType.value = feedbackDisabled
-        ? "Disabled"
-        : control?.msg_type || "Note";
-    }
-    if (elements.bindingConfigFeedbackChannel)
-      elements.bindingConfigFeedbackChannel.value = String((control?.channel ?? 0) + 1);
-    if (elements.bindingConfigFeedbackController)
-      elements.bindingConfigFeedbackController.value = String(control?.controller ?? 0);
-    syncFeedbackControllerInputState(
-      Boolean(editorState.transferPrompt) || Boolean(editorState.learnField),
-      feedbackDisabled,
-    );
-    renderIndicatorDropdowns();
-  }
-
-  function updateIndicatorFromFields() {
+  function updateMapping(fields) {
     const binding = getConfigBinding();
     if (!binding) return;
-    const current = ensureIndicatorControl(binding);
+    const fader = fields === faderFields;
+    if (fader) {
+      binding.feedback_enabled = fields.select?.value !== "Disabled";
+      if (!binding.feedback_enabled) {
+        syncMapping(fields, binding);
+        updateAuxLearnUi();
+        renderConfigPreview();
+        return;
+      }
+    }
+    const current = ensureIndicatorControl(binding, fader ? "Continuous" : "Button");
     if (!current) return;
+    const pitchBend = fader && fields.select?.value === "PitchBend";
     binding.indicator_control = normalizeIndicatorControl({
       ...current,
-      msg_type: elements.bindingConfigIndicatorMsgType?.value === "ControlChange" ? "ControlChange" : "Note",
-      channel: clampMidiNumber((Number(elements.bindingConfigIndicatorChannel?.value) || 1) - 1, 0, 15, 0),
-      controller: clampMidiNumber(
-        elements.bindingConfigIndicatorController?.value,
-        0,
-        127,
-        current.controller,
-      ),
-    });
-    syncIndicatorUi(binding, { forceCustom: true });
-    renderConfigPreview();
-  }
-
-  function updateFeedbackOutputFromFields() {
-    const binding = getConfigBinding();
-    if (!binding) return;
-    if (elements.bindingConfigFeedbackMsgType?.value === "Disabled") {
-      binding.feedback_enabled = false;
-      syncFeedbackOutputUi(binding);
-      updateAuxLearnUi();
-      renderConfigPreview();
-      return;
-    }
-    binding.feedback_enabled = true;
-    const current = ensureIndicatorControl(binding, "Continuous");
-    if (!current) return;
-    const msgType =
-      elements.bindingConfigFeedbackMsgType?.value === "PitchBend"
-        ? "PitchBend"
-        : elements.bindingConfigFeedbackMsgType?.value === "ControlChange"
-          ? "ControlChange"
-          : "Note";
-    binding.indicator_control = normalizeIndicatorControl(
-      {
-        ...current,
-        control_kind: "Continuous",
-        msg_type: msgType,
-        channel: clampMidiNumber((Number(elements.bindingConfigFeedbackChannel?.value) || 1) - 1, 0, 15, 0),
-        controller:
-          msgType === "PitchBend"
-            ? 0
-            : clampMidiNumber(elements.bindingConfigFeedbackController?.value, 0, 127, current.controller),
-      },
-      {
-        allowPitchBend: true,
-        controlKind: "Continuous",
-      },
-    );
-    syncFeedbackOutputUi(binding, { forceCustom: true });
+      msg_type: pitchBend ? "PitchBend" : fields.select?.value === "ControlChange" ? "ControlChange" : "Note",
+      channel: clampMidiNumber((Number(fields.channel?.value) || 1) - 1, 0, 15, 0),
+      controller: pitchBend ? 0 : clampMidiNumber(fields.controller?.value, 0, 127, current.controller),
+    }, fader ? { allowPitchBend: true, controlKind: "Continuous" } : {});
+    syncMapping(fields, binding, { forceCustom: true });
     renderConfigPreview();
   }
 
@@ -285,9 +229,9 @@ export function createFeedbackEditor({
     renderIndicatorDropdowns,
     normalizeIndicatorControl,
     syncFeedbackControllerInputState,
-    syncIndicatorUi,
-    syncFeedbackOutputUi,
-    updateIndicatorFromFields,
-    updateFeedbackOutputFromFields,
+    syncIndicatorUi: (binding, options) => syncMapping(buttonFields, binding, options),
+    syncFeedbackOutputUi: (binding, options) => syncMapping(faderFields, binding, options),
+    updateIndicatorFromFields: () => updateMapping(buttonFields),
+    updateFeedbackOutputFromFields: () => updateMapping(faderFields),
   };
 }

@@ -29,14 +29,6 @@ export function getBuiltInAppearancePresets() {
   return Object.values(BUILT_IN_PRESETS).map((preset) => ({ ...preset }));
 }
 
-export function getAppearanceFontOptions() {
-  return Object.entries(FONT_STACKS).map(([id, config]) => ({ id, ...config }));
-}
-
-export function getAppearanceTextRenderingOptions() {
-  return Object.entries(TEXT_RENDERING_MODES).map(([id, config]) => ({ id, ...config }));
-}
-
 export function defaultAppearanceSettings() {
   return {
     activeThemeId: "system",
@@ -70,22 +62,11 @@ export function appearanceBackgroundGlowPatch(value) {
   };
 }
 
-export function normalizeCustomTheme(theme, index = 0) {
-  const source = theme && typeof theme === "object" ? theme : {};
-  const fallbackId = `custom-${index + 1}`;
-  const id = normalizeId(source.id || source.theme_id || fallbackId, fallbackId);
-  const sourceScheme = String(source.scheme || "dark")
-    .trim()
-    .toLowerCase();
-  const scheme = sourceScheme === "light" ? "light" : "dark";
+function normalizeThemeStyle(source, defaultAccent) {
   return {
-    id: BUILT_IN_IDS.has(id) ? `custom-${id}` : id,
-    name: normalizeName(source.name, "Custom Theme"),
-    scheme,
-    basePresetId: normalizeId(source.basePresetId || source.base_preset_id || scheme, scheme),
     accentColor: normalizeHexColor(
       source.accentColor || source.accent_color,
-      scheme === "light" ? "#2f78d4" : "#5aa7ff",
+      defaultAccent,
     ),
     colorTemperature: clampNumber(source.colorTemperature ?? source.color_temperature, 0, 100, 50),
     cornerRadius: clampNumber(source.cornerRadius ?? source.corner_radius, 0, 16, 4),
@@ -103,6 +84,23 @@ export function normalizeCustomTheme(theme, index = 0) {
       ? source.textRendering || source.text_rendering
       : DEFAULT_TEXT_RENDERING,
     tokens: normalizeCustomTokens(source.tokens),
+  };
+}
+
+export function normalizeCustomTheme(theme, index = 0) {
+  const source = theme && typeof theme === "object" ? theme : {};
+  const fallbackId = `custom-${index + 1}`;
+  const id = normalizeId(source.id || source.theme_id || fallbackId, fallbackId);
+  const sourceScheme = String(source.scheme || "dark")
+    .trim()
+    .toLowerCase();
+  const scheme = sourceScheme === "light" ? "light" : "dark";
+  return {
+    id: BUILT_IN_IDS.has(id) ? `custom-${id}` : id,
+    name: normalizeName(source.name, "Custom Theme"),
+    scheme,
+    basePresetId: normalizeId(source.basePresetId || source.base_preset_id || scheme, scheme),
+    ...normalizeThemeStyle(source, scheme === "light" ? "#2f78d4" : "#5aa7ff"),
   };
 }
 
@@ -128,44 +126,7 @@ export function normalizeAppearanceSettings(source = {}) {
   return {
     ...defaults,
     activeThemeId: activeExists ? activeThemeId : defaults.activeThemeId,
-    accentColor: normalizeHexColor(
-      current.accentColor || current.accent_color,
-      activePreset.accentColor || defaults.accentColor,
-    ),
-    colorTemperature: clampNumber(
-      current.colorTemperature ?? current.color_temperature,
-      0,
-      100,
-      defaults.colorTemperature,
-    ),
-    cornerRadius: clampNumber(current.cornerRadius ?? current.corner_radius, 0, 16, defaults.cornerRadius),
-    animations: normalizeBoolean(current.animations, defaults.animations),
-    backgroundEffects: normalizeBoolean(
-      current.backgroundEffects ?? current.background_effects,
-      defaults.backgroundEffects,
-    ),
-    effectIntensity: clampNumber(
-      current.effectIntensity ?? current.effect_intensity,
-      0,
-      100,
-      defaults.effectIntensity,
-    ),
-    surfaceContrast: clampNumber(
-      current.surfaceContrast ?? current.surface_contrast,
-      0,
-      100,
-      defaults.surfaceContrast,
-    ),
-    iconGlow: clampNumber(current.iconGlow ?? current.icon_glow, 0, 100, defaults.iconGlow),
-    transparency: clampNumber(current.transparency, 0, 80, defaults.transparency),
-    fontFamily: FONT_STACKS[current.fontFamily || current.font_family]
-      ? current.fontFamily || current.font_family
-      : defaults.fontFamily,
-    fontSize: clampNumber(current.fontSize ?? current.font_size, 11, 18, defaults.fontSize),
-    textRendering: TEXT_RENDERING_MODES[current.textRendering || current.text_rendering]
-      ? current.textRendering || current.text_rendering
-      : defaults.textRendering,
-    tokens: normalizeCustomTokens(current.tokens),
+    ...normalizeThemeStyle(current, activePreset.accentColor || defaults.accentColor),
     customThemes: normalizedCustomThemes,
   };
 }
@@ -345,8 +306,7 @@ export function applyAppearanceToDocument(appearance, options = {}) {
 
 export function makeCustomThemeFromAppearance(appearance, options = {}) {
   const resolved = resolveAppearance(appearance, options);
-  const settings = resolved.settings;
-  const existing = Array.isArray(settings.customThemes) ? settings.customThemes : [];
+  const { activeThemeId, customThemes: existing, ...style } = resolved.settings;
   const baseName = normalizeName(options.name, "Custom Theme");
   let name = baseName;
   let suffix = 1;
@@ -367,66 +327,21 @@ export function makeCustomThemeFromAppearance(appearance, options = {}) {
     id,
     name,
     scheme: resolved.scheme,
-    basePresetId: BUILT_IN_PRESETS[settings.activeThemeId]?.base || resolved.scheme,
+    basePresetId: BUILT_IN_PRESETS[activeThemeId]?.base || resolved.scheme,
+    ...style,
     accentColor: resolved.accentColor,
-    colorTemperature: settings.colorTemperature,
-    cornerRadius: settings.cornerRadius,
-    animations: settings.animations,
-    backgroundEffects: settings.backgroundEffects,
-    effectIntensity: settings.effectIntensity,
-    surfaceContrast: settings.surfaceContrast,
-    iconGlow: settings.iconGlow,
-    transparency: settings.transparency,
-    fontFamily: settings.fontFamily,
-    fontSize: settings.fontSize,
-    textRendering: settings.textRendering,
     tokens: {},
-  };
-}
-
-export function ensureEditableAppearance(appearance, options = {}) {
-  const settings = normalizeAppearanceSettings(appearance);
-  if (!BUILT_IN_IDS.has(settings.activeThemeId)) {
-    return settings;
-  }
-  const preset = BUILT_IN_PRESETS[settings.activeThemeId] || BUILT_IN_PRESETS.system;
-  const name = options.name || `${options.t?.(preset.labelKey) || preset.id} Custom`;
-  const customTheme = makeCustomThemeFromAppearance(settings, {
-    ...options,
-    name,
-  });
-  return {
-    ...settings,
-    activeThemeId: customTheme.id,
-    customThemes: [...settings.customThemes, customTheme],
   };
 }
 
 export function applyAppearancePatch(appearance, patch, options = {}) {
   const settings = normalizeAppearanceSettings(appearance);
   const next = normalizeAppearanceSettings({ ...settings, ...(patch || {}) });
-  if (next.customThemes.some((theme) => theme.id === next.activeThemeId)) {
-    const updatedThemes = next.customThemes.map((theme) =>
-      theme.id === next.activeThemeId
-        ? normalizeCustomTheme({
-            ...theme,
-            accentColor: next.accentColor,
-            colorTemperature: next.colorTemperature,
-            cornerRadius: next.cornerRadius,
-            animations: next.animations,
-            backgroundEffects: next.backgroundEffects,
-            effectIntensity: next.effectIntensity,
-            surfaceContrast: next.surfaceContrast,
-            iconGlow: next.iconGlow,
-            transparency: next.transparency,
-            fontFamily: next.fontFamily,
-            fontSize: next.fontSize,
-            textRendering: next.textRendering,
-            tokens: next.tokens,
-          })
-        : theme,
-    );
-    return normalizeAppearanceSettings({ ...next, customThemes: updatedThemes });
+  const { activeThemeId, customThemes, ...style } = next;
+  const active = customThemes.findIndex((theme) => theme.id === activeThemeId);
+  if (active >= 0) {
+    customThemes[active] = normalizeCustomTheme({ ...customThemes[active], ...style });
+    return normalizeAppearanceSettings(next);
   }
   return next;
 }
@@ -453,63 +368,23 @@ function toBackendTokens(tokens = {}) {
   return backendTokens;
 }
 
+function toBackendStyle(style) {
+  return Object.fromEntries(Object.entries(style).map(([key, value]) => [
+    key.replace(/[A-Z]/g, (letter) => "_" + letter.toLowerCase()),
+    key === "tokens" ? toBackendTokens(value) : value,
+  ]));
+}
+
 export function toBackendAppearanceSettings(appearance) {
-  const settings = normalizeAppearanceSettings(appearance);
+  const { activeThemeId, customThemes, ...style } = normalizeAppearanceSettings(appearance);
   return {
-    active_theme_id: settings.activeThemeId,
-    accent_color: settings.accentColor,
-    color_temperature: settings.colorTemperature,
-    corner_radius: settings.cornerRadius,
-    animations: settings.animations,
-    background_effects: settings.backgroundEffects,
-    effect_intensity: settings.effectIntensity,
-    surface_contrast: settings.surfaceContrast,
-    icon_glow: settings.iconGlow,
-    transparency: settings.transparency,
-    font_family: settings.fontFamily,
-    font_size: settings.fontSize,
-    text_rendering: settings.textRendering,
-    tokens: toBackendTokens(settings.tokens),
-    custom_themes: settings.customThemes.map(toBackendCustomTheme),
+    active_theme_id: activeThemeId,
+    ...toBackendStyle(style),
+    custom_themes: customThemes.map(toBackendCustomTheme),
   };
 }
 
 export function toBackendCustomTheme(theme) {
-  const normalized = normalizeCustomTheme(theme);
-  return {
-    id: normalized.id,
-    name: normalized.name,
-    scheme: normalized.scheme,
-    base_preset_id: normalized.basePresetId,
-    accent_color: normalized.accentColor,
-    color_temperature: normalized.colorTemperature,
-    corner_radius: normalized.cornerRadius,
-    animations: normalized.animations,
-    background_effects: normalized.backgroundEffects,
-    effect_intensity: normalized.effectIntensity,
-    surface_contrast: normalized.surfaceContrast,
-    icon_glow: normalized.iconGlow,
-    transparency: normalized.transparency,
-    font_family: normalized.fontFamily,
-    font_size: normalized.fontSize,
-    text_rendering: normalized.textRendering,
-    tokens: toBackendTokens(normalized.tokens),
-  };
-}
-
-export function exportableThemeFromAppearance(appearance, options = {}) {
-  const settings = normalizeAppearanceSettings(appearance);
-  const activeCustom = settings.customThemes.find((theme) => theme.id === settings.activeThemeId);
-  const preset = BUILT_IN_PRESETS[settings.activeThemeId] || BUILT_IN_PRESETS.system;
-  const theme =
-    activeCustom ||
-    makeCustomThemeFromAppearance(settings, {
-      ...options,
-      name: options.name || options.t?.(preset.labelKey) || preset.id,
-    });
-  return toBackendCustomTheme(theme);
-}
-
-export function getCssTokenVarName(key) {
-  return TOKEN_TO_VAR[key] || "";
+  const { id, name, scheme, basePresetId, ...style } = normalizeCustomTheme(theme);
+  return { id, name, scheme, base_preset_id: basePresetId, ...toBackendStyle(style) };
 }

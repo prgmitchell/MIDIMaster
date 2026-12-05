@@ -2,7 +2,7 @@ pub mod audio;
 pub mod bindings;
 pub mod midi;
 pub mod profiles;
-pub mod settings;
+pub(crate) use crate::settings_services as settings;
 pub mod soundboard;
 pub mod telemetry;
 pub mod updates;
@@ -81,15 +81,15 @@ macro_rules! command_registry {
             consume_learned_control,
             edit_profile_bindings,
             update_profile_preferences,
-            add_binding,
-            remove_binding,
-            update_midi_feedback,
+            binding_services::mutations::add_binding,
+            binding_services::mutations::remove_binding,
+            binding_services::feedback_updates::update_midi_feedback,
             set_binding_feedback,
             get_audio_meter_demand,
             get_automatic_led_output,
             set_audio_meter_samples,
-            set_integration_connection_state,
-            apply_binding_action,
+            binding_services::feedback_updates::set_integration_connection_state,
+            binding_services::execution::apply_binding_action,
             get_binding_solo_context,
             set_binding_solo,
             pick_soundboard_audio,

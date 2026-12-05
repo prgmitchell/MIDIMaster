@@ -35,8 +35,6 @@ import { createBindingRenderModel } from "./render_model.js";
 export function createBindingsFeature({
   invoke,
   dom,
-  getPlaybackDevices,
-  getRecordingDevices,
   getBindings: readBindings,
   bindingFallbackName,
   controlLabel,
@@ -48,7 +46,6 @@ export function createBindingsFeature({
   bindingEdits,
   getFaderCurvePresets,
   saveFaderCurvePresets,
-  getPluginHost,
   getEditingBindingId,
   setEditingBindingId,
   getPendingFocusBindingId,
@@ -95,8 +92,6 @@ export function createBindingsFeature({
     suppressPendingFocusClearUntil: 0,
   };
 
-  const getPlayback = typeof getPlaybackDevices === "function" ? getPlaybackDevices : () => [];
-  const getRecording = typeof getRecordingDevices === "function" ? getRecordingDevices : () => [];
 
   const fallbackNameFor =
     typeof bindingFallbackName === "function" ? bindingFallbackName : (_b, i) => `Binding ${i + 1}`;
@@ -141,7 +136,6 @@ export function createBindingsFeature({
     typeof saveFaderCurvePresets === "function"
       ? saveFaderCurvePresets
       : async (presets) => normalizeFaderCurvePresets(presets);
-  const getHost = typeof getPluginHost === "function" ? getPluginHost : () => null;
   const iconForTarget =
     typeof createTargetIcon === "function" ? createTargetIcon : () => document.createElement("span");
   const resolveTargetDisplay = typeof resolveOsdTarget === "function" ? resolveOsdTarget : () => null;
@@ -178,7 +172,7 @@ export function createBindingsFeature({
     getBindings,
     bindingEdits,
     renderBindings: () => renderBindings(),
-    flushPendingRerender: () => flushPendingRerender(),
+    flushPendingRerender: () => session.flushPendingRerender(),
   });
   const {
     start: startBindingDrag,
@@ -296,475 +290,274 @@ export function createBindingsFeature({
     );
 
     bindConfigModalUi();
-    bindModifiersUi();
-    bindOutputsUi();
-    bindBindingTypeFilterUi();
-    bindBindingDensityUi();
-    if (elements.bindingSearchInput) {
-      lifetime.listen(elements.bindingSearchInput, "input", () => {
-        renderBindings();
-      });
-    }
+    modifiers.bindModifiersUi();
+    outputs.bindOutputsUi();
+    listControls.bindBindingTypeFilterUi();
+    listControls.bindBindingDensityUi();
+    lifetime.listen(elements.bindingSearchInput, "input", () => {
+      renderBindings();
+    });
     lifetime.listen(window, "resize", () => {
       listState.bindingsScrollbarWidth = 0;
-      queueBindingsScrollLayoutSync();
+      listControls.queueBindingsScrollLayoutSync();
     });
     lifetime.listen(window, "midimaster:locale-changed", () => {
-      updateBindingTypeFilterUi();
+      listControls.updateBindingTypeFilterUi();
       renderBindings();
-      resetLearnPanelUi();
-      renderConfigModal();
+      learnPanel.resetLearnPanelUi();
+      modal.renderConfigModal();
     });
-    queueBindingsScrollLayoutSync();
-    updateAuxLearnUi();
+    listControls.queueBindingsScrollLayoutSync();
+    midiLearn.updateAuxLearnUi();
   }
 
-  const {
-    bindingRenderKey,
-    getBindingTypeFilter,
-    showMacroAlreadyConfiguredError,
-    updateBindingTypeFilterUi,
-    bindBindingTypeFilterUi,
-    setCompactBindings,
-    bindBindingDensityUi,
-    queueBindingsScrollLayoutSync,
-    queueBindingReveal,
-    flushQueuedBindingReveal,
-    openBindingTargetPicker,
-  } = createListControls({
+  const editorView = { elements, editorState, listState, t };
+  const listValues = { bindingLastValues, bindingMuteValues, bindingInteractionTimes, getMuted, getVol };
+  const listSelection = { getEditingId, setEditingId, getPendingFocusId, setPendingFocusId };
+
+  const listControls = createListControls({
+    ...editorView,
+    ...listSelection,
     lifetime,
     alertAction,
     bindingMatchesTypeFilter,
     bindingObjectIdentities,
-    bindingSnapshotKey: (...args) => bindingSnapshotKey(...args),
+    bindingSnapshotKey: (...args) => editPreview.bindingSnapshotKey(...args),
     bindingsCard,
-    elements,
-    getBindingById: (...args) => getBindingById(...args),
-    getEditingId,
+    getBindingById: (...args) => modal.getBindingById(...args),
     invoke,
-    listState,
     normalizeBindingTypeFilter,
     renderBindings: (...args) => renderBindings(...args),
     renderedBindings,
-    setEditingId,
-    setPendingFocusId,
-    t,
   });
 
-  const { buttonVisualActive, setButtonVisualState, syncButtonVisualState, buttonUsesPressReleaseCommand } =
+  const valueDisplay =
     createValueDisplay({
-      bindingLastValues,
-      bindingMuteValues,
-      getBindingById: (...args) => getBindingById(...args),
+      ...listValues,
+      getBindingById: (...args) => modal.getBindingById(...args),
       getLiveMidiValue,
-      getMuted,
       renderedBindings,
     });
 
-  const {
-    buttonLightSelectValue,
-    renderButtonLightDropdown,
-    renderIndicatorDropdowns,
-    normalizeIndicatorControl,
-    syncFeedbackControllerInputState,
-    syncIndicatorUi,
-    syncFeedbackOutputUi,
-    updateIndicatorFromFields,
-    updateFeedbackOutputFromFields,
-  } = createFeedbackEditor({
-    elements,
+  const feedback = createFeedbackEditor({
+    ...editorView,
     lifetime,
     invoke,
-    editorState,
-    getConfigBinding: (...args) => getConfigBinding(...args),
-    listState,
-    renderConfigPreview: (...args) => renderConfigPreview(...args),
-    t,
-    updateAuxLearnUi: (...args) => updateAuxLearnUi(...args),
+    getConfigBinding: (...args) => midiLearn.getConfigBinding(...args),
+    renderConfigPreview: (...args) => preview.renderConfigPreview(...args),
+    updateAuxLearnUi: (...args) => midiLearn.updateAuxLearnUi(...args),
   });
 
-  const {
-    pulseMomentaryValue,
-    setActionIcon,
-    setMuteButtonState,
-    updateSliderFill,
-    setSliderVolume,
-    resolveRenderedBindingVolume,
-    queueSliderAction,
-    isBindingInteractionActive,
-    updateBindingValues,
-    updateBindingTargetDisplays,
-  } = createLiveValues({
+  const liveValues = createLiveValues({
+    ...editorView,
+    ...listValues,
     SLIDER_ACTION_FLUSH_MS,
-    bindingInteractionTimes,
-    bindingLastValues,
-    bindingMuteValues,
-    elements,
-    editorState,
-    getBindingById: (...args) => getBindingById(...args),
-    getConfigBinding: (...args) => getConfigBinding(...args),
-    getMuted,
-    getVol,
+    getBindingById: (...args) => modal.getBindingById(...args),
+    getConfigBinding: (...args) => midiLearn.getConfigBinding(...args),
     invoke,
     pendingSliderActionsByBinding,
-    renderPreviewTarget: (...args) => renderPreviewTarget(...args),
+    renderPreviewTarget: (...args) => preview.renderPreviewTarget(...args),
     renderedBindings,
-    syncButtonVisualState,
-    t,
+    syncButtonVisualState: valueDisplay.syncButtonVisualState,
   });
 
-  const {
-    clearTransferPrompt,
-    setTransferPrompt,
-    resetLearnPanelUi,
-    hideLearnPanel,
-    setLearnPanelWaiting,
-    setLearnPanelTransfer,
-  } = createLearnPanel({
-    elements,
+  const learnPanel = createLearnPanel({
+    ...editorView,
     defaultLearnPanelMessage,
     defaultLearnPanelTitle,
-    editorState,
-    t,
-    updateAuxLearnUi: (...args) => updateAuxLearnUi(...args),
+    updateAuxLearnUi: (...args) => midiLearn.updateAuxLearnUi(...args),
   });
 
-  const {
-    macroPathForFirstStep,
-    ensureMacroConfigDom,
-    cancelMacroDrag,
-    endMacroDrag,
-    updateMacroDrag,
-    renderMacroEditor,
-  } = createMacroWorkspace({
+  const macros = createMacroWorkspace({
     buildTarget,
     elements,
-    getConfigBinding: (...args) => getConfigBinding(...args),
+    getConfigBinding: (...args) => midiLearn.getConfigBinding(...args),
     lifetime,
     macroState,
-    renderConfigModal: (...args) => renderConfigModal(...args),
-    renderConfigPreview: (...args) => renderConfigPreview(...args),
+    renderConfigModal: (...args) => modal.renderConfigModal(...args),
+    renderConfigPreview: (...args) => preview.renderConfigPreview(...args),
     resolveTargetDisplay,
     startHotkeyLearn,
     t,
   });
 
-  const { renderModifiers, bindModifiersUi, updateModifierLearnUi, disposeModifiers, discardUnmappedModifiers } = createFaderModifiers({
-    elements, editorState, getConfigBinding: (...args) => getConfigBinding(...args), lifetime,
-    startAuxLearn: (...args) => startAuxLearn(...args), t,
-    renderMidiMappingSummary: (...args) => renderMidiMappingSummary(...args),
+  const modifiers = createFaderModifiers({
+    ...editorView,
+    getConfigBinding: (...args) => midiLearn.getConfigBinding(...args),
+    lifetime,
+    startAuxLearn: (...args) => assignment.startAuxLearn(...args),
+    renderMidiMappingSummary: (...args) => midiLearn.renderMidiMappingSummary(...args),
   });
 
-  const { renderOutputs, bindOutputsUi, updateOutputLearnUi, disposeOutputs } = createFaderOutputs({
-    elements, editorState, getConfigBinding: (...args) => getConfigBinding(...args), lifetime,
-    startAuxLearn: (...args) => startAuxLearn(...args), syncFeedbackOutputUi,
-    labelForMidiDevice, listState, t,
-  });
-
-  const {
-    updateAuxLearnUi,
-    stopAuxLearn,
-    renderMidiMappingSummary,
-    formatPreviewMidiValue,
-    normalizeAuxControl,
-    getConfigBinding,
-  } = createMidiLearn({
-    elements,
-    editorState,
-    hideLearnPanel,
+  const outputs = createFaderOutputs({
+    ...editorView,
+    getConfigBinding: (...args) => midiLearn.getConfigBinding(...args),
+    lifetime,
+    startAuxLearn: (...args) => assignment.startAuxLearn(...args),
+    syncFeedbackOutputUi: feedback.syncFeedbackOutputUi,
     labelForMidiDevice,
-    listState,
-    renderConfigPreview: (...args) => renderConfigPreview(...args),
-    syncFeedbackControllerInputState,
-    updateModifierLearnUi,
-    updateOutputLearnUi,
-    discardUnmappedModifiers,
-    t,
   });
 
-  const {
-    bindingSnapshotKey,
-    applyPrimaryControlPreview,
-    restoreConfigPreviewBindings,
-    stopConfigPreviewTimer,
-    startConfigPreviewTimer,
-    parseDisplayTags,
-  } = createEditPreview({
+  const midiLearn = createMidiLearn({
+    ...modifiers,
+    ...editorView,
+    hideLearnPanel: learnPanel.hideLearnPanel,
+    labelForMidiDevice,
+    renderConfigPreview: (...args) => preview.renderConfigPreview(...args),
+    syncFeedbackControllerInputState: feedback.syncFeedbackControllerInputState,
+    updateOutputLearnUi: outputs.updateOutputLearnUi,
+  });
+
+  const editPreview = createEditPreview({
     bindingEdits,
     editorState,
     getBindings,
-    getConfigBinding,
+    getConfigBinding: midiLearn.getConfigBinding,
     renderBindings: (...args) => renderBindings(...args),
-    renderConfigPreview: (...args) => renderConfigPreview(...args),
+    renderConfigPreview: (...args) => preview.renderConfigPreview(...args),
   });
 
-  const { renderPreviewTarget, renderConfigPreview } = createConfigPreview({
-    bindingInteractionTimes,
-    bindingLastValues,
-    bindingMuteValues,
-    elements,
-    editorState,
-    formatPreviewMidiValue,
-    getConfigBinding,
+  const preview = createConfigPreview({
+    ...midiLearn,
+    ...editorView,
+    ...listValues,
     getLiveMidiValue,
-    getMuted,
-    getVol,
     iconForTarget,
     labelForControl,
-    parseDisplayTags,
-    renderMidiMappingSummary,
+    parseDisplayTags: editPreview.parseDisplayTags,
     resolveTargetDisplay,
-    t,
   });
 
-  const {
-    activeCustomCurvePreset,
-    setCurvePresetMenuOpen,
-    closeCurvePresetMenu,
-    closeCurvePresetForm,
-    openCurvePresetForm,
-    syncCurvePresetToolbar,
-    renderCurvePresetMenu,
-    submitCurvePresetForm,
-    renderCurveCards,
-    renderCustomCurveEditor,
-    customCurveSurfaceFromEvent,
-    addCustomCurvePoint,
-    removeCustomCurvePoint,
-    updateCustomCurveFromPointer,
-  } = createCurveWorkspace({
+  const curves = createCurveWorkspace({
     alertAction,
     confirmAction,
     curveState,
     elements,
-    getConfigBinding,
+    getConfigBinding: midiLearn.getConfigBinding,
     getCurvePresets,
-    renderConfigModal: (...args) => renderConfigModal(...args),
-    renderConfigPreview,
+    renderConfigModal: (...args) => modal.renderConfigModal(...args),
+    renderConfigPreview: preview.renderConfigPreview,
     saveCurvePresets,
-    setActionIcon,
+    setActionIcon: liveValues.setActionIcon,
     t,
   });
 
-  const {
-    cancelSoundboardPreviewFrame,
-    showSoundboardAlreadyConfiguredError,
-    showSpecialActionConflictError,
-    stopSoundboardPreview,
-    loadSoundboardOutputDevices,
-    loadSoundboardVirtualAudioStatus,
-    loadSoundboardAnalysis,
-    renderSoundboardEditor,
-  } = createSoundboardWorkspace({
+  const soundboard = createSoundboardWorkspace({
+    ...editorView,
     alertAction,
-    elements,
-    editorState,
-    getConfigBinding,
+    getConfigBinding: midiLearn.getConfigBinding,
     invoke,
     soundboardState,
-    t,
-    updateSliderFill,
+    updateSliderFill: liveValues.updateSliderFill,
   });
 
-  const { closeConfigModal, getBindingById, renderConfigModal } = createConfigModal({
-    cancelMacroDrag,
-    clearTransferPrompt,
-    closeCurvePresetForm,
-    closeCurvePresetMenu,
+  const modal = createConfigModal({
+    ...macros,
+    ...curves,
+    ...midiLearn,
+    ...soundboard,
+    ...editPreview,
+    ...editorView,
+    clearTransferPrompt: learnPanel.clearTransferPrompt,
     curveState,
-    elements,
-    editorState,
-    ensureMacroConfigDom,
     getBindings,
-    getConfigBinding,
     hotkeyLearn,
-    loadSoundboardAnalysis,
     macroState,
-    renderConfigPreview,
-    renderCurveCards,
-    renderCustomCurveEditor,
-    renderMacroEditor,
-    renderModifiers,
-    renderOutputs,
-    renderSoundboardEditor,
-    restoreConfigPreviewBindings,
+    renderConfigPreview: preview.renderConfigPreview,
+    renderModifiers: modifiers.renderModifiers,
+    renderOutputs: outputs.renderOutputs,
     soundboardState,
-    stopAuxLearn,
-    stopConfigPreviewTimer,
-    stopSoundboardPreview,
-    syncButtonLightUi: (...args) => syncButtonLightUi(...args),
-    syncCurvePresetToolbar,
-    syncFeedbackOutputUi,
-    t,
-    updateAuxLearnUi,
+    syncButtonLightUi: (...args) => modes.syncButtonLightUi(...args),
+    syncFeedbackOutputUi: feedback.syncFeedbackOutputUi,
   });
 
-  const { syncButtonLightUi } = createAuxiliaryModes({
-    buttonLightSelectValue,
-    elements,
-    listState,
-    renderButtonLightDropdown,
-    syncIndicatorUi,
-    t,
+  const modes = createAuxiliaryModes({
+    ...feedback,
+    ...editorView,
   });
 
-  const { commitTransferPrompt, startPrimaryLearn, startAuxLearn } = createMappingAssignment({
+  const assignment = createMappingAssignment({
+    ...learnPanel,
+    ...modal,
+    ...midiLearn,
     t,
-    applyPrimaryControlPreview,
-    clearTransferPrompt,
+    applyPrimaryControlPreview: editPreview.applyPrimaryControlPreview,
     editorState,
     getBindings,
-    getBindingById,
-    getConfigBinding,
-    hideLearnPanel,
     invoke,
-    normalizeAuxControl,
-    normalizeIndicatorControl,
-    renderConfigModal,
-    renderConfigPreview,
-    setLearnPanelTransfer,
-    setLearnPanelWaiting,
-    setTransferPrompt,
-    stopAuxLearn,
-    updateAuxLearnUi,
+    normalizeIndicatorControl: feedback.normalizeIndicatorControl,
+    renderConfigPreview: preview.renderConfigPreview,
   });
 
-  const {
-    openConfigModal,
-    saveConfigModal,
-    beginBindingEdit,
-    focusBindingNameInput,
-    isInlineNameEditingActive,
-    isBindingDragActive,
-    requestSafeRerender,
-    flushPendingRerender,
-  } = createEditSession({
-    closeConfigModal,
-    elements,
-    editorState,
+  const session = createEditSession({
+    ...modal,
+    ...soundboard,
+    ...editorView,
+    ...listSelection,
     bindingEdits,
     getBindings,
-    getBindingById,
-    getConfigBinding,
+    getConfigBinding: midiLearn.getConfigBinding,
     getDrag,
-    getEditingId,
-    listState,
-    loadSoundboardOutputDevices,
-    loadSoundboardVirtualAudioStatus,
-    macroPathForFirstStep,
+    macroPathForFirstStep: macros.macroPathForFirstStep,
     macroState,
     renderBindings: (...args) => renderBindings(...args),
-    renderConfigModal,
-    setEditingId,
-    setPendingFocusId,
     soundboardState,
-    startConfigPreviewTimer,
+    startConfigPreviewTimer: editPreview.startConfigPreviewTimer,
   });
 
   const { renderBindings } = createListRenderer({
-    beginBindingEdit,
-    bindingInteractionTimes,
-    bindingLastValues,
+    ...session,
+    ...listControls,
+    ...valueDisplay,
+    ...liveValues,
+    ...soundboard,
+    ...editorView,
+    ...listValues,
+    ...listSelection,
     bindingMatchesTypeFilter,
-    bindingMuteValues,
-    bindingRenderKey,
     bindingSearchText,
     buildTarget,
-    buttonUsesPressReleaseCommand,
-    buttonVisualActive,
     confirmAction,
-    elements,
     fallbackNameFor,
     bindingEdits,
-    flushPendingRerender,
-    flushQueuedBindingReveal,
-    focusBindingNameInput,
     getBindings,
-    getBindingTypeFilter,
-    getEditingId,
-    getMuted,
-    getPendingFocusId,
     getSearchQuery,
-    getVol,
     invoke,
-    isBindingDragActive,
-    listState,
     nameDrafts,
-    openConfigModal,
-    pulseMomentaryValue,
-    queueBindingsScrollLayoutSync,
-    queueSliderAction,
     renderedBindings,
-    resolveRenderedBindingVolume,
-    setActionIcon,
-    setEditingId,
-    setMuteButtonState,
-    setPendingFocusId,
-    setSliderVolume,
-    showMacroAlreadyConfiguredError,
-    showSoundboardAlreadyConfiguredError,
-    showSpecialActionConflictError,
     sliderIntentSequenceByBinding,
     startBindingDrag,
     startHotkeyLearn,
-    t,
-    updateSliderFill,
   });
 
   const { bindConfigModalUi } = createConfigEvents({
+    ...curves,
+    ...macros,
+    ...modal,
+    ...assignment,
+    ...midiLearn,
+    ...feedback,
+    ...editorView,
     alertAction,
     lifetime,
-    activeCustomCurvePreset,
-    addCustomCurvePoint,
-    cancelMacroDrag,
-    clearTransferPrompt,
-    closeConfigModal,
-    closeCurvePresetForm,
-    closeCurvePresetMenu,
-    commitTransferPrompt,
+    clearTransferPrompt: learnPanel.clearTransferPrompt,
     curveState,
-    customCurveSurfaceFromEvent,
-    elements,
-    editorState,
-    endMacroDrag,
-    ensureMacroConfigDom,
-    getConfigBinding,
     hotkeyLearn,
-    listState,
-    openCurvePresetForm,
-    removeCustomCurvePoint,
-    renderButtonLightDropdown,
-    renderConfigModal,
-    renderConfigPreview,
-    renderCurvePresetMenu,
-    renderIndicatorDropdowns,
-    saveConfigModal,
-    setCurvePresetMenuOpen,
-    startAuxLearn,
-    startPrimaryLearn,
-    stopAuxLearn,
-    submitCurvePresetForm,
-    syncButtonLightUi,
-    syncFeedbackOutputUi,
-    syncIndicatorUi,
-    t,
-    updateAuxLearnUi,
-    updateCustomCurveFromPointer,
-    updateFeedbackOutputFromFields,
-    updateIndicatorFromFields,
-    updateMacroDrag,
+    renderConfigPreview: preview.renderConfigPreview,
+    saveConfigModal: session.saveConfigModal,
+    syncButtonLightUi: modes.syncButtonLightUi,
   });
 
   function dispose() {
     lifetime.dispose();
-    disposeModifiers();
-    disposeOutputs();
+    modifiers.disposeModifiers();
+    outputs.disposeOutputs();
     hotkeyLearn.stop();
-    stopAuxLearn();
-    stopConfigPreviewTimer();
-    void stopSoundboardPreview();
-    cancelSoundboardPreviewFrame();
-    cancelMacroDrag();
+    midiLearn.stopAuxLearn();
+    editPreview.stopConfigPreviewTimer();
+    void soundboard.stopSoundboardPreview();
+    soundboard.cancelSoundboardPreviewFrame();
+    macros.cancelMacroDrag();
     cancelBindingDrag();
     pendingSliderActionsByBinding.forEach((entry) => clearTimeout(entry.timer));
     pendingSliderActionsByBinding.clear();
@@ -773,24 +566,24 @@ export function createBindingsFeature({
   return {
     dispose,
     bindUi,
-    updateSliderFill,
-    setSliderVolume,
-    isBindingInteractionActive,
-    isInlineNameEditingActive,
-    requestSafeRerender,
-    flushPendingRerender,
-    updateBindingValues,
-    updateBindingTargetDisplays,
-    setMuteButtonState,
-    syncButtonVisualState,
-    setButtonVisualState,
+    updateSliderFill: liveValues.updateSliderFill,
+    setSliderVolume: liveValues.setSliderVolume,
+    isBindingInteractionActive: liveValues.isBindingInteractionActive,
+    isInlineNameEditingActive: session.isInlineNameEditingActive,
+    requestSafeRerender: session.requestSafeRerender,
+    flushPendingRerender: session.flushPendingRerender,
+    updateBindingValues: liveValues.updateBindingValues,
+    updateBindingTargetDisplays: liveValues.updateBindingTargetDisplays,
+    setMuteButtonState: liveValues.setMuteButtonState,
+    syncButtonVisualState: valueDisplay.syncButtonVisualState,
+    setButtonVisualState: valueDisplay.setButtonVisualState,
     getRenderedBindingRefs: (bindingId) => renderedBindings.get(bindingId),
     hasMidiMappingDraft: () => Boolean(editorState.bindingId || listState.editingId),
     getRenderedBindingIndex: () => renderedBindings,
-    queueBindingReveal,
-    openBindingTargetPicker,
-    beginBindingEdit,
-    setCompactBindings,
+    queueBindingReveal: listControls.queueBindingReveal,
+    openBindingTargetPicker: listControls.openBindingTargetPicker,
+    beginBindingEdit: session.beginBindingEdit,
+    setCompactBindings: listControls.setCompactBindings,
     renderBindings,
     startBindingDrag,
     updateBindingDrag,

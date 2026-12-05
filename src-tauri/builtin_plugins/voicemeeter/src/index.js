@@ -1,4 +1,5 @@
-import { createIntegration } from "./integration.js";
+import { readPluginIcon } from "../../../plugin_sources/shared/runtime.js";
+import { registerPluginIntegration } from "./integration.js";
 import { createDashboard } from "./dashboard.js";
 import { createTargets } from "./targets.js";
 import { createRuntime } from "./runtime.js";
@@ -9,12 +10,7 @@ import { INTEGRATION_ID, POLL_MS, RECONNECT_MS, profileSettingsFromEvent, isOsdW
 export { voicemeeterTestUtils } from "./protocol.js";
 
 export async function activate(ctx) {
-  let icon = null;
-  try {
-    icon = await ctx.assets.readDataUrl("VoicemeeterLogo.png", "image/png");
-  } catch {
-    icon = null;
-  }
+  const icon = ctx.assets?.readDataUrl ? await readPluginIcon(ctx, "VoicemeeterLogo.png", "image/png") : null;
 
   if (isOsdWindow()) {
     ctx.registerIntegration({
@@ -69,7 +65,7 @@ export async function activate(ctx) {
     state,
   });
 
-  const { dashboardIsVisible, updateStatusUi, refreshDevices, connect, disconnect } = createConnection({
+  const connection = createConnection({
     ctx,
     poll: (...args) => poll(...args),
     renderDashboard: (...args) => renderDashboard(...args),
@@ -84,10 +80,9 @@ export async function activate(ctx) {
   const { poll, scheduleWrite } = createRuntime({
     applyFeedback,
     ctx,
-    dashboardIsVisible,
+    connection,
     renderMeters: (...args) => renderMeters(...args),
     state,
-    updateStatusUi,
   });
 
   const { targetOptions, onTriggered } = createTargets({
@@ -100,25 +95,20 @@ export async function activate(ctx) {
   });
 
   const { renderMeters, renderDashboard } = createDashboard({
-    connect,
+    connection,
     ctx,
-    disconnect,
     icon,
     poll,
-    refreshDevices,
     state,
-    updateStatusUi,
   });
 
-  const { registerPluginIntegration } = createIntegration({
+  registerPluginIntegration({
     ctx,
     icon,
     onTriggered,
     state,
     targetOptions,
   });
-
-  registerPluginIntegration();
 
   if (!isOsdWindow())
     ctx.connections.registerTab({
@@ -166,9 +156,9 @@ export async function activate(ctx) {
       !state.status.connected &&
       !state.connecting
     )
-      connect().catch(() => {});
+      connection.connect().catch(() => {});
   }, RECONNECT_MS);
-  if (state.settings.auto_connect) connect().catch(() => {});
+  if (state.settings.auto_connect) connection.connect().catch(() => {});
 
   ctx.lifecycle.onDispose(() => {
     state.disposed = true;

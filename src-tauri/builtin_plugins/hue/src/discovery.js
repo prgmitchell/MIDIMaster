@@ -36,19 +36,11 @@ export function createDiscovery({ ctx, resetReconnectBackoff, state }) {
     if (!ui.bridgeList) return;
     ui.bridgeList.innerHTML = "";
 
-    if (state.discovering) {
-      const loading = document.createElement("div");
-      loading.className = "plugins-store-empty";
-      loading.textContent = "Scanning local network...";
-      ui.bridgeList.appendChild(loading);
-      return;
-    }
-
-    if (state.discoveredBridges.length === 0) {
-      const empty = document.createElement("div");
-      empty.className = "plugins-store-empty";
-      empty.textContent = "No bridge discovered yet.";
-      ui.bridgeList.appendChild(empty);
+    if (state.discovering || state.discoveredBridges.length === 0) {
+      const message = document.createElement("div");
+      message.className = "plugins-store-empty";
+      message.textContent = state.discovering ? "Scanning local network..." : "No bridge discovered yet.";
+      ui.bridgeList.appendChild(message);
       return;
     }
 
@@ -83,19 +75,8 @@ export function createDiscovery({ ctx, resetReconnectBackoff, state }) {
 
     const isPaired = Boolean(state.username);
     ui.pairActionBtn.disabled = state.pairing;
-    ui.pairActionBtn.classList.remove("danger");
-
-    if (state.pairing) {
-      ui.pairActionBtn.textContent = "Pairing...";
-      return;
-    }
-
-    if (isPaired) {
-      ui.pairActionBtn.textContent = "Unpair";
-      ui.pairActionBtn.classList.add("danger");
-    } else {
-      ui.pairActionBtn.textContent = "Start pairing";
-    }
+    ui.pairActionBtn.classList.toggle("danger", !state.pairing && isPaired);
+    ui.pairActionBtn.textContent = state.pairing ? "Pairing..." : isPaired ? "Unpair" : "Start pairing";
   }
 
   function renderBridgeInputMode() {

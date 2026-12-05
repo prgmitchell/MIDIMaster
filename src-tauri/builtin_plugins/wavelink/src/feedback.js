@@ -18,22 +18,10 @@ export function createFeedback({
   meters,
   primaryFeedbackIntentByBinding,
   requestJsonRpc,
-  scheduleChannelsRefresh,
-  scheduleOutputDevicesRefresh,
+  volume,
   sendJsonRpc,
-  shouldIgnoreStaleFeedbackIntent,
-  shouldIgnoreStaleLocalVolume,
   state,
 }) {
-  function readBindings() {
-    try {
-      const all = ctx.bindings?.getAll?.();
-      return Array.isArray(all) ? all : [];
-    } catch {
-      return [];
-    }
-  }
-
   const feedbackQueue = createFeedbackQueue({ ctx, state, reconcile: syncFeedbackDomains });
   let indexedBindings = null;
   let bindingsByDomain = new Map();
@@ -127,31 +115,15 @@ export function createFeedback({
     state.offlineFeedbackSent = true;
   }
 
-  function getLevelFromMix(mix) {
-    if (!mix || typeof mix !== "object") return null;
-    const v = mix.level ?? mix.volume ?? mix.value;
-    const n = Number(v);
-    return Number.isFinite(n) ? clamp01(n) : null;
+  function levelOf(item) {
+    if (!item || typeof item !== "object") return null;
+    const value = Number(item.level ?? item.volume ?? item.value);
+    return Number.isFinite(value) ? clamp01(value) : null;
   }
 
-  function getMutedFromMix(mix) {
-    if (!mix || typeof mix !== "object") return null;
-    if (typeof mix.isMuted === "boolean") return mix.isMuted;
-    if (typeof mix.muted === "boolean") return mix.muted;
-    return null;
-  }
-
-  function getLevelFromChannel(ch) {
-    if (!ch || typeof ch !== "object") return null;
-    const v = ch.level ?? ch.volume ?? ch.value;
-    const n = Number(v);
-    return Number.isFinite(n) ? clamp01(n) : null;
-  }
-
-  function getMutedFromChannel(ch) {
-    if (!ch || typeof ch !== "object") return null;
-    if (typeof ch.isMuted === "boolean") return ch.isMuted;
-    if (typeof ch.muted === "boolean") return ch.muted;
+  function mutedOf(item) {
+    if (typeof item?.isMuted === "boolean") return item.isMuted;
+    if (typeof item?.muted === "boolean") return item.muted;
     return null;
   }
 
@@ -161,16 +133,17 @@ export function createFeedback({
     return list.find((m) => m && String(m.id) === String(mixerId)) || null;
   }
 
-  function getLevelFromMixEntry(entry) {
-    const v = entry?.level ?? entry?.volume ?? entry?.value;
-    const n = Number(v);
-    return Number.isFinite(n) ? clamp01(n) : null;
-  }
-
-  function getMutedFromMixEntry(entry) {
-    if (!entry || typeof entry !== "object") return null;
-    if (typeof entry.isMuted === "boolean") return entry.isMuted;
-    if (typeof entry.muted === "boolean") return entry.muted;
+  function feedbackItem(kind, data, mixes, channels) {
+    let { identifier, mixer_id } = data;
+    if (kind === "endpoint") {
+      identifier = identifier || "";
+      mixer_id = mixer_id || "";
+      kind = !identifier ? "mix" : mixer_id ? "channel_mix" : "channel";
+    }
+    if (kind === "mix") return mixes.get(String(mixer_id));
+    const channel = channels.get(String(identifier));
+    if (kind === "channel") return channel;
+    if (kind === "channel_mix") return getMixEntry(channel, mixer_id);
     return null;
   }
 
@@ -267,7 +240,7 @@ export function createFeedback({
       [enabledKey]: inverted ? !enabled : enabled,
     };
     await sendJsonRpc("setChannel", { id: channelId, [collectionField]: [entry] }, 401);
-    scheduleChannelsRefresh();
+    volume.scheduleChannelsRefresh();
     return true;
   }
 
@@ -286,7 +259,7 @@ export function createFeedback({
         ...state.outputDevicesState,
         mainOutput: { outputDeviceId: deviceId, outputId: nextOutputId },
       };
-      scheduleOutputDevicesRefresh();
+      volume.scheduleOutputDevicesRefresh();
       return true;
     }
     const message = response?.error?.message || (response?.timeout ? "timed out" : "unknown error");
@@ -319,39 +292,13 @@ export function createFeedback({
 
       try {
         if (action === "Volume") {
-          let value = null;
-          if (t.kind === "mix") {
-            const mix = mixes.get(String(data.mixer_id));
-            value = getLevelFromMix(mix);
-          } else if (t.kind === "channel") {
-            const ch = channels.get(String(data.identifier));
-            value = getLevelFromChannel(ch);
-          } else if (t.kind === "channel_mix") {
-            const ch = channels.get(String(data.identifier));
-            const entry = getMixEntry(ch, data.mixer_id);
-            value = getLevelFromMixEntry(entry);
-          } else if (t.kind === "endpoint") {
-            // Legacy
-            const identifier = data.identifier || "";
-            const mixerId = data.mixer_id || "";
-            if (!identifier) {
-              const mix = mixes.get(String(mixerId));
-              value = getLevelFromMix(mix);
-            } else if (!mixerId) {
-              const ch = channels.get(String(identifier));
-              value = getLevelFromChannel(ch);
-            } else {
-              const ch = channels.get(String(identifier));
-              const entry = getMixEntry(ch, mixerId);
-              value = getLevelFromMixEntry(entry);
-            }
-          }
+          const value = levelOf(feedbackItem(t.kind, data, mixes, channels));
           if (value != null) {
             const intent = primaryFeedbackIntentByBinding.get(b.id);
             const endpoint = normalizeEndpoint({ Integration: t });
             const ignoreStaleVolume =
-              shouldIgnoreStaleLocalVolume(endpoint, value) ||
-              shouldIgnoreStaleFeedbackIntent(intent, endpoint, value);
+              volume.shouldIgnoreStaleLocalVolume(endpoint, value) ||
+              volume.shouldIgnoreStaleFeedbackIntent(intent, endpoint, value);
             if (!ignoreStaleVolume) {
               if (intent) {
                 primaryFeedbackIntentByBinding.delete(b.id);
@@ -364,32 +311,7 @@ export function createFeedback({
         }
 
         if (shouldSyncMuteFeedback(action)) {
-          let muted = null;
-          if (t.kind === "mix") {
-            const mix = mixes.get(String(data.mixer_id));
-            muted = getMutedFromMix(mix);
-          } else if (t.kind === "channel") {
-            const ch = channels.get(String(data.identifier));
-            muted = getMutedFromChannel(ch);
-          } else if (t.kind === "channel_mix") {
-            const ch = channels.get(String(data.identifier));
-            const entry = getMixEntry(ch, data.mixer_id);
-            muted = getMutedFromMixEntry(entry);
-          } else if (t.kind === "endpoint") {
-            const identifier = data.identifier || "";
-            const mixerId = data.mixer_id || "";
-            if (!identifier) {
-              const mix = mixes.get(String(mixerId));
-              muted = getMutedFromMix(mix);
-            } else if (!mixerId) {
-              const ch = channels.get(String(identifier));
-              muted = getMutedFromChannel(ch);
-            } else {
-              const ch = channels.get(String(identifier));
-              const entry = getMixEntry(ch, mixerId);
-              muted = getMutedFromMixEntry(entry);
-            }
-          }
+          const muted = mutedOf(feedbackItem(t.kind, data, mixes, channels));
           if (typeof muted === "boolean") {
             await send(b.id, muted ? 1.0 : 0.0, "ToggleMute");
           }
@@ -410,7 +332,6 @@ export function createFeedback({
   }
 
   return {
-    readBindings,
     setBindings,
     updateAppInfoUi,
     syncOfflineFeedback,

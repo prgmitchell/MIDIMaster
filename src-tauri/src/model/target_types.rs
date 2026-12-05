@@ -72,28 +72,12 @@ impl BindingTarget {
     }
 
     pub fn supports_volume(&self) -> bool {
-        matches!(
-            self,
-            Self::Master
-                | Self::Focus
-                | Self::MonitorBrightness { .. }
-                | Self::Session { .. }
-                | Self::Application { .. }
-                | Self::Device { .. }
-                | Self::Integration { .. }
-        )
+        self.supports_mute() || matches!(self, Self::MonitorBrightness { .. })
     }
 
     pub fn supports_mute(&self) -> bool {
-        matches!(
-            self,
-            Self::Master
-                | Self::Focus
-                | Self::Session { .. }
-                | Self::Application { .. }
-                | Self::Device { .. }
-                | Self::Integration { .. }
-        )
+        self.feedback_source() != BindingTargetFeedbackSource::None
+            || matches!(self, Self::Integration { .. })
     }
 }
 
@@ -159,245 +143,108 @@ impl<'de> Deserialize<'de> for BindingTarget {
 }
 
 fn binding_target_from_value(v: serde_json::Value) -> Result<BindingTarget, String> {
-    // Unit variants are serialized as strings by default.
-    if let Some(s) = v.as_str() {
-        return match s {
-            "Master" => Ok(BindingTarget::Master),
-            "Focus" => Ok(BindingTarget::Focus),
-            "MonitorBrightness" => Ok(BindingTarget::MonitorBrightness {
-                monitor_id: None,
-                display_name: None,
-            }),
-            "MediaControl" => Ok(BindingTarget::MediaControl),
-            "CaptureControl" => Ok(BindingTarget::CaptureControl),
-            "Hotkey" => Ok(BindingTarget::Hotkey),
-            "OpenApplication" => Ok(BindingTarget::OpenApplication),
-            "AutoHotkeyScript" => Ok(BindingTarget::AutoHotkeyScript),
-            "Macro" => Ok(BindingTarget::Macro),
-            "Soundboard" => Ok(BindingTarget::Soundboard),
-            "Unset" => Ok(BindingTarget::Unset),
-            other => Err(format!("Unknown BindingTarget string: {}", other)),
-        };
-    }
+    use serde_json::{json, Value};
+    use BindingTarget as Target;
+    // Native enum strings and single-key objects share their unit variants.
+    let (tag, payload) = match &v {
+        Value::Null => return Ok(Target::Unset),
+        Value::String(tag) => (tag.as_str(), &Value::Null),
+        Value::Object(map) if map.contains_key("integration_id") && map.contains_key("kind") => {
+            ("Integration", &v)
+        }
+        Value::Object(map) if map.len() == 1 => {
+            let (tag, payload) = map.iter().next().unwrap();
+            (tag.as_str(), payload)
+        }
+        Value::Object(_) => return Err("BindingTarget must be a single-key object".into()),
+        _ => return Err("BindingTarget must be a string or object".into()),
+    };
 
-    if v.is_null() {
-        return Ok(BindingTarget::Unset);
-    }
-
-    let obj = v
-        .as_object()
-        .ok_or_else(|| "BindingTarget must be a string or object".to_string())?;
-
-    // Accept unwrapped integration target shape (defensive).
-    if obj.contains_key("integration_id") && obj.contains_key("kind") {
-        let integration_id = obj
-            .get("integration_id")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| "Integration.integration_id missing".to_string())?
-            .to_string();
-        let kind = obj
-            .get("kind")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| "Integration.kind missing".to_string())?
-            .to_string();
-        let data = obj.get("data").cloned().unwrap_or(serde_json::Value::Null);
-        return Ok(BindingTarget::Integration {
-            integration_id,
-            kind,
-            data,
-        });
-    }
-
-    if obj.len() != 1 {
-        return Err("BindingTarget must be a single-key object".to_string());
-    }
-    let (k, val) = obj.iter().next().unwrap();
-    match k.as_str() {
-        // Core targets
-        "Master" => Ok(BindingTarget::Master),
-        "Focus" => Ok(BindingTarget::Focus),
-        "MonitorBrightness" => {
-            let monitor_id = val
-                .get("monitor_id")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_string);
-            let display_name = val
-                .get("display_name")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_string);
-            Ok(BindingTarget::MonitorBrightness {
-                monitor_id,
-                display_name,
-            })
-        }
-        "Session" => {
-            let session_id = val
-                .get("session_id")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| "Session.session_id missing".to_string())?
-                .to_string();
-            Ok(BindingTarget::Session { session_id })
-        }
-        "Application" => {
-            let name = val
-                .get("name")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| "Application.name missing".to_string())?
-                .to_string();
-            let display_name = val
-                .get("display_name")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string());
-            let icon_data = val
-                .get("icon_data")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string());
-            Ok(BindingTarget::Application {
-                name,
-                display_name,
-                icon_data,
-            })
-        }
-        "Device" => {
-            let device_id = val
-                .get("device_id")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| "Device.device_id missing".to_string())?
-                .to_string();
-            Ok(BindingTarget::Device { device_id })
-        }
-        "Profile" => {
-            let name = val
-                .get("name")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| "Profile.name missing".to_string())?
-                .to_string();
-            Ok(BindingTarget::Profile { name })
-        }
-        "Unset" => Ok(BindingTarget::Unset),
-        "MediaControl" => Ok(BindingTarget::MediaControl),
-        "CaptureControl" => Ok(BindingTarget::CaptureControl),
-        "Hotkey" => Ok(BindingTarget::Hotkey),
-        "OpenApplication" => Ok(BindingTarget::OpenApplication),
-        "AutoHotkeyScript" => Ok(BindingTarget::AutoHotkeyScript),
-        "Macro" => Ok(BindingTarget::Macro),
-        "Soundboard" => Ok(BindingTarget::Soundboard),
-
-        // New generic integration target
-        "Integration" => {
-            let integration_id = val
-                .get("integration_id")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| "Integration.integration_id missing".to_string())?
-                .to_string();
-            let kind = val
-                .get("kind")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| "Integration.kind missing".to_string())?
-                .to_string();
-            let data = val.get("data").cloned().unwrap_or(serde_json::Value::Null);
-            Ok(BindingTarget::Integration {
-                integration_id,
-                kind,
-                data,
-            })
-        }
-
-        // Legacy OBS targets
-        "Obs" | "obs" => {
-            let action = val
-                .get("action")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| "Obs.action missing".to_string())?
-                .to_string();
-            Ok(BindingTarget::Integration {
-                integration_id: "obs".to_string(),
-                kind: "action".to_string(),
-                data: serde_json::json!({ "action": action }),
-            })
-        }
-        "ObsInput" | "obsInput" | "obs_input" => {
-            let input_name = val
-                .get("input_name")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| "ObsInput.input_name missing".to_string())?
-                .to_string();
-            Ok(BindingTarget::Integration {
-                integration_id: "obs".to_string(),
-                kind: "input".to_string(),
-                data: serde_json::json!({ "input_name": input_name }),
-            })
-        }
-        "ObsScene" | "obsScene" | "obs_scene" => {
-            let scene_name = val
-                .get("scene_name")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| "ObsScene.scene_name missing".to_string())?
-                .to_string();
-            Ok(BindingTarget::Integration {
-                integration_id: "obs".to_string(),
-                kind: "scene".to_string(),
-                data: serde_json::json!({ "scene_name": scene_name }),
-            })
-        }
+    let string = |key: &str| payload.get(key).and_then(Value::as_str);
+    let trimmed = |key: &str| {
+        string(key)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    let required = |variant: &str, field: &str| {
+        string(field)
+            .map(str::to_owned)
+            .ok_or_else(|| format!("{variant}.{field} missing"))
+    };
+    let integration = |id: &str, kind: &str, data| Target::Integration {
+        integration_id: id.to_owned(),
+        kind: kind.to_owned(),
+        data,
+    };
+    Ok(match tag {
+        "Master" => Target::Master,
+        "Focus" => Target::Focus,
+        "MonitorBrightness" => Target::MonitorBrightness {
+            monitor_id: trimmed("monitor_id"),
+            display_name: trimmed("display_name"),
+        },
+        "MediaControl" => Target::MediaControl,
+        "CaptureControl" => Target::CaptureControl,
+        "Hotkey" => Target::Hotkey,
+        "OpenApplication" => Target::OpenApplication,
+        "AutoHotkeyScript" => Target::AutoHotkeyScript,
+        "Macro" => Target::Macro,
+        "Soundboard" => Target::Soundboard,
+        "Unset" => Target::Unset,
+        _ if v.is_string() => return Err(format!("Unknown BindingTarget string: {tag}")),
+        "Session" => Target::Session {
+            session_id: required(tag, "session_id")?,
+        },
+        "Device" => Target::Device {
+            device_id: required(tag, "device_id")?,
+        },
+        "Profile" => Target::Profile {
+            name: required(tag, "name")?,
+        },
+        "Application" => Target::Application {
+            name: required(tag, "name")?,
+            display_name: string("display_name").map(str::to_owned),
+            icon_data: string("icon_data").map(str::to_owned),
+        },
+        "Integration" => Target::Integration {
+            integration_id: required(tag, "integration_id")?,
+            kind: required(tag, "kind")?,
+            data: payload.get("data").cloned().unwrap_or(Value::Null),
+        },
+        // Preserve the original names in validation errors for legacy aliases.
+        "Obs" | "obs" => integration("obs", "action", json!({"action":required("Obs","action")?})),
+        "ObsInput" | "obsInput" | "obs_input" => integration(
+            "obs",
+            "input",
+            json!({"input_name":required("ObsInput","input_name")?}),
+        ),
+        "ObsScene" | "obsScene" | "obs_scene" => integration(
+            "obs",
+            "scene",
+            json!({"scene_name":required("ObsScene","scene_name")?}),
+        ),
         "ObsSource" | "obsSource" | "obs_source" => {
-            let scene_name = val
-                .get("scene_name")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| "ObsSource.scene_name missing".to_string())?
-                .to_string();
-            let source_name = val
-                .get("source_name")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| "ObsSource.source_name missing".to_string())?
-                .to_string();
-            Ok(BindingTarget::Integration {
-                integration_id: "obs".to_string(),
-                kind: "source".to_string(),
-                data: serde_json::json!({ "scene_name": scene_name, "source_name": source_name }),
-            })
+            let scene = required("ObsSource", "scene_name")?;
+            integration(
+                "obs",
+                "source",
+                json!({"scene_name": scene,"source_name":required("ObsSource","source_name")?}),
+            )
         }
         "ObsMedia" | "obsMedia" | "obs_media" => {
-            let source_name = val
-                .get("source_name")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| "ObsMedia.source_name missing".to_string())?
-                .to_string();
-            let action = val
-                .get("action")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| "ObsMedia.action missing".to_string())?
-                .to_string();
-            Ok(BindingTarget::Integration {
-                integration_id: "obs".to_string(),
-                kind: "media".to_string(),
-                data: serde_json::json!({ "source_name": source_name, "action": action }),
-            })
+            let source = required("ObsMedia", "source_name")?;
+            integration(
+                "obs",
+                "media",
+                json!({"source_name":source,"action":required("ObsMedia","action")?}),
+            )
         }
-
-        // Legacy Wave Link target
-        "WaveLink" | "wavelink" | "waveLink" => {
-            let identifier = val
-                .get("identifier")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default()
-                .to_string();
-            let mixer_id = val
-                .get("mixer_id")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default()
-                .to_string();
-            Ok(BindingTarget::Integration {
-                integration_id: "wavelink".to_string(),
-                kind: "endpoint".to_string(),
-                data: serde_json::json!({ "identifier": identifier, "mixer_id": mixer_id }),
-            })
-        }
-
-        other => Err(format!("Unknown BindingTarget variant: {}", other)),
-    }
+        "WaveLink" | "wavelink" | "waveLink" => integration(
+            "wavelink",
+            "endpoint",
+            json!({"identifier": string("identifier").unwrap_or_default(), "mixer_id":string("mixer_id").unwrap_or_default()}),
+        ),
+        _ => return Err(format!("Unknown BindingTarget variant: {tag}")),
+    })
 }

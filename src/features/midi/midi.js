@@ -78,7 +78,6 @@ export function createMidiFeature({
   const t = (key, params = {}) =>
     i18n && typeof i18n.t === "function" ? i18n.t(key, params) : String(key || "");
   const MIDI_ENUM_MIN_INTERVAL_MS = 5000;
-  const MIDI_ENUM_STALE_MS = 3000;
   const MIDI_AVAILABILITY_DISCONNECTED_INTERVAL_MS = 3000;
   const MIDI_AVAILABILITY_CONNECTED_INTERVAL_MS = 10000;
   const MIDI_AUTO_REFRESH_INTERVAL_MS = 3000;
@@ -133,37 +132,23 @@ export function createMidiFeature({
   function bindUi() {
     if (uiBound) return;
     uiBound = true;
-    startAvailabilityMonitor();
-    ensureDeviceDropdowns();
-    renderDeviceDropdowns();
-    if (elements.learnPanel) {
-      lifetime.listen(elements.learnPanel, "click", (event) => {
-        if (event.target === elements.learnPanel) {
-          cancelLearnPanel();
-        }
-      });
-    }
+    availability.startAvailabilityMonitor();
+    popover.ensureDeviceDropdowns();
+    popover.renderDeviceDropdowns();
+    lifetime.listen(elements.learnPanel, "click", (event) => {
+      if (event.target === elements.learnPanel) {
+        learnPanel.cancelLearnPanel();
+      }
+    });
     if (elements.learnPanelClose) {
-      lifetime.listen(elements.learnPanelClose, "click", cancelLearnPanel);
+      lifetime.listen(elements.learnPanelClose, "click", learnPanel.cancelLearnPanel);
     }
 
-    if (elements.refreshMidiButton) {
-      lifetime.listen(elements.refreshMidiButton, "click", async () => {
-        await refreshMidiDevices({ force: true, reason: "manual_refresh" });
-      });
-    }
-    if (elements.learnBindingButton) {
-      lifetime.listen(elements.learnBindingButton, "click", () => {
-        startLearnBinding();
-      });
-    }
-    if (elements.bindingAddFooterButton) {
-      lifetime.listen(elements.bindingAddFooterButton, "click", () => {
-        startLearnBinding();
-      });
-    }
+    lifetime.listen(elements.bindingAddFooterButton, "click", () => {
+      midiActions.startLearnBinding();
+    });
     lifetime.listen(window, "midimaster:locale-changed", () => {
-      renderDeviceDropdowns();
+      popover.renderDeviceDropdowns();
       if (
         elements.learnPanel &&
         !elements.learnPanel.classList.contains("hidden") &&
@@ -177,85 +162,52 @@ export function createMidiFeature({
   function completeInitialDeviceLoad() {
     if (!discovery.initialDeviceLoadPending) return;
     discovery.initialDeviceLoadPending = false;
-    renderDeviceDropdowns();
+    popover.renderDeviceDropdowns();
   }
 
-  const {
-    setConnectedState,
-    setConnectedRoutes,
-    getDesiredMidiPreference,
-    currentRoutesForSave,
-    desiredRoutes,
-    preserveUnavailableRouteDrafts,
-    resolveDesiredRouteSet,
-    unresolvedRouteStatus,
-    markSelectedPairUnavailable,
-    clearUnavailableDeviceSelections,
-    ensureUnavailableRouteOptions,
-  } = createRouteState({
+  const routeUi = { elements, routeEditor, routeView, t };
+  const connectionServices = { connection, discovery, invoke, onDisconnected, onProfileDeviceSelected, showMain };
+
+  const routes = createRouteState({
+    ...routeUi,
     connection,
-    elements,
-    findDeviceBySavedIdentity: (...args) => findDeviceBySavedIdentity(...args),
-    renderDeviceDropdowns: (...args) => renderDeviceDropdowns(...args),
-    routeEditor,
+    findDeviceBySavedIdentity: (...args) => devices.findDeviceBySavedIdentity(...args),
+    renderDeviceDropdowns: (...args) => popover.renderDeviceDropdowns(...args),
     routePolicy,
-    t,
   });
 
-  const {
-    discardRouteDrafts,
-    closeRoutesPopover,
-    setIconButton,
-    syncRoutesPopoverPosition,
-    ensureDeviceDropdowns,
-    renderDeviceDropdowns,
-  } = createRoutePopover({
+  const popover = createRoutePopover({
+    ...routes,
+    ...routeUi,
     lifetime,
     connection,
-    currentRoutesForSave,
-    elements,
-    desiredRoutes,
     discovery,
-    refreshMidiDevices: (...args) => refreshMidiDevices(...args),
-    renderRoutesPopover: (...args) => renderRoutesPopover(...args),
-    resolveDesiredRouteSet,
+    refreshMidiDevices: (...args) => midiActions.refreshMidiDevices(...args),
+    renderRoutesPopover: (...args) => routeActions.renderRoutesPopover(...args),
     resolveMidiDeviceStatusPresentation,
-    routeEditor,
-    routeView,
-    t,
   });
 
-  const { findDeviceBySavedIdentity, routeWithResolvedNames, buildRouteSelect, getDeviceMappingLabel } = createDeviceOptions({
-    currentRoutesForSave,
+  const devices = createDeviceOptions({
+    currentRoutesForSave: routes.currentRoutesForSave,
     discovery,
     routeView,
     t,
-    updateRouteFromSelect: (...args) => updateRouteFromSelect(...args),
+    updateRouteFromSelect: (...args) => routeActions.updateRouteFromSelect(...args),
   });
 
-  const { updateRouteFromSelect, renderRoutesPopover } = createRouteEditor({
+  const routeActions = createRouteEditor({
+    ...devices,
+    ...popover,
+    ...routes,
+    ...routeUi,
     resyncFeedback: (inputDeviceId) => invoke("resync_midi_feedback", { inputDeviceId }),
     connectedRoutes: () => connection.connectedRoutes,
-    applyRoutes: (...args) => applyRoutes(...args),
-    buildRouteSelect,
-    closeRoutesPopover,
-    currentRoutesForSave,
-    elements,
-    desiredRoutes,
-    discardRouteDrafts,
+    applyRoutes: (...args) => routeConnection.applyRoutes(...args),
     discovery,
-    refreshMidiDevices: (...args) => refreshMidiDevices(...args),
-    resolveDesiredRouteSet,
-    routeEditor,
-    routeView,
-    routeWithResolvedNames,
-    setIconButton,
-    syncRoutesPopoverPosition,
-    t,
-    unresolvedRouteStatus,
+    refreshMidiDevices: (...args) => midiActions.refreshMidiDevices(...args),
   });
 
-  const { hasPreference, enumerateMidiDevices } = createInventory({
+  const inventory = createInventory({
     MIDI_ENUM_MIN_INTERVAL_MS,
     MIDI_OUTPUT_ENUM_DELAY_MS,
     discovery,
@@ -263,68 +215,39 @@ export function createMidiFeature({
     onDeviceInventoryChanged,
   });
 
-  const {
-    getMidiRouteHealth,
-    routeHealthNeedsRecovery,
-    startWithResolvedDevice,
-    routesEquivalent,
-    applyRoutes,
-  } = createConnection({
-    cancelLearnPanel: (...args) => cancelLearnPanel(...args),
-    clearUnavailableDeviceSelections,
-    connection,
+  const routeConnection = createConnection({
+    ...routes,
+    ...connectionServices,
     elements,
-    discovery,
-    ensureUnavailableRouteOptions,
-    invoke,
     onConnected,
     reconcileMidiRoutes,
-    onDisconnected,
-    onProfileDeviceSelected,
     refreshSessions,
-    renderDeviceDropdowns,
-    resolveDesiredRouteSet,
-    routeWithResolvedNames,
-    setConnectedRoutes,
-    showMain,
-    startSessionRefresh: (...args) => startSessionRefresh(...args),
-    stopSessionRefresh: (...args) => stopSessionRefresh(...args),
+    renderDeviceDropdowns: popover.renderDeviceDropdowns,
+    routeWithResolvedNames: devices.routeWithResolvedNames,
+    startSessionRefresh: (...args) => learnPanel.startSessionRefresh(...args),
+    stopSessionRefresh: (...args) => learnPanel.stopSessionRefresh(...args),
     t,
   });
 
-  const { checkAvailabilityLoop, startAvailabilityMonitor, startAutoRefresh, stopAutoRefresh } =
+  const availability =
     createAvailability({
+      ...routeConnection,
+      ...routes,
+      ...inventory,
+      ...connectionServices,
       MIDI_AUTO_REFRESH_INTERVAL_MS,
       MIDI_AVAILABILITY_CONNECTED_INTERVAL_MS,
       MIDI_AVAILABILITY_DISCONNECTED_INTERVAL_MS,
-      applyRoutes,
-      connection,
       elements,
       canReconcileMidi: () => canReconcileMidi() && !learning.session?.active,
-      desiredRoutes,
-      discovery,
-      enumerateMidiDevices,
-      getMidiRouteHealth,
-      hasPreference,
-      invoke,
-      markSelectedPairUnavailable,
-      onDisconnected,
-      onProfileDeviceSelected,
-      preserveUnavailableRouteDrafts,
-      refreshMidiDevices: (...args) => refreshMidiDevices(...args),
-      renderDeviceDropdowns,
-      resolveDesiredRouteSet,
-      routeHealthNeedsRecovery,
-      routeWithResolvedNames,
-      routesEquivalent,
-      setConnectedRoutes,
-      showMain,
-      stopSessionRefresh: (...args) => stopSessionRefresh(...args),
+      refreshMidiDevices: (...args) => midiActions.refreshMidiDevices(...args),
+      renderDeviceDropdowns: popover.renderDeviceDropdowns,
+      routeWithResolvedNames: devices.routeWithResolvedNames,
+      stopSessionRefresh: (...args) => learnPanel.stopSessionRefresh(...args),
       t,
-      unresolvedRouteStatus,
     });
 
-  const { startSessionRefresh, stopSessionRefresh, closeLearnPanel, openLearnPanel, cancelLearnPanel } =
+  const learnPanel =
     createLearning({
       elements,
       learning,
@@ -332,78 +255,50 @@ export function createMidiFeature({
       t,
     });
 
-  const {
-    refreshMidiDevices,
-    connectSelected,
-    disconnect,
-    startLearnBinding,
-    loadMidiDevicesWithRetry,
-    attemptAutoConnect,
-    syncToProfileDevice,
-  } = createConnect({
+  const midiActions = createConnect({
+    ...routeConnection,
+    ...learnPanel,
+    ...routes,
+    ...popover,
+    ...availability,
+    ...routeUi,
+    ...connectionServices,
     LEARN_POLL_MS,
     addBindingFromLearn,
-    applyRoutes,
-    cancelLearnPanel,
-    clearUnavailableDeviceSelections,
-    closeLearnPanel,
-    closeRoutesPopover,
-    connection,
-    elements,
-    desiredRoutes,
-    discardRouteDrafts,
-    discovery,
-    ensureUnavailableRouteOptions,
-    enumerateMidiDevices,
+    enumerateMidiDevices: inventory.enumerateMidiDevices,
     getSavedMidiDeviceIds,
-    invoke,
     learning,
-    onDisconnected,
-    onProfileDeviceSelected,
-    openLearnPanel,
-    renderDeviceDropdowns,
-    resolveDesiredRouteSet,
-    routeView,
-    routesEquivalent,
-    setConnectedState,
-    showMain,
-    startAutoRefresh,
-    startWithResolvedDevice,
-    stopAutoRefresh,
-    stopSessionRefresh,
-    t,
-    unresolvedRouteStatus,
   });
 
   function dispose() {
     discovery.disposed = true;
     lifetime.dispose();
-    stopSessionRefresh();
-    stopAutoRefresh();
+    learnPanel.stopSessionRefresh();
+    availability.stopAutoRefresh();
     clearTimeout(discovery.availabilityTimer);
     discovery.availabilityTimer = null;
-    cancelLearnPanel();
-    closeRoutesPopover();
+    learnPanel.cancelLearnPanel();
+    popover.closeRoutesPopover();
   }
 
   return {
     dispose,
     bindUi,
-    refreshMidiDevices,
-    loadMidiDevicesWithRetry,
-    attemptAutoConnect,
-    startSessionRefresh: () => startSessionRefresh(refreshSessions || (async () => {}), elements.mainScreen),
-    stopSessionRefresh,
-    startLearnBinding,
-    openLearnPanel,
-    closeLearnPanel,
-    cancelLearnPanel,
-    connectSelected,
-    disconnect,
-    syncToProfileDevice,
+    refreshMidiDevices: midiActions.refreshMidiDevices,
+    loadMidiDevicesWithRetry: midiActions.loadMidiDevicesWithRetry,
+    attemptAutoConnect: midiActions.attemptAutoConnect,
+    startSessionRefresh: () => learnPanel.startSessionRefresh(refreshSessions || (async () => {}), elements.mainScreen),
+    stopSessionRefresh: learnPanel.stopSessionRefresh,
+    startLearnBinding: midiActions.startLearnBinding,
+    openLearnPanel: learnPanel.openLearnPanel,
+    closeLearnPanel: learnPanel.closeLearnPanel,
+    cancelLearnPanel: learnPanel.cancelLearnPanel,
+    connectSelected: midiActions.connectSelected,
+    disconnect: midiActions.disconnect,
+    syncToProfileDevice: midiActions.syncToProfileDevice,
     completeInitialDeviceLoad,
-    getDesiredMidiPreference,
-    checkAvailabilityNow: checkAvailabilityLoop,
-    getDeviceMappingLabel,
+    getDesiredMidiPreference: routes.getDesiredMidiPreference,
+    checkAvailabilityNow: availability.checkAvailabilityLoop,
+    getDeviceMappingLabel: devices.getDeviceMappingLabel,
   };
 }

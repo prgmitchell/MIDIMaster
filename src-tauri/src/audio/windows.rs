@@ -249,100 +249,19 @@ impl AudioBackend for WindowsAudioBackend {
     }
 
     fn set_session_volume(&self, session_id: &str, volume: f32) -> Result<()> {
-        let _com = init_com()?;
-        let enumerator = get_device_enumerator()?;
-        let target_volume = volume.clamp(0.0, 1.0);
-        let (device_hint, target_id) = split_session_id(session_id);
-        let devices = enumerate_active_devices(&enumerator, eRender)?;
-
-        if let Some(device_id) = device_hint {
-            if let Some((device, _)) = devices.iter().find(|(_, id)| id == device_id) {
-                if set_session_volume_on_device(device, target_id, target_volume)? {
-                    return Ok(());
-                }
-            }
-            return Err(anyhow!("Session not found"));
-        }
-
-        let default_device = get_default_device_from(&enumerator)?;
-        if set_session_volume_on_device(&default_device, target_id, target_volume)? {
-            return Ok(());
-        }
-
-        for (device, _device_id) in devices {
-            if set_session_volume_on_device(&device, target_id, target_volume)? {
-                return Ok(());
-            }
-        }
-
-        Err(anyhow!("Session not found"))
+        write_session(session_id, AudioWrite::Volume(volume.clamp(0.0, 1.0)))
     }
 
     fn set_device_volume(&self, device_id: &str, volume: f32) -> Result<()> {
-        let _com = init_com()?;
-        let enumerator = get_device_enumerator()?;
-        let target_volume = volume.clamp(0.0, 1.0);
-        let (kind, raw_id) = parse_device_target(device_id);
-        let flow = match kind {
-            DeviceTargetKind::Playback => eRender,
-            DeviceTargetKind::Recording => eCapture,
-        };
-
-        for (device, id) in enumerate_active_devices(&enumerator, flow)? {
-            if id == raw_id {
-                let endpoint = get_endpoint_volume(&device)?;
-                unsafe { endpoint.SetMasterVolumeLevelScalar(target_volume, std::ptr::null()) }?;
-                return Ok(());
-            }
-        }
-
-        Err(anyhow!("Device not found"))
+        write_device(device_id, AudioWrite::Volume(volume.clamp(0.0, 1.0)))
     }
 
     fn set_focused_session_volume(&self, volume: f32) -> Result<()> {
-        let _com = init_com()?;
-        let process_id =
-            foreground_process_id().ok_or_else(|| anyhow!("No focused application"))?;
-        let process_identity = query_effective_process_identity_cached(process_id);
-        let enumerator = get_device_enumerator()?;
-        let target_volume = volume.clamp(0.0, 1.0);
-        let mut updated = false;
-
-        for (device, _id) in enumerate_active_devices(&enumerator, eRender)? {
-            if set_session_volume_for_process(
-                &device,
-                process_id,
-                &process_identity,
-                target_volume,
-            )? {
-                updated = true;
-            }
-        }
-
-        if updated {
-            Ok(())
-        } else {
-            Err(anyhow!("Focused session not found"))
-        }
+        write_focused_session(AudioWrite::Volume(volume.clamp(0.0, 1.0)))
     }
 
     fn set_application_volume(&self, name: &str, volume: f32) -> Result<()> {
-        let _com = init_com()?;
-        let enumerator = get_device_enumerator()?;
-        let target_volume = volume.clamp(0.0, 1.0);
-        let mut updated = false;
-
-        for (device, _id) in enumerate_active_devices(&enumerator, eRender)? {
-            if set_session_volume_by_name(&device, name, target_volume)? {
-                updated = true;
-            }
-        }
-
-        if updated {
-            Ok(())
-        } else {
-            Err(anyhow!("Application not found"))
-        }
+        write_application(name, AudioWrite::Volume(volume.clamp(0.0, 1.0)))
     }
 
     fn focused_session(&self) -> Result<Option<SessionInfo>> {
@@ -362,62 +281,15 @@ impl AudioBackend for WindowsAudioBackend {
     }
 
     fn set_focused_session_mute(&self, muted: bool) -> Result<()> {
-        let _com = init_com()?;
-        let process_id =
-            foreground_process_id().ok_or_else(|| anyhow!("No focused application"))?;
-        let process_identity = query_effective_process_identity_cached(process_id);
-        let enumerator = get_device_enumerator()?;
-        let mut updated = false;
-
-        for (device, _id) in enumerate_active_devices(&enumerator, eRender)? {
-            if set_session_mute_for_process(&device, process_id, &process_identity, muted)? {
-                updated = true;
-            }
-        }
-
-        if updated {
-            Ok(())
-        } else {
-            Err(anyhow!("Focused session not found"))
-        }
+        write_focused_session(AudioWrite::Mute(muted))
     }
 
     fn set_application_mute(&self, name: &str, muted: bool) -> Result<()> {
-        let _com = init_com()?;
-        let enumerator = get_device_enumerator()?;
-        let mut updated = false;
-
-        for (device, _id) in enumerate_active_devices(&enumerator, eRender)? {
-            if set_session_mute_by_name(&device, name, muted)? {
-                updated = true;
-            }
-        }
-
-        if updated {
-            Ok(())
-        } else {
-            Err(anyhow!("Application not found"))
-        }
+        write_application(name, AudioWrite::Mute(muted))
     }
 
     fn set_device_mute(&self, device_id: &str, muted: bool) -> Result<()> {
-        let _com = init_com()?;
-        let enumerator = get_device_enumerator()?;
-        let (kind, raw_id) = parse_device_target(device_id);
-        let flow = match kind {
-            DeviceTargetKind::Playback => eRender,
-            DeviceTargetKind::Recording => eCapture,
-        };
-
-        for (device, id) in enumerate_active_devices(&enumerator, flow)? {
-            if id == raw_id {
-                let endpoint = get_endpoint_volume(&device)?;
-                unsafe { endpoint.SetMute(muted, std::ptr::null()) }?;
-                return Ok(());
-            }
-        }
-
-        Err(anyhow!("Device not found"))
+        write_device(device_id, AudioWrite::Mute(muted))
     }
 
     fn set_default_device(&self, device_id: &str) -> Result<()> {
@@ -425,32 +297,120 @@ impl AudioBackend for WindowsAudioBackend {
     }
 
     fn set_session_mute(&self, session_id: &str, muted: bool) -> Result<()> {
-        let _com = init_com()?;
-        let enumerator = get_device_enumerator()?;
-        let (device_hint, target_id) = split_session_id(session_id);
-        let devices = enumerate_active_devices(&enumerator, eRender)?;
+        write_session(session_id, AudioWrite::Mute(muted))
+    }
+}
 
-        if let Some(device_id) = device_hint {
-            if let Some((device, _)) = devices.iter().find(|(_, id)| id == device_id) {
-                if set_session_mute_on_device(device, target_id, muted)? {
-                    return Ok(());
-                }
-            }
-            return Err(anyhow!("Session not found"));
+#[derive(Clone, Copy)]
+enum AudioWrite {
+    Volume(f32),
+    Mute(bool),
+}
+impl AudioWrite {
+    fn apply_endpoint(self, endpoint: &IAudioEndpointVolume) -> Result<()> {
+        unsafe {
+            match self {
+                Self::Volume(value) => endpoint.SetMasterVolumeLevelScalar(value, std::ptr::null()),
+                Self::Mute(muted) => endpoint.SetMute(muted, std::ptr::null()),
+            }?;
         }
-
-        let default_device = get_default_device_from(&enumerator)?;
-        if set_session_mute_on_device(&default_device, target_id, muted)? {
-            return Ok(());
+        Ok(())
+    }
+    fn apply_session(self, session: &ISimpleAudioVolume) -> Result<()> {
+        unsafe {
+            match self {
+                Self::Volume(value) => session.SetMasterVolume(value, std::ptr::null()),
+                Self::Mute(muted) => session.SetMute(muted, std::ptr::null()),
+            }?;
         }
+        Ok(())
+    }
+}
 
-        for (device, _device_id) in devices {
-            if set_session_mute_on_device(&device, target_id, muted)? {
+fn write_session(session_id: &str, write: AudioWrite) -> Result<()> {
+    let _com = init_com()?;
+    let enumerator = get_device_enumerator()?;
+    let (device_hint, target_id) = split_session_id(session_id);
+    let devices = enumerate_active_devices(&enumerator, eRender)?;
+
+    if let Some(device_id) = device_hint {
+        if let Some((device, _)) = devices.iter().find(|(_, id)| id == device_id) {
+            if write_session_on_device(device, target_id, write)? {
                 return Ok(());
             }
         }
+        return Err(anyhow!("Session not found"));
+    }
 
-        Err(anyhow!("Session not found"))
+    let default_device = get_default_device_from(&enumerator)?;
+    if write_session_on_device(&default_device, target_id, write)? {
+        return Ok(());
+    }
+
+    for (device, _device_id) in devices {
+        if write_session_on_device(&device, target_id, write)? {
+            return Ok(());
+        }
+    }
+
+    Err(anyhow!("Session not found"))
+}
+
+fn write_device(device_id: &str, write: AudioWrite) -> Result<()> {
+    let _com = init_com()?;
+    let enumerator = get_device_enumerator()?;
+    let (kind, raw_id) = parse_device_target(device_id);
+    let flow = match kind {
+        DeviceTargetKind::Playback => eRender,
+        DeviceTargetKind::Recording => eCapture,
+    };
+
+    for (device, id) in enumerate_active_devices(&enumerator, flow)? {
+        if id == raw_id {
+            let endpoint = get_endpoint_volume(&device)?;
+            write.apply_endpoint(&endpoint)?;
+            return Ok(());
+        }
+    }
+
+    Err(anyhow!("Device not found"))
+}
+
+fn write_focused_session(write: AudioWrite) -> Result<()> {
+    let _com = init_com()?;
+    let process_id = foreground_process_id().ok_or_else(|| anyhow!("No focused application"))?;
+    let process_identity = query_effective_process_identity_cached(process_id);
+    let enumerator = get_device_enumerator()?;
+    let mut updated = false;
+
+    for (device, _id) in enumerate_active_devices(&enumerator, eRender)? {
+        if write_session_for_process(&device, process_id, &process_identity, write)? {
+            updated = true;
+        }
+    }
+
+    if updated {
+        Ok(())
+    } else {
+        Err(anyhow!("Focused session not found"))
+    }
+}
+
+fn write_application(name: &str, write: AudioWrite) -> Result<()> {
+    let _com = init_com()?;
+    let enumerator = get_device_enumerator()?;
+    let mut updated = false;
+
+    for (device, _id) in enumerate_active_devices(&enumerator, eRender)? {
+        if write_session_by_name(&device, name, write)? {
+            updated = true;
+        }
+    }
+
+    if updated {
+        Ok(())
+    } else {
+        Err(anyhow!("Application not found"))
     }
 }
 
@@ -850,48 +810,15 @@ fn optional_identity_match(left: Option<&str>, right: Option<&str>) -> bool {
     }
 }
 
-fn set_session_volume_on_device(
-    device: &IMMDevice,
-    session_id: &str,
-    target_volume: f32,
-) -> Result<bool> {
-    let (updated, _) = visit_audio_sessions(device, |control2, simple, process_id| {
-        let id = session_identifier(control2, process_id)
-            .unwrap_or_else(|| format!("pid:{}", process_id));
-        if id == session_id {
-            unsafe { simple.SetMasterVolume(target_volume, std::ptr::null()) }?;
-            return Ok(SessionVisit::Break(()));
-        }
-        Ok(SessionVisit::Continue)
-    })?;
-    Ok(updated)
-}
-
-fn set_session_volume_for_process(
+fn write_session_for_process(
     device: &IMMDevice,
     process_id: u32,
     process_identity: &ProcessIdentity,
-    volume: f32,
+    write: AudioWrite,
 ) -> Result<bool> {
     let (updated, _) = visit_audio_sessions::<()>(device, |_, simple, session_process_id| {
         if session_matches_process(session_process_id, process_id, process_identity) {
-            unsafe { simple.SetMasterVolume(volume, std::ptr::null()) }?;
-            return Ok(SessionVisit::Updated);
-        }
-        Ok(SessionVisit::Continue)
-    })?;
-    Ok(updated)
-}
-
-fn set_session_mute_for_process(
-    device: &IMMDevice,
-    process_id: u32,
-    process_identity: &ProcessIdentity,
-    muted: bool,
-) -> Result<bool> {
-    let (updated, _) = visit_audio_sessions::<()>(device, |_, simple, session_process_id| {
-        if session_matches_process(session_process_id, process_id, process_identity) {
-            unsafe { simple.SetMute(muted, std::ptr::null()) }?;
+            write.apply_session(simple)?;
             return Ok(SessionVisit::Updated);
         }
         Ok(SessionVisit::Continue)
@@ -960,23 +887,16 @@ fn audio_session_matches_application_name(
     }
 }
 
-fn set_session_volume_by_name(device: &IMMDevice, name: &str, volume: f32) -> Result<bool> {
-    let (updated, _) = visit_audio_sessions::<()>(device, |control, simple, process_id| {
-        if audio_session_matches_application_name(control, process_id, name) {
-            unsafe { simple.SetMasterVolume(volume, std::ptr::null()) }?;
-            return Ok(SessionVisit::Updated);
-        }
-        Ok(SessionVisit::Continue)
-    })?;
-    Ok(updated)
-}
-
-fn set_session_mute_on_device(device: &IMMDevice, session_id: &str, muted: bool) -> Result<bool> {
+fn write_session_on_device(
+    device: &IMMDevice,
+    session_id: &str,
+    write: AudioWrite,
+) -> Result<bool> {
     let (updated, _) = visit_audio_sessions(device, |control, simple, process_id| {
         let id = session_identifier(control, process_id)
             .unwrap_or_else(|| format!("pid:{}", process_id));
         if id == session_id {
-            unsafe { simple.SetMute(muted, std::ptr::null()) }?;
+            write.apply_session(simple)?;
             return Ok(SessionVisit::Break(()));
         }
         Ok(SessionVisit::Continue)
@@ -984,10 +904,10 @@ fn set_session_mute_on_device(device: &IMMDevice, session_id: &str, muted: bool)
     Ok(updated)
 }
 
-fn set_session_mute_by_name(device: &IMMDevice, name: &str, muted: bool) -> Result<bool> {
+fn write_session_by_name(device: &IMMDevice, name: &str, write: AudioWrite) -> Result<bool> {
     let (updated, _) = visit_audio_sessions::<()>(device, |control, simple, process_id| {
         if audio_session_matches_application_name(control, process_id, name) {
-            unsafe { simple.SetMute(muted, std::ptr::null()) }?;
+            write.apply_session(simple)?;
             return Ok(SessionVisit::Updated);
         }
         Ok(SessionVisit::Continue)

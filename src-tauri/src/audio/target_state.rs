@@ -78,20 +78,11 @@ pub(crate) fn target_snapshot(
         model::BindingTarget::Session { session_id } => {
             from_session(sessions.iter().find(|session| session.id == *session_id))
         }
-        model::BindingTarget::Application { name, .. } => {
-            from_session(sessions.iter().find(|session| {
-                application_name_matches(
-                    name,
-                    ApplicationMatchInfo {
-                        process_path: session.process_path.as_deref(),
-                        process_name: session.process_name.as_deref(),
-                        display_name: Some(session.display_name.as_str()),
-                        application_key: session.application_key.as_deref(),
-                        ..Default::default()
-                    },
-                )
-            }))
-        }
+        model::BindingTarget::Application { name, .. } => from_session(
+            sessions
+                .iter()
+                .find(|session| session_matches_application(session, name)),
+        ),
         model::BindingTarget::Device { device_id } => {
             let (kind, raw_id) = parse_device_target(device_id);
             match kind {
@@ -105,4 +96,17 @@ pub(crate) fn target_snapshot(
         }
         _ => TargetSnapshot::default(),
     }
+}
+
+pub(crate) fn session_matches_application(session: &model::SessionInfo, name: &str) -> bool {
+    application_name_matches(
+        name,
+        ApplicationMatchInfo {
+            process_path: session.process_path.as_deref(),
+            process_name: session.process_name.as_deref(),
+            display_name: Some(session.display_name.as_str()),
+            application_key: session.application_key.as_deref(),
+            ..Default::default()
+        },
+    )
 }

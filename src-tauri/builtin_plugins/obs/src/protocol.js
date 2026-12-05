@@ -1,3 +1,5 @@
+import { integrationTarget } from "../../../plugin_sources/shared/catalog.js";
+import { renderConnectionStatus } from "../../../plugin_sources/shared/connection_ui.js";
 import { sleep, clamp01 } from "../../../plugin_sources/shared/runtime.js";
 export { sleep, clamp01 };
 
@@ -10,12 +12,6 @@ export const FEEDBACK_INTENT_MATCH_EPSILON = 0.02;
 export const VOLUME_WRITE_INTERVAL_MS = 16;
 
 export const VOLUME_WRITE_EPSILON = 0.002;
-
-export const RECONNECT_INITIAL_DELAY_MS = 1000;
-
-export const RECONNECT_MAX_DELAY_MS = 15000;
-
-export const RECONNECT_IDLE_DELAY_MS = 5000;
 
 export function rememberLocalMuteIntent(intents, inputName, muted, now = Date.now()) {
   if (!intents || !inputName) return;
@@ -97,17 +93,11 @@ export function normalizeSourceFilters(filters) {
 }
 
 export function makeSourceFilterToggleTarget(sourceName, filterName) {
-  return {
-    Integration: {
-      integration_id: "obs",
-      kind: "source_filter",
-      data: {
-        source_name: String(sourceName),
-        filter_name: String(filterName),
-        action_kind: "stateful",
-      },
-    },
-  };
+  return integrationTarget("obs", "source_filter", {
+    source_name: String(sourceName),
+    filter_name: String(filterName),
+    action_kind: "stateful",
+  });
 }
 
 export function makeSourceFilterTargetOption(sourceName, filterName, iconDataUrl = null) {
@@ -162,34 +152,9 @@ export const ui = {
 };
 
 export function setStatus(connected, detail = "", opts = null) {
-  const textEl = ui.statusText;
-  const dotEl = ui.statusDot;
-  const btn = ui.connectBtn;
-  const connecting = opts && typeof opts === "object" ? Boolean(opts.connecting) : false;
-  const disconnectedByUser = opts && typeof opts === "object" ? Boolean(opts.disconnectedByUser) : false;
-  if (textEl) {
-    textEl.textContent = connected ? detail || "Connected" : detail || "Not connected";
-  }
-  if (dotEl) {
-    dotEl.classList.toggle("connected", Boolean(connected));
-    dotEl.classList.toggle("connecting", !connected && connecting);
-    dotEl.classList.toggle("error", !connected && !connecting && !disconnectedByUser);
-  }
-
-  if (btn) {
-    if (connecting) {
-      btn.disabled = true;
-      btn.classList.add("disabled");
-      btn.classList.remove("danger");
-      btn.textContent = "Connecting...";
-      return;
-    }
-
-    btn.disabled = false;
-    btn.classList.remove("disabled");
-    btn.classList.toggle("danger", Boolean(connected));
-    btn.textContent = connected ? "Disconnect" : "Connect";
-  }
+  const connecting = Boolean(opts && typeof opts === "object" && opts.connecting);
+  const disconnectedByUser = Boolean(opts && typeof opts === "object" && opts.disconnectedByUser);
+  renderConnectionStatus(ui, connected, detail, connecting, disconnectedByUser);
 }
 
 export async function sha256Base64(text) {

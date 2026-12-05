@@ -1,153 +1,51 @@
 import { createMacroTree } from "./macro_tree.js";
 import { createMacroConfig } from "./macro_config.js";
 import { createMacroDrag } from "./macro_drag.js";
-
 import { createMacroCards } from "./macro_cards.js";
 import { createMacroActionProperties } from "./macro_action_properties.js";
 import { createMacroProperties } from "./macro_properties.js";
 import { createMacroEditor } from "./macro_editor.js";
 
-/** macro workspace workflow. */
-export function createMacroWorkspace({
-  buildTarget,
-  elements,
-  getConfigBinding,
-  lifetime,
-  macroState,
-  renderConfigModal,
-  renderConfigPreview,
-  resolveTargetDisplay,
-  startHotkeyLearn,
-  t,
-}) {
-  const {
-    macroActionTitle,
-    macroTargetTitle,
-    macroWaitDurationLabel,
-    macroActionCountLabel,
-    macroPathKey,
-    macroPathsEqual,
-    macroPathForFirstStep,
-    normalizeMacroSelectedPath,
-    getMacroStepAtPath,
-    scrollSelectedMacroStepIntoView,
-    findMacroPathForStep,
-    macroStepOrdinalLabel,
-    createBindingConfigButton,
-    wireMacroButton,
-  } = createMacroTree({
-    elements,
-    macroState,
-    resolveTargetDisplay,
-    t,
+export function createMacroWorkspace(dependencies) {
+  const tree = createMacroTree(dependencies);
+  const renderMacroEditor = (...args) => editor.renderMacroEditor(...args);
+  const config = createMacroConfig({ ...dependencies, ...tree, renderMacroEditor });
+  const drag = createMacroDrag({ ...dependencies, ...tree, updateMacroDraft: config.updateMacroDraft });
+  const cards = createMacroCards({
+    ...dependencies,
+    ...tree,
+    createMacroDragHandle: drag.createMacroDragHandle,
+    renderMacroEditor,
+    updateMacroDraft: config.updateMacroDraft,
   });
-
-  const {
-    ensureMacroConfigDom,
-    updateMacroDraft,
-    commitMacroDraftEdit,
-    setMacroActionTargetFromTargetSelect,
-    applyMacroActionOptionToStep,
-    buildMacroStateSelect,
-  } = createMacroConfig({
-    lifetime,
-    createBindingConfigButton,
-    elements,
-    getConfigBinding,
-    macroPathForFirstStep,
-    macroState,
-    normalizeMacroSelectedPath,
-    renderConfigModal,
-    renderConfigPreview,
-    renderMacroEditor: (...args) => renderMacroEditor(...args),
-    t,
-    wireMacroButton,
+  const actionProperties = createMacroActionProperties({
+    ...dependencies,
+    ...tree,
+    ...config,
+    renderMacroEditor,
   });
-
-  const { cancelMacroDrag, endMacroDrag, updateMacroDrag, createMacroDragHandle } = createMacroDrag({
-    elements,
-    findMacroPathForStep,
-    getConfigBinding,
-    getMacroStepAtPath,
-    macroState,
-    updateMacroDraft,
+  const properties = createMacroProperties({
+    ...dependencies,
+    ...tree,
+    ...cards,
+    ...actionProperties,
+    commitMacroDraftEdit: config.commitMacroDraftEdit,
+    updateMacroDraft: config.updateMacroDraft,
+    renderMacroEditor,
   });
-
-  const {
-    macroSelectablePaths,
-    macroPathListIndex,
-    macroStepTitle,
-    macroIconSvg,
-    createMacroIconButton,
-    renderMacroStepCard,
-  } = createMacroCards({
-    createMacroDragHandle,
-    elements,
-    macroActionCountLabel,
-    macroActionTitle,
-    macroPathKey,
-    macroPathsEqual,
-    macroState,
-    macroStepOrdinalLabel,
-    macroTargetTitle,
-    macroWaitDurationLabel,
-    renderMacroEditor: (...args) => renderMacroEditor(...args),
-    t,
-    updateMacroDraft,
-  });
-
-  const { createMacroField, renderMacroActionProperties } = createMacroActionProperties({
-    applyMacroActionOptionToStep,
-    buildMacroStateSelect,
-    buildTarget,
-    commitMacroDraftEdit,
-    createBindingConfigButton,
-    macroActionTitle,
-    macroStepOrdinalLabel,
-    renderMacroEditor: (...args) => renderMacroEditor(...args),
-    setMacroActionTargetFromTargetSelect,
-    startHotkeyLearn,
-    t,
-  });
-
-  const { renderMacroProperties } = createMacroProperties({
-    commitMacroDraftEdit,
-    createBindingConfigButton,
-    createMacroField,
-    createMacroIconButton,
-    getMacroStepAtPath,
-    macroIconSvg,
-    macroPathListIndex,
-    macroSelectablePaths,
-    macroState,
-    macroStepOrdinalLabel,
-    macroStepTitle,
-    normalizeMacroSelectedPath,
-    renderMacroActionProperties,
-    renderMacroEditor: (...args) => renderMacroEditor(...args),
-    t,
-    updateMacroDraft,
-  });
-
-  const { renderMacroEditor } = createMacroEditor({
-    createBindingConfigButton,
-    elements,
-    macroPathForFirstStep,
-    macroState,
-    normalizeMacroSelectedPath,
-    renderConfigPreview,
-    renderMacroProperties,
-    renderMacroStepCard,
-    scrollSelectedMacroStepIntoView,
-    t,
-    updateMacroDraft,
+  const editor = createMacroEditor({
+    ...dependencies,
+    ...tree,
+    ...config,
+    renderMacroProperties: properties.renderMacroProperties,
+    renderMacroStepCard: cards.renderMacroStepCard,
   });
   return {
-    macroPathForFirstStep,
-    ensureMacroConfigDom,
-    cancelMacroDrag,
-    endMacroDrag,
-    updateMacroDrag,
-    renderMacroEditor,
+    macroPathForFirstStep: tree.macroPathForFirstStep,
+    ensureMacroConfigDom: config.ensureMacroConfigDom,
+    cancelMacroDrag: drag.cancelMacroDrag,
+    endMacroDrag: drag.endMacroDrag,
+    updateMacroDrag: drag.updateMacroDrag,
+    renderMacroEditor: editor.renderMacroEditor,
   };
 }

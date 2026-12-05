@@ -1,26 +1,9 @@
 use crate::bindings::BindingKey;
-use crate::model::{Binding, MidiMessageType, Profile};
+use crate::model::{Binding, MidiControl, Profile};
 use std::collections::HashMap;
 use std::ops::Deref;
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct ControlKey {
-    channel: u8,
-    controller: u8,
-    msg_type: MidiMessageType,
-}
-
-impl From<&Binding> for ControlKey {
-    fn from(binding: &Binding) -> Self {
-        Self {
-            channel: binding.control.channel,
-            controller: binding.control.controller,
-            msg_type: binding.control.msg_type.clone(),
-        }
-    }
-}
-
-impl From<&BindingKey> for ControlKey {
+impl From<&BindingKey> for MidiControl {
     fn from(key: &BindingKey) -> Self {
         Self {
             channel: key.channel,
@@ -39,7 +22,7 @@ impl From<&BindingKey> for ControlKey {
 pub(crate) struct ProfileSnapshot {
     profile: Profile,
     exact_bindings: HashMap<BindingKey, usize>,
-    fallback_bindings: HashMap<ControlKey, Option<usize>>,
+    fallback_bindings: HashMap<MidiControl, Option<usize>>,
     allow_single_device_fallback: bool,
 }
 
@@ -52,7 +35,7 @@ impl ProfileSnapshot {
                 .entry(BindingKey::from_binding(binding))
                 .or_insert(index);
             fallback_bindings
-                .entry(ControlKey::from(binding))
+                .entry(binding.control.clone())
                 .and_modify(|candidate| *candidate = None)
                 .or_insert(Some(index));
         }
@@ -83,7 +66,7 @@ impl ProfileSnapshot {
         }
         let index = self
             .fallback_bindings
-            .get(&ControlKey::from(key))?
+            .get(&MidiControl::from(key))?
             .as_ref()?;
         self.profile.bindings.get(*index)
     }

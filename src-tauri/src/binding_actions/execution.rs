@@ -61,10 +61,9 @@ pub fn execute_local_target_action(
     let value = value.clamp(0.0, 1.0);
     let muted = value > 0.5;
     let result = match (action, target) {
-        (model::BindingAction::Volume, BindingTarget::Master) => state
-            .audio
-            .set_master_volume(value)
-            .map_err(|err| err.to_string()),
+        (model::BindingAction::Volume, BindingTarget::Master) => {
+            state.audio.set_master_volume(value)
+        }
         (model::BindingAction::Volume, BindingTarget::Focus) => {
             if state.apply_focus_volume_with_retry(binding_id, value) {
                 Ok(())
@@ -76,50 +75,40 @@ pub fn execute_local_target_action(
         }
         (model::BindingAction::Volume, BindingTarget::MonitorBrightness { monitor_id, .. }) => {
             crate::monitor_brightness::set_monitor_brightness(monitor_id.as_deref(), value)
+                .map_err(anyhow::Error::msg)
         }
-        (model::BindingAction::Volume, BindingTarget::Session { session_id }) => state
-            .audio
-            .set_session_volume(session_id, value)
-            .map_err(|err| err.to_string()),
-        (model::BindingAction::Volume, BindingTarget::Application { name, .. }) => state
-            .audio
-            .set_application_volume(name, value)
-            .map_err(|err| err.to_string()),
-        (model::BindingAction::Volume, BindingTarget::Device { device_id }) => state
-            .audio
-            .set_device_volume(device_id, value)
-            .map_err(|err| err.to_string()),
-        (model::BindingAction::ToggleMute, BindingTarget::Master) => state
-            .audio
-            .set_master_mute(muted)
-            .map_err(|err| err.to_string()),
+        (model::BindingAction::Volume, BindingTarget::Session { session_id }) => {
+            state.audio.set_session_volume(session_id, value)
+        }
+        (model::BindingAction::Volume, BindingTarget::Application { name, .. }) => {
+            state.audio.set_application_volume(name, value)
+        }
+        (model::BindingAction::Volume, BindingTarget::Device { device_id }) => {
+            state.audio.set_device_volume(device_id, value)
+        }
+        (model::BindingAction::ToggleMute, BindingTarget::Master) => {
+            state.audio.set_master_mute(muted)
+        }
         (model::BindingAction::ToggleMute, BindingTarget::Focus) => {
             if state.audio.focused_session().ok().flatten().is_none() {
                 #[cfg(feature = "perf-audit")]
                 crate::perf_audit::record_local_target_result(false);
                 return false;
             }
-            state
-                .audio
-                .set_focused_session_mute(muted)
-                .map_err(|err| err.to_string())
+            state.audio.set_focused_session_mute(muted)
         }
-        (model::BindingAction::ToggleMute, BindingTarget::Session { session_id }) => state
-            .audio
-            .set_session_mute(session_id, muted)
-            .map_err(|err| err.to_string()),
-        (model::BindingAction::ToggleMute, BindingTarget::Application { name, .. }) => state
-            .audio
-            .set_application_mute(name, muted)
-            .map_err(|err| err.to_string()),
-        (model::BindingAction::ToggleMute, BindingTarget::Device { device_id }) => state
-            .audio
-            .set_device_mute(device_id, muted)
-            .map_err(|err| err.to_string()),
-        (model::BindingAction::SetDefaultDevice, BindingTarget::Device { device_id }) => state
-            .audio
-            .set_default_device(device_id)
-            .map_err(|err| err.to_string()),
+        (model::BindingAction::ToggleMute, BindingTarget::Session { session_id }) => {
+            state.audio.set_session_mute(session_id, muted)
+        }
+        (model::BindingAction::ToggleMute, BindingTarget::Application { name, .. }) => {
+            state.audio.set_application_mute(name, muted)
+        }
+        (model::BindingAction::ToggleMute, BindingTarget::Device { device_id }) => {
+            state.audio.set_device_mute(device_id, muted)
+        }
+        (model::BindingAction::SetDefaultDevice, BindingTarget::Device { device_id }) => {
+            state.audio.set_default_device(device_id)
+        }
         _ => return false,
     };
 

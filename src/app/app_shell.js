@@ -1,14 +1,11 @@
 export function createAppShell({
   appShell,
   sidebarNav,
-  sidebarCollapseToggle,
   appPages,
   appNavItems,
-  storageKey = "sidebarCollapsed",
   preparePage,
 }) {
   let sidebarNavIndicatorRaf = 0;
-  let sidebarNavIndicatorSettleTimeout = 0;
   const busyReasons = new Set();
 
   function setInteractionBusy(reason, busy) {
@@ -18,14 +15,6 @@ export function createAppShell({
       appShell.inert = busyReasons.size > 0;
       if (appShell.inert) appShell.setAttribute("aria-busy", "true");
       else appShell.removeAttribute("aria-busy");
-    }
-  }
-
-  function loadSidebarCollapsed() {
-    try {
-      return localStorage.getItem(storageKey) === "true";
-    } catch {
-      return false;
     }
   }
 
@@ -47,8 +36,7 @@ export function createAppShell({
     indicator.style.opacity = "1";
   }
 
-  function scheduleSidebarNavIndicatorSync(options = {}) {
-    const settle = Boolean(options && options.settle);
+  function scheduleSidebarNavIndicatorSync() {
     if (sidebarNavIndicatorRaf) {
       cancelAnimationFrame(sidebarNavIndicatorRaf);
     }
@@ -56,43 +44,6 @@ export function createAppShell({
       sidebarNavIndicatorRaf = 0;
       syncSidebarNavIndicator();
     });
-    if (settle) {
-      if (sidebarNavIndicatorSettleTimeout) {
-        clearTimeout(sidebarNavIndicatorSettleTimeout);
-      }
-      sidebarNavIndicatorSettleTimeout = window.setTimeout(() => {
-        sidebarNavIndicatorSettleTimeout = 0;
-        if (sidebarNavIndicatorRaf) {
-          cancelAnimationFrame(sidebarNavIndicatorRaf);
-        }
-        sidebarNavIndicatorRaf = requestAnimationFrame(() => {
-          sidebarNavIndicatorRaf = 0;
-          syncSidebarNavIndicator();
-        });
-      }, 220);
-    }
-  }
-
-  function applySidebarCollapsed(collapsed) {
-    const isCollapsed = Boolean(collapsed);
-    appShell?.classList?.toggle?.("sidebar-collapsed", isCollapsed);
-    if (!sidebarCollapseToggle) return;
-    const label = isCollapsed ? "Expand sidebar" : "Collapse sidebar";
-    sidebarCollapseToggle.setAttribute("aria-label", label);
-    sidebarCollapseToggle.setAttribute("aria-pressed", String(isCollapsed));
-    sidebarCollapseToggle.setAttribute("title", label);
-    sidebarCollapseToggle.title = label;
-    scheduleSidebarNavIndicatorSync({ settle: true });
-  }
-
-  function toggleSidebarCollapsed() {
-    const next = !appShell?.classList?.contains?.("sidebar-collapsed");
-    applySidebarCollapsed(next);
-    try {
-      localStorage.setItem(storageKey, String(next));
-    } catch {
-      // ignore storage failures
-    }
   }
 
   async function switchAppPage(page) {
@@ -121,9 +72,6 @@ export function createAppShell({
 
   return {
     setInteractionBusy,
-    loadSidebarCollapsed,
-    applySidebarCollapsed,
-    toggleSidebarCollapsed,
     scheduleSidebarNavIndicatorSync,
     switchAppPage,
   };

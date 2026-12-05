@@ -6,7 +6,6 @@
   gap: 10px;
 }
 
-
 .plugins-manager-header .connection-name {
   font-weight: 550;
 }
@@ -27,7 +26,6 @@
 }
 
 .plugins-manager-add:hover {
-  background: #e7eaf4;
   color: #2b2d42;
 }
 
@@ -42,7 +40,6 @@
 
 .plugins-manager-status {
   font-size: 12px;
-  color: #5c6280;
 }
 
 .plugins-manager-status.hidden {
@@ -57,10 +54,8 @@
   color: #b3392f;
 }
 
-
 .plugins-manager-loading {
   font-size: 12px;
-  color: #5c6280;
   padding: 10px 0;
 }
 
@@ -77,7 +72,6 @@
   gap: 10px;
 }
 
-
 .plugins-store-search {
   flex: 1;
   padding: 8px 10px;
@@ -88,7 +82,6 @@
 
 .plugins-store-status {
   font-size: 12px;
-  color: #5c6280;
 }
 
 .plugins-store-status.hidden {
@@ -116,7 +109,6 @@
   border: 1px solid #e2e5f2;
   border-radius: 12px;
   padding: 10px 12px;
-  background: #fafbff;
 }
 
 .plugins-store-row-text {
@@ -128,7 +120,6 @@
 
 .plugins-store-row-name {
   font-weight: 650;
-  color: #2b2d42;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -136,7 +127,6 @@
 
 .plugins-store-row-meta {
   font-size: 12px;
-  color: #6b6f80;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -144,7 +134,6 @@
 
 .plugins-store-row-desc {
   font-size: 12px;
-  color: #5c6280;
   line-height: 1.4;
 }
 
@@ -156,7 +145,6 @@
 
 .plugins-store-empty {
   font-size: 12px;
-  color: #5c6280;
   padding: 10px 0;
 }
 
@@ -174,7 +162,6 @@
   border: 1px solid #e2e5f2;
   border-radius: 12px;
   padding: 9px 11px;
-  background: #fafbff;
 }
 
 .plugins-manager-row-left {
@@ -193,7 +180,6 @@
 
 .plugins-manager-row-name {
   font-weight: 600;
-  color: #2b2d42;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -201,7 +187,6 @@
 
 .plugins-manager-row-meta {
   font-size: 12px;
-  color: #6b6f80;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -227,13 +212,7 @@
   line-height: 1;
   border-radius: 10px;
 
-  background: #fbeaea;
-  color: #b3392f;
   border: 1px solid #f2c2be;
-}
-
-.plugins-manager-uninstall:hover {
-  background: #f7d8d5;
 }
 
 .plugins-manager-uninstall:active {
@@ -262,7 +241,6 @@
   width: 44px;
   height: 24px;
   border-radius: 999px;
-  background: #e2e5f2;
   border: 1px solid #ccd1e0;
   transition: background 0.15s ease, border-color 0.15s ease;
 }
@@ -279,11 +257,6 @@
   box-shadow: 0 2px 8px rgba(26, 28, 44, 0.18);
   transform: translateY(-50%);
   transition: transform 0.15s ease;
-}
-
-.plugins-toggle input:checked + .plugins-toggle-ui {
-  background: #2b2d42;
-  border-color: #2b2d42;
 }
 
 .plugins-toggle input:checked + .plugins-toggle-ui::after {
@@ -388,8 +361,6 @@
   margin-top: 22px;
   padding: 10px 32px;
   border-radius: 8px;
-  background: #2b2d42;
-  color: #fff;
   font-weight: 600;
   font-size: 14px;
   border: none;
@@ -400,22 +371,12 @@
 }
 
 .connection-button:hover {
-  background: #1a1c2c;
   transform: translateY(-1px);
   box-shadow: 0 4px 12px rgba(26, 28, 44, 0.15);
 }
 
 .connection-button:active {
   transform: translateY(0);
-}
-
-.connection-button.danger {
-  background: #e74c3c;
-  color: #fff;
-}
-
-.connection-button.danger:hover {
-  background: #c0392b;
 }
 
 /* Connected buttons should be disabled/greyed out (not red). */
@@ -517,7 +478,6 @@
 .connection-placeholder p {
   font-size: 14px;
   line-height: 1.5;
-  color: #5c6280;
   max-width: 400px;
   margin: 0 0 16px;
 }

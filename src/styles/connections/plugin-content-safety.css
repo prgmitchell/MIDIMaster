@@ -2,10 +2,7 @@
 body[data-theme] #plugins-page .connection-tab,
 body[data-theme] #plugins-page .connection-content-wrapper,
 body[data-theme] #plugins-page .connection-settings,
-body[data-theme] #plugins-page .connection-grid {
-  color: var(--text-primary);
-}
-
+body[data-theme] #plugins-page .connection-grid,
 body[data-theme] #plugins-page .plugins-custom-content {
   color: var(--text-primary);
 }
@@ -236,10 +233,6 @@ body[data-theme] #plugins-page .hue-setup-card .hue-bridge-row {
   width: min(320px, 100%) !important;
   max-width: min(320px, 100%) !important;
   box-sizing: border-box;
-}
-
-body[data-theme] #plugins-page .hue-setup-card [data-role="manual-ip-row"] input,
-body[data-theme] #plugins-page .hue-setup-card .hue-bridge-row {
   min-height: 30px !important;
   padding: 6px 10px !important;
   border-radius: 6px;

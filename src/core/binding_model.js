@@ -126,6 +126,17 @@ function normalizeMidiMapping(raw, { indicator = false, allowPitchBendIndicator 
   };
 }
 
+export function normalizeBindingIndicator(raw, isFader, { coerceType = false } = {}) {
+  // Editable drafts display an unsupported indicator type as CC; persisted inputs use strict validation.
+  if (coerceType && raw && typeof raw === "object") {
+    const type = raw.msg_type;
+    if (type !== "Note" && !(isFader && type === "PitchBend")) raw = { ...raw, msg_type: "ControlChange" };
+  }
+  const mapping = normalizeMidiMapping(raw, { indicator: true, allowPitchBendIndicator: isFader });
+  if (mapping && isFader) mapping.control_kind = "Continuous";
+  return mapping;
+}
+
 export function bindingLooksLikeButton(binding) {
   const controlKind = normalizeControlKind(binding?.control_kind);
   if (controlKind === "Button") return true;
@@ -461,14 +472,7 @@ export function normalizeBinding(binding) {
       }))
       .filter((item) => item.control);
   }
-  const indicatorIsFeedbackOutput = !bindingLooksLikeButton(out);
-  out.indicator_control = normalizeMidiMapping(out.indicator_control, {
-    indicator: true,
-    allowPitchBendIndicator: indicatorIsFeedbackOutput,
-  });
-  if (out.indicator_control && indicatorIsFeedbackOutput) {
-    out.indicator_control.control_kind = "Continuous";
-  }
+  out.indicator_control = normalizeBindingIndicator(out.indicator_control, !bindingLooksLikeButton(out));
   if (out.assign_mode !== "Replace" && out.assign_mode !== "Clear") out.assign_mode = "Add";
   normalizeButtonLightFields(out);
   delete out.toggle_mute_light_mode;
@@ -520,10 +524,6 @@ export function normalizeSoundboardMapping(raw) {
     send_to_monitor: sendToMonitor,
     send_to_virtual_mic: sendToVirtualMic,
   };
-}
-
-export function normalizeButtonLightMode(raw) {
-  return raw === "MappedWhenAssigned" ? "MappedWhenAssigned" : "Activity";
 }
 
 export function normalizeButtonLightBehavior(raw) {

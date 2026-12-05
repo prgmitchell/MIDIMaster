@@ -4,7 +4,7 @@ import { parseEventPayload } from "../event_payload.js";
 import { t } from "../i18n.js";
 import { fromOsdSettings } from "../../core/osd_settings.js";
 import { createSoloController } from "./solo.js";
-import { setBindingTargets, getBindingTargets, getPrimaryBindingTarget } from "../../core/binding_model.js";
+import { setBindingTargets, getBindingTargets } from "../../core/binding_model.js";
 
 /** backend events workflow. */
 export function createBackendEvents({
@@ -134,9 +134,6 @@ export function createBackendEvents({
       if (muteButton) {
         setInlineMuteButtonState(muteButton, Boolean(payload.muted));
       }
-      const binding = profileState.bindings.find((b) => b && b.id === payload.binding_id);
-      if (!binding) return;
-      const primaryTarget = getPrimaryBindingTarget(binding);
     });
 
     await eventSubscriptions.subscribe("midi_event", (event) => {

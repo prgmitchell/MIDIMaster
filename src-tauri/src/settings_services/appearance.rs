@@ -1,7 +1,8 @@
 use super::*;
 
+#[tauri::command]
 pub fn update_appearance_settings(
-    state: &AppState,
+    state: State<'_, AppState>,
     appearance: AppAppearanceSettings,
 ) -> Result<AppAppearanceSettings, String> {
     let normalized = normalize_appearance_settings(appearance)?;
@@ -15,15 +16,16 @@ pub fn update_appearance_settings(
         ),
     );
 
-    let updated = persist_app_settings_update(state, |settings| {
+    let updated = persist_app_settings_update(&state, |settings| {
         settings.ui_theme = legacy_theme_for_appearance(&normalized);
         settings.appearance = normalized.clone();
     })?;
     Ok(updated.appearance)
 }
 
+#[tauri::command]
 pub fn update_fader_curve_presets(
-    state: &AppState,
+    state: State<'_, AppState>,
     presets: Vec<FaderCurvePreset>,
 ) -> Result<Vec<FaderCurvePreset>, String> {
     let normalized = normalize_fader_curve_presets(presets);
@@ -33,12 +35,13 @@ pub fn update_fader_curve_presets(
         &format!("preset_count={}", normalized.len()),
     );
 
-    persist_app_settings_update(state, |settings| {
+    persist_app_settings_update(&state, |settings| {
         settings.fader_curve_presets = normalized.clone();
     })?;
     Ok(normalized)
 }
 
+#[tauri::command]
 pub fn export_appearance_theme(theme: AppearanceTheme) -> Result<Option<String>, String> {
     let theme = normalize_appearance_theme(theme)?;
     let file_name = format!("{}.json", safe_file_stem(&theme.name));
@@ -60,7 +63,10 @@ pub fn export_appearance_theme(theme: AppearanceTheme) -> Result<Option<String>,
     Ok(Some(path.display().to_string()))
 }
 
-pub fn import_appearance_theme(state: &AppState) -> Result<Option<AppAppearanceSettings>, String> {
+#[tauri::command]
+pub fn import_appearance_theme(
+    state: State<'_, AppState>,
+) -> Result<Option<AppAppearanceSettings>, String> {
     let Some(path) = crate::file_dialog::pick(rfd::FileDialog::new().add_filter("JSON", &["json"]))
     else {
         return Ok(None);

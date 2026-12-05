@@ -1,15 +1,14 @@
+import { buttonEvent } from "../../../plugin_sources/shared/runtime.js";
 import { clamp01, rememberLocalMuteIntent, forgetLocalMuteIntent, sleep } from "./protocol.js";
 
 /** actions workflow. */
 export function createActions({
   applyObsVolumeBatch,
-  buttonEvent,
+  feedback,
   ctx,
   localMuteIntentByInput,
   obsActionKind,
-  readStatefulActionValue,
   request,
-  setMomentaryFeedback,
   state,
   statefulActionFeedback,
 }) {
@@ -18,8 +17,6 @@ export function createActions({
     const action = payload?.action;
     const value = payload?.value;
     const isPrimaryTarget = payload?.is_primary_target !== false;
-    const targetIndex = Number(payload?.target_index ?? 0);
-    const targetCount = Number(payload?.target_count ?? 1);
     const target = payload?.target || {};
     const kind = target.kind;
     const data = target.data || {};
@@ -30,19 +27,7 @@ export function createActions({
       const inputName = data.input_name;
       if (!inputName) return;
       if (action === "Volume") {
-        applyObsVolumeBatch({
-          binding_id: bindingId,
-          action,
-          value,
-          targets: [
-            {
-              target,
-              target_index: targetIndex,
-              target_count: targetCount,
-              is_primary_target: isPrimaryTarget,
-            },
-          ],
-        });
+        applyObsVolumeBatch(payload, [{ target, is_primary_target: isPrimaryTarget }]);
       } else if (action === "ToggleMute") {
         const muted = clamp01(value) > 0.5;
         rememberLocalMuteIntent(localMuteIntentByInput, inputName, muted);
@@ -70,10 +55,10 @@ export function createActions({
         if (eventKind !== "press") return;
       } else {
         if (eventKind === "release") {
-          await setMomentaryFeedback(bindingId, action, false);
+          await feedback.setMomentaryFeedback(bindingId, action, false);
           return;
         }
-        await setMomentaryFeedback(bindingId, action, true);
+        await feedback.setMomentaryFeedback(bindingId, action, true);
       }
       const map = {
         StartRecord: "StartRecord",
@@ -99,7 +84,7 @@ export function createActions({
         if (expectedState == null) {
           await sleep(120);
         }
-        const active = expectedState == null ? await readStatefulActionValue(a) : expectedState;
+        const active = expectedState == null ? await feedback.readStatefulActionValue(a) : expectedState;
         const previous = bindingId ? statefulActionFeedback.get(bindingId) : undefined;
         const feedbackValue = active == null ? !Boolean(previous) : active;
         if (bindingId) statefulActionFeedback.set(bindingId, feedbackValue);
@@ -111,10 +96,10 @@ export function createActions({
     if (kind === "scene") {
       const eventKind = buttonEvent(payload);
       if (eventKind === "release") {
-        await setMomentaryFeedback(bindingId, action, false);
+        await feedback.setMomentaryFeedback(bindingId, action, false);
         return;
       }
-      await setMomentaryFeedback(bindingId, action, true);
+      await feedback.setMomentaryFeedback(bindingId, action, true);
       const sceneName = data.scene_name;
       if (!sceneName) return;
       await request("SetCurrentProgramScene", { sceneName });
@@ -159,10 +144,10 @@ export function createActions({
     if (kind === "media") {
       const eventKind = buttonEvent(payload);
       if (eventKind === "release") {
-        await setMomentaryFeedback(bindingId, action, false);
+        await feedback.setMomentaryFeedback(bindingId, action, false);
         return;
       }
-      await setMomentaryFeedback(bindingId, action, true);
+      await feedback.setMomentaryFeedback(bindingId, action, true);
       const inputName = data.source_name;
       const mediaAction = data.action;
       if (!inputName || !mediaAction) return;

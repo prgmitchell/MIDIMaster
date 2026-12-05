@@ -291,13 +291,10 @@
   min-height: 94px;
   border-radius: 12px;
   border: 1px solid rgba(124, 151, 194, 0.18);
-  background: linear-gradient(180deg, rgba(15, 23, 34, 0.88), rgba(18, 28, 42, 0.78));
-  color: #dfe9fb;
   text-align: left;
 }
 
 .binding-config-curve-card.is-selected {
-  border-color: color-mix(in srgb, var(--accent, #53b2ff) 86%, transparent);
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--accent, #53b2ff) 32%, transparent),
     inset 0 0 0 1px color-mix(in srgb, var(--accent, #53b2ff) 18%, transparent);
@@ -342,17 +339,9 @@
   height: 100%;
 }
 
-.binding-config-curve-card-visual path {
-  fill: none;
-  stroke: var(--accent, #53b2ff);
-  stroke-width: 2.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
+.binding-config-curve-card-visual path,
 .binding-config-curve-card-visual polyline {
   fill: none;
-  stroke: var(--accent, #53b2ff);
   stroke-width: 2.4;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -360,7 +349,6 @@
 
 .binding-config-curve-card-point {
   fill: #0e1725;
-  stroke: #dce8fb;
   stroke-width: 1.4;
   cursor: grab;
   pointer-events: all;
@@ -376,7 +364,6 @@
 
 .binding-config-curve-help {
   margin: 0;
-  color: #98aac8;
   line-height: 1.45;
   height: 2.5em;
   font-size: 12px;

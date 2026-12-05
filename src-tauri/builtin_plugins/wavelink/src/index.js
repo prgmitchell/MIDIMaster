@@ -1,27 +1,25 @@
 import { createMeters } from "./meters.js";
-import { createConnectionTab } from "./connection_tab.js";
-import { createIntegration } from "./integration.js";
-import { createReconnectController } from "../../../plugin_sources/shared/runtime.js";
+import { registerConnectionTab } from "./connection_tab.js";
+import { registerPluginIntegration } from "./integration.js";
+import {
+  createReconnectController,
+  readPluginIcon,
+  watchProfileSettings,
+  applyAutoConnectSetting,
+  readBindings,
+  clearTimers,
+} from "../../../plugin_sources/shared/runtime.js";
 import { createConnection } from "./connection.js";
 import { createFeedback } from "./feedback.js";
 import { createVolume } from "./volume.js";
 import {
-  RECONNECT_INITIAL_DELAY_MS,
-  RECONNECT_MAX_DELAY_MS,
-  RECONNECT_IDLE_DELAY_MS,
   ui,
   setStatus,
 } from "./protocol.js";
 export { wavelinkTestUtils } from "./protocol.js";
 
 export async function activate(ctx) {
-  const DEFAULT_AUTO_CONNECT = true;
-  let iconDataUrl = null;
-  try {
-    iconDataUrl = await ctx.assets?.readDataUrl?.("WaveLinkLogo.png", "image/png");
-  } catch {
-    iconDataUrl = null;
-  }
+  const iconDataUrl = await readPluginIcon(ctx, "WaveLinkLogo.png", "image/png");
 
   // Allow status changes to refresh the bindings list even if the Connections
   // tab UI was never opened.
@@ -33,10 +31,9 @@ export async function activate(ctx) {
     wasConnected: false,
     offlineFeedbackSent: false,
     disposed: false,
-    autoConnect: DEFAULT_AUTO_CONNECT,
+    autoConnect: true,
     manualConnectRequested: false,
     disconnectedByUser: false,
-    reconnectDelayMs: RECONNECT_INITIAL_DELAY_MS,
     applicationInfo: null,
     mixes: [],
     channels: [],
@@ -50,43 +47,16 @@ export async function activate(ctx) {
   };
   const reconnect = createReconnectController({
     state,
-    initialDelay: RECONNECT_INITIAL_DELAY_MS,
-    maximumDelay: RECONNECT_MAX_DELAY_MS,
-    idleDelay: RECONNECT_IDLE_DELAY_MS,
     hasConnection: () => Boolean(state.wsId),
-    connect: () => connectOnce(),
+    connect: () => connection.connectOnce(),
   });
   const resetReconnectBackoff = reconnect.reset;
 
   function applyProfileSettings(settings) {
-    const next =
-      settings && typeof settings === "object" && "auto_connect" in settings
-        ? Boolean(settings.auto_connect)
-        : DEFAULT_AUTO_CONNECT;
-    state.autoConnect = next;
-    if (!next) {
-      state.manualConnectRequested = false;
-      state.disconnectedByUser = true;
-    }
-    if (ui.autoConnectInput) {
-      ui.autoConnectInput.checked = next;
-    }
-    if (next && !state.wsId && !state.connecting) {
-      state.manualConnectRequested = true;
-      state.disconnectedByUser = false;
-      resetReconnectBackoff();
-    }
+    applyAutoConnectSetting(settings, state, ui.autoConnectInput, state.wsId, resetReconnectBackoff);
   }
 
-  try {
-    applyProfileSettings(ctx.profile?.get?.());
-    ctx.profile?.onChanged?.((ev) => {
-      if (state.disposed) return;
-      applyProfileSettings(ev?.settings || ev);
-    });
-  } catch {
-    // ignore
-  }
+  watchProfileSettings(ctx, state, applyProfileSettings);
 
   const pendingVolumeWrites = new Map();
   const lastSentVolumeByEndpoint = new Map();
@@ -96,23 +66,15 @@ export async function activate(ctx) {
   const pendingAppInfoByWsId = new Map();
   const pendingRpcById = new Map();
 
-  function clearRuntimeTimers() {
-    if (state.volumeFlushTimer) {
-      clearTimeout(state.volumeFlushTimer);
-      state.volumeFlushTimer = null;
-    }
-    if (state.channelsRefreshTimer) {
-      clearTimeout(state.channelsRefreshTimer);
-      state.channelsRefreshTimer = null;
-    }
-    if (state.mixesRefreshTimer) {
-      clearTimeout(state.mixesRefreshTimer);
-      state.mixesRefreshTimer = null;
-    }
-    if (state.postLocalWriteRefreshTimer) {
-      clearTimeout(state.postLocalWriteRefreshTimer);
-      state.postLocalWriteRefreshTimer = null;
-    }
+  function resetDisconnectedFeedback({ keepOutputs = false, disconnectedByUser = false } = {}) {
+    state.mixes = [];
+    state.channels = [];
+    if (!keepOutputs) state.outputDevicesState = { mainOutput: null, outputDevices: [] };
+    localVolumeIntentByEndpoint.clear();
+    state.offlineFeedbackSent = false;
+    feedback.syncOfflineFeedback().catch(() => {});
+    state.wasConnected = false;
+    setStatus(false, "Disconnected", { disconnectedByUser });
   }
 
   async function disposeWaveLinkRuntime() {
@@ -121,9 +83,9 @@ export async function activate(ctx) {
     state.disposed = true;
     state.connecting = false;
     state.manualConnectRequested = false;
-    clearRuntimeTimers();
-    clearAllPendingAppInfo();
-    clearAllPendingRpc();
+    clearTimers(state, ["volumeFlushTimer", "channelsRefreshTimer", "mixesRefreshTimer", "postLocalWriteRefreshTimer"]);
+    connection.clearAllPendingAppInfo();
+    connection.clearAllPendingRpc();
     const currentWsId = state.wsId;
     state.wsId = null;
     state.connectedPort = null;
@@ -141,75 +103,37 @@ export async function activate(ctx) {
     pendingRpcById.clear();
   }
 
-  const meters = createMeters({ ctx, state, requestJsonRpc: (...args) => requestJsonRpc(...args) });
+  const meters = createMeters({ ctx, state, requestJsonRpc: (...args) => connection.requestJsonRpc(...args) });
 
-  const {
-    endpointKey,
-    clearLastSentVolumes,
-    rememberLocalVolumeIntent,
-    shouldIgnoreStaleLocalVolume,
-    flushVolumeWrites,
-    queueVolumeWrite,
-    shouldIgnoreStaleFeedbackIntent,
-    scheduleChannelsRefresh,
-    scheduleMixesRefresh,
-    scheduleOutputDevicesRefresh,
-  } = createVolume({
+  const volume = createVolume({
     lastSentVolumeByEndpoint,
     localVolumeIntentByEndpoint,
     pendingVolumeWrites,
-    requestFullState: (...args) => requestFullState(...args),
-    sendJsonRpc: (...args) => sendJsonRpc(...args),
+    requestFullState: (...args) => connection.requestFullState(...args),
+    sendJsonRpc: (...args) => connection.sendJsonRpc(...args),
     state,
-    syncOfflineFeedback: (...args) => syncOfflineFeedback(...args),
+    resetDisconnectedFeedback,
   });
 
-  const {
-    readBindings,
-    setBindings,
-    updateAppInfoUi,
-    syncOfflineFeedback,
-    getChannelEffects,
-    setChannelEffectEnabled,
-    setMainOutputDevice,
-    cycleMainOutputDevice,
-    syncAllFeedback,
-    invalidateFeedback,
-  } = createFeedback({
+  const feedback = createFeedback({
     ctx,
     meters,
     primaryFeedbackIntentByBinding,
-    requestJsonRpc: (...args) => requestJsonRpc(...args),
-    scheduleChannelsRefresh,
-    scheduleOutputDevicesRefresh,
-    sendJsonRpc: (...args) => sendJsonRpc(...args),
-    shouldIgnoreStaleFeedbackIntent,
-    shouldIgnoreStaleLocalVolume,
+    requestJsonRpc: (...args) => connection.requestJsonRpc(...args),
+    volume,
+    sendJsonRpc: (...args) => connection.sendJsonRpc(...args),
     state,
   });
 
-  const {
-    describeFromCache,
-    sendJsonRpc,
-    clearAllPendingRpc,
-    requestJsonRpc,
-    requestFullState,
-    clearPendingAppInfo,
-    clearAllPendingAppInfo,
-    connectOnce,
-  } = createConnection({
+  const connection = createConnection({
     ctx,
     meters,
     iconDataUrl,
-    invalidateFeedback,
+    feedback,
     pendingAppInfoByWsId,
     pendingRpcById,
-    scheduleChannelsRefresh,
-    scheduleMixesRefresh,
-    scheduleOutputDevicesRefresh,
+    volume,
     state,
-    syncAllFeedback,
-    updateAppInfoUi,
   });
 
   ctx.lifecycle?.onDispose?.(disposeWaveLinkRuntime);
@@ -227,71 +151,48 @@ export async function activate(ctx) {
     }
     const closedId = payload?.id;
     if (state.wsId && closedId === state.wsId) {
-      clearPendingAppInfo(closedId);
+      connection.clearPendingAppInfo(closedId);
       state.wsId = null;
       meters.disconnected();
       state.connectedPort = null;
       state.connecting = false;
       pendingVolumeWrites.clear();
-      state.mixes = [];
-      state.channels = [];
-      state.outputDevicesState = { mainOutput: null, outputDevices: [] };
-      localVolumeIntentByEndpoint.clear();
-      state.offlineFeedbackSent = false;
-      syncOfflineFeedback().catch(() => {});
-      state.wasConnected = false;
-      setStatus(false, "Disconnected");
+      resetDisconnectedFeedback();
     }
   });
 
   // Connections panel tab
-  const { registerConnectionTab } = createConnectionTab({
+  registerConnectionTab({
     applyProfileSettings,
-    clearPendingAppInfo,
-    connectOnce,
+    resetDisconnectedFeedback,
+    connection,
     ctx,
     iconDataUrl,
-    localVolumeIntentByEndpoint,
     pendingVolumeWrites,
     state,
-    syncOfflineFeedback,
-    updateAppInfoUi,
+    feedback,
   });
-
-  registerConnectionTab();
 
   // Background reconnect loop
   reconnect.run();
 
-  const { registerPluginIntegration } = createIntegration({
-    clearLastSentVolumes,
+  registerPluginIntegration({
+    resetDisconnectedFeedback,
+    volume,
     ctx,
-    cycleMainOutputDevice,
-    describeFromCache,
-    endpointKey,
-    flushVolumeWrites,
-    getChannelEffects,
+    feedback,
+    connection,
     iconDataUrl,
-    invalidateFeedback,
     localVolumeIntentByEndpoint,
     pendingVolumeWrites,
     primaryFeedbackIntentByBinding,
-    queueVolumeWrite,
-    rememberLocalVolumeIntent,
-    sendJsonRpc,
-    requestJsonRpc,
-    setChannelEffectEnabled,
-    setMainOutputDevice,
     state,
-    syncOfflineFeedback,
   });
 
-  registerPluginIntegration();
-
-  setBindings(readBindings());
+  feedback.setBindings(readBindings(ctx));
   ctx.bindings?.onChanged?.((next) => {
     if (state.disposed) return;
-    setBindings(next);
-    syncAllFeedback().catch(() => {});
+    feedback.setBindings(next);
+    feedback.syncAllFeedback().catch(() => {});
   });
 }

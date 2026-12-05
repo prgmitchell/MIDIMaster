@@ -39,7 +39,7 @@ pub(super) fn send_resolved_binding_feedback(
     }
 }
 
-pub(super) fn resolved_binding_feedback_control_key(binding: &Binding) -> FeedbackControlKey {
+pub(super) fn resolved_binding_feedback_control_key(binding: &Binding) -> BindingKey {
     feedback::binding_feedback_control_key(binding)
 }
 
@@ -57,7 +57,7 @@ pub(super) fn binding_has_clearable_feedback_output(binding: &Binding) -> bool {
     !binding.is_button_binding() && binding.custom_feedback_output_control().is_some()
 }
 
-pub(super) fn active_feedback_outputs(bindings: &[Binding]) -> HashSet<FeedbackControlKey> {
+pub(super) fn active_feedback_outputs(bindings: &[Binding]) -> HashSet<BindingKey> {
     bindings
         .iter()
         .flat_map(Binding::value_output_bindings)
@@ -68,7 +68,7 @@ pub(super) fn active_feedback_outputs(bindings: &[Binding]) -> HashSet<FeedbackC
 
 pub(super) fn stale_feedback_bindings_for_removed_outputs(
     removed_bindings: &[Binding],
-    active_output_keys: &HashSet<FeedbackControlKey>,
+    active_output_keys: &HashSet<BindingKey>,
 ) -> Vec<Binding> {
     removed_bindings
         .iter()
@@ -96,7 +96,7 @@ pub(super) fn clear_binding_feedback_output(
     clear_hardware: bool,
 ) {
     let logical_key = BindingKey::from_binding(binding);
-    let output_key = resolved_binding_feedback_control_key(binding).to_binding_key();
+    let output_key = resolved_binding_feedback_control_key(binding);
     if let Ok(mut feedback_values) = state.feedback_values.lock() {
         feedback_values.remove(&logical_key);
         feedback_values.remove(&output_key);

@@ -1,16 +1,20 @@
-import { createConnectionTab } from "./connection_tab.js";
-import { createIntegration } from "./integration.js";
-import { createReconnectController } from "../../../plugin_sources/shared/runtime.js";
+import { registerConnectionTab } from "./connection_tab.js";
+import { registerPluginIntegration } from "./integration.js";
+import {
+  createReconnectController,
+  readPluginIcon,
+  watchProfileSettings,
+  applyAutoConnectSetting,
+  readBindings,
+  clearTimers,
+} from "../../../plugin_sources/shared/runtime.js";
 import { createActions } from "./actions.js";
 import { createConnection } from "./connection.js";
 import { createFeedback } from "./feedback.js";
 import { createVolume } from "./volume.js";
-import { createTargets } from "./targets.js";
+import * as targets from "./targets.js";
 import { createBindings } from "./bindings.js";
 import {
-  RECONNECT_INITIAL_DELAY_MS,
-  RECONNECT_MAX_DELAY_MS,
-  RECONNECT_IDLE_DELAY_MS,
   obsDisconnectedFeedbackUpdates,
   isOsdWindow,
   ui,
@@ -19,13 +23,7 @@ import {
 export { obsTestUtils } from "./protocol.js";
 
 export async function activate(ctx) {
-  const DEFAULT_AUTO_CONNECT = true;
-  let iconDataUrl = null;
-  try {
-    iconDataUrl = await ctx.assets?.readDataUrl?.("OBSLogo.png", "image/png");
-  } catch {
-    iconDataUrl = null;
-  }
+  const iconDataUrl = await readPluginIcon(ctx, "OBSLogo.png", "image/png");
 
   // OBS integration is only needed in the main window.
   if (isOsdWindow()) {
@@ -76,18 +74,14 @@ export async function activate(ctx) {
     volumeFlushTimer: null,
     volumeFlushInFlight: false,
     disconnectedFeedbackPromise: Promise.resolve(),
-    autoConnect: DEFAULT_AUTO_CONNECT,
+    autoConnect: true,
     manualConnectRequested: false,
     disconnectedByUser: false,
-    reconnectDelayMs: RECONNECT_INITIAL_DELAY_MS,
   };
   const reconnect = createReconnectController({
     state,
-    initialDelay: RECONNECT_INITIAL_DELAY_MS,
-    maximumDelay: RECONNECT_MAX_DELAY_MS,
-    idleDelay: RECONNECT_IDLE_DELAY_MS,
     hasConnection: () => Boolean(state.connected),
-    connect: () => connectOnce(),
+    connect: () => connection.connectOnce(),
     onFailure: () => setStatus(false, "Not connected", { disconnectedByUser: state.disconnectedByUser }),
   });
   const resetReconnectBackoff = reconnect.reset;
@@ -148,17 +142,6 @@ export async function activate(ctx) {
     pending.clear();
   }
 
-  function clearRuntimeTimers() {
-    if (state.listRefreshTimer) {
-      clearTimeout(state.listRefreshTimer);
-      state.listRefreshTimer = null;
-    }
-    if (state.volumeFlushTimer) {
-      clearTimeout(state.volumeFlushTimer);
-      state.volumeFlushTimer = null;
-    }
-  }
-
   function closeSocketForDispose() {
     const current = state.ws;
     state.ws = null;
@@ -177,7 +160,7 @@ export async function activate(ctx) {
     state.connected = false;
     state.connecting = false;
     state.manualConnectRequested = false;
-    clearRuntimeTimers();
+    clearTimers(state, ["listRefreshTimer", "volumeFlushTimer"]);
     closeSocketForDispose();
     clearPendingRequests("OBS plugin disposed");
     pendingVolumeWrites.clear();
@@ -188,98 +171,60 @@ export async function activate(ctx) {
     lastLocalWriteAt.clear();
     localMuteIntentByInput.clear();
     localVolumeIntentByBinding.clear();
-    resetAudioInputDiscovery();
+    bindings.resetAudioInputDiscovery();
     return queueDisconnectedFeedbackClear();
   }
 
-  const {
-    readBindings,
-    setBindings,
-    notifyTargetOptionsChanged,
-    resetAudioInputDiscovery,
-    scheduleListRefresh,
-  } = createBindings({
+  const bindings = createBindings({
     ctx,
-    discoverAudioInputs: (...args) => discoverAudioInputs(...args),
+    discoverAudioInputs: (...args) => connection.discoverAudioInputs(...args),
     queueDisconnectedFeedbackClear,
-    refreshLists: (...args) => refreshLists(...args),
-    sourceVisibilityKey: (...args) => sourceVisibilityKey(...args),
+    refreshLists: (...args) => connection.refreshLists(...args),
+    sourceVisibilityKey: targets.sourceVisibilityKey,
     state,
-    syncAllFeedback: (...args) => syncAllFeedback(...args),
+    syncAllFeedback: (...args) => feedback.syncAllFeedback(...args),
   });
 
-  const {
-    titleCaseAction,
-    momentaryAction,
-    statefulAction,
-    obsActionKind,
-    makeActionTarget,
-    makeSceneTarget,
-    makeSourceToggleTarget,
-    sourceVisibilityKey,
-  } = createTargets({});
+  const volume = createVolume({
+    ctx,
+    lastLocalWriteAt,
+    lastSentVolumeByInput,
+    localVolumeIntentByBinding,
+    pendingVolumeWrites,
+    request: (...args) => connection.request(...args),
+    state,
+  });
 
-  const { shouldIgnoreEcho, shouldIgnoreBindingVolumeEcho, normalizeBatchTargets, applyObsVolumeBatch, flushVolumeWrites, resetVolumeState } =
-    createVolume({
-      ctx,
-      lastLocalWriteAt,
-      lastSentVolumeByInput,
-      localVolumeIntentByBinding,
-      pendingVolumeWrites,
-      request: (...args) => request(...args),
-      state,
-    });
-
-  const {
-    buttonEvent,
-    setMomentaryFeedback,
-    readStatefulActionValue,
-    syncAllFeedback,
-    syncSourceVisibilityForScene,
-    loadSourceFilterButtonActions,
-  } = createFeedback({
+  const feedback = createFeedback({
     ctx,
     iconDataUrl,
-    request: (...args) => request(...args),
-    sourceVisibilityKey,
+    request: (...args) => connection.request(...args),
+    sourceVisibilityKey: targets.sourceVisibilityKey,
     state,
   });
 
-  const {
-    saveObsSettingsToStorage,
-    loadObsSettingsFromStorage,
-    request,
-    refreshLists,
-    discoverAudioInputs,
-    connectOnce,
-  } = createConnection({
+  const connection = createConnection({
     clearPendingRequests,
     ctx,
     lastSentVolumeByInput,
     localMuteIntentByInput,
-    notifyTargetOptionsChanged,
+    bindings,
     pending,
     pendingVolumeWrites,
     publishConnectionState,
     queueDisconnectedFeedbackClear,
-    resetAudioInputDiscovery,
-    scheduleListRefresh,
-    shouldIgnoreBindingVolumeEcho,
-    shouldIgnoreEcho,
+    volume,
     state,
-    syncAllFeedback,
-    syncSourceVisibilityForScene,
+    feedback,
   });
 
   const { handleObsBindingTrigger } = createActions({
-    applyObsVolumeBatch,
-    buttonEvent,
+    applyObsVolumeBatch: volume.applyObsVolumeBatch,
+    feedback,
     ctx,
     localMuteIntentByInput,
-    obsActionKind,
-    readStatefulActionValue,
-    request,
-    setMomentaryFeedback,
+    obsActionKind: targets.obsActionKind,
+    request: connection.request,
     state,
     statefulActionFeedback,
   });
@@ -287,86 +232,43 @@ export async function activate(ctx) {
   ctx.lifecycle?.onDispose?.(disposeObsRuntime);
 
   function applyProfileSettings(settings) {
-    const next =
-      settings && typeof settings === "object" && "auto_connect" in settings
-        ? Boolean(settings.auto_connect)
-        : DEFAULT_AUTO_CONNECT;
-    state.autoConnect = next;
-    if (!next) {
-      state.manualConnectRequested = false;
-      // If user turned off auto-connect, treat it as an intentional disconnect.
-      state.disconnectedByUser = true;
-    }
-    if (ui.autoConnectInput) {
-      ui.autoConnectInput.checked = next;
-    }
-    // If auto-connect was enabled and we're disconnected, try soon.
-    if (next && !state.connected && !state.connecting) {
-      state.manualConnectRequested = true;
-      state.disconnectedByUser = false;
-      resetReconnectBackoff();
-    }
+    applyAutoConnectSetting(settings, state, ui.autoConnectInput, state.connected, resetReconnectBackoff);
   }
 
-  try {
-    applyProfileSettings(ctx.profile?.get?.());
-    ctx.profile?.onChanged?.((ev) => {
-      if (state.disposed) return;
-      applyProfileSettings(ev?.settings || ev);
-    });
-  } catch {
-    // ignore
-  }
+  watchProfileSettings(ctx, state, applyProfileSettings);
 
   // Reconnect loop (auto-connect or manual connect)
   reconnect.run();
 
-  const { registerPluginIntegration } = createIntegration({
-    flushVolumeWrites,
-    resetVolumeState,
+  registerPluginIntegration({
+    volume,
     localMuteIntentByInput,
-    applyObsVolumeBatch,
     ctx,
-    discoverAudioInputs,
+    connection,
     handleObsBindingTrigger,
     iconDataUrl,
-    loadSourceFilterButtonActions,
-    makeActionTarget,
-    makeSceneTarget,
-    makeSourceToggleTarget,
-    momentaryAction,
-    normalizeBatchTargets,
-    obsActionKind,
+    loadSourceFilterButtonActions: feedback.loadSourceFilterButtonActions,
+    targets,
     pendingVolumeWrites,
-    refreshLists,
-    request,
-    resetAudioInputDiscovery,
+    resetAudioInputDiscovery: bindings.resetAudioInputDiscovery,
     state,
-    statefulAction,
-    titleCaseAction,
   });
 
-  registerPluginIntegration();
-
   // Bindings feed for two-way sync
-  setBindings(readBindings());
+  bindings.setBindings(readBindings(ctx));
   ctx.bindings?.onChanged?.((next) => {
     if (state.disposed) return;
-    setBindings(next);
-    syncAllFeedback({ silent: true }).catch(() => {});
+    bindings.setBindings(next);
+    feedback.syncAllFeedback({ silent: true }).catch(() => {});
   });
 
   // Connections panel tab
-  const { registerConnectionTab } = createConnectionTab({
+  registerConnectionTab({
     applyProfileSettings,
-    connectOnce,
+    connection,
     ctx,
     iconDataUrl,
-    loadObsSettingsFromStorage,
     queueDisconnectedFeedbackClear,
-    saveObsSettingsToStorage,
     state,
   });
-
-  registerConnectionTab();
 }

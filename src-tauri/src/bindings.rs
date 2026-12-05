@@ -1,4 +1,4 @@
-use crate::model::{Binding, MidiEvent, MidiMode, RelativeFormat};
+use crate::model::{AuxiliaryControl, Binding, MidiEvent, MidiMode, RelativeFormat};
 use std::time::{Duration, Instant};
 
 const RELATIVE_STEP: f32 = 0.02;
@@ -27,6 +27,15 @@ pub struct BindingState {
 }
 
 impl BindingKey {
+    pub fn from_aux(mapping: &AuxiliaryControl) -> Self {
+        Self {
+            device_id: mapping.device_id.clone(),
+            channel: mapping.channel,
+            controller: mapping.controller,
+            msg_type: mapping.msg_type.clone(),
+        }
+    }
+
     pub fn from_event(event: &MidiEvent) -> Self {
         Self {
             device_id: event.device_id.clone(),

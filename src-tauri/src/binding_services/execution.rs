@@ -1,9 +1,10 @@
 use super::*;
 
 #[allow(clippy::too_many_arguments)]
+#[tauri::command]
 pub async fn apply_binding_action(
     app: AppHandle,
-    state: &AppState,
+    state: tauri::State<'_, AppState>,
     binding_id: String,
     action: Option<model::BindingAction>,
     value: f32,
@@ -11,6 +12,7 @@ pub async fn apply_binding_action(
     source: Option<String>,
     source_sequence: Option<u64>,
 ) -> Result<(), String> {
+    let state = state.inner();
     let binding = {
         let profile_guard = state.active_profile.lock().map_err(|_| "Lock poisoned")?;
         let profile = match profile_guard.as_ref() {

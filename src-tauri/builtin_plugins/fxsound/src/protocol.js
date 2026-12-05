@@ -1,3 +1,4 @@
+import { integrationTarget } from "../../../plugin_sources/shared/catalog.js";
 export const ID = "fxsound";
 export const WRITE_INTERVAL_MS = 100;
 export const GROUPS = ["low", "mid", "high"];
@@ -123,7 +124,7 @@ export function targetOptions({ controlType, nav } = {}, snapshot, icon) {
   const option = (kind, data, buttonLabel = null, behavior = "momentary") => ({
     label: data.label,
     icon_data: icon,
-    target: { Integration: { integration_id: ID, kind, data } },
+    target: integrationTarget(ID, kind, data),
     ...(buttonLabel
       ? {
           buttonActions: [

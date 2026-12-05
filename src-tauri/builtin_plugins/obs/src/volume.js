@@ -1,3 +1,4 @@
+import { scheduleOnce } from "../../../plugin_sources/shared/runtime.js";
 import {
   LOCAL_WRITE_QUIET_MS,
   clamp01,
@@ -51,25 +52,23 @@ export function createVolume({
         if (!target || typeof target !== "object") return null;
         return {
           target,
-          targetIndex: Number(entry?.target_index ?? index),
-          targetCount: Number(entry?.target_count ?? rawTargets.length),
-          isPrimaryTarget: entry?.is_primary_target === true,
-          originalTargetIndex: Number(entry?.original_target_index ?? entry?.target_index ?? index),
-          momentaryTrigger: entry?.momentary_trigger,
-          buttonEvent: entry?.button_event,
-          buttonActionKind: entry?.button_action_kind,
-          buttonInputActive: entry?.button_input_active,
+          target_index: Number(entry?.target_index ?? index),
+          target_count: Number(entry?.target_count ?? rawTargets.length),
+          is_primary_target: entry?.is_primary_target === true,
+          original_target_index: Number(entry?.original_target_index ?? entry?.target_index ?? index),
+          momentary_trigger: entry?.momentary_trigger,
+          button_event: entry?.button_event,
+          button_action_kind: entry?.button_action_kind,
+          button_input_active: entry?.button_input_active,
         };
       })
       .filter(Boolean);
   }
 
   function scheduleVolumeFlush() {
-    if (state.volumeFlushTimer) return;
-    state.volumeFlushTimer = setTimeout(() => {
-      state.volumeFlushTimer = null;
+    scheduleOnce(state, "volumeFlushTimer", VOLUME_WRITE_INTERVAL_MS, () => {
       flushVolumeWrites().catch(() => {});
-    }, VOLUME_WRITE_INTERVAL_MS);
+    });
   }
 
   function queueVolumeWrite(inputName, volume) {
@@ -129,16 +128,15 @@ export function createVolume({
     }
   }
 
-  function applyObsVolumeBatch(payload) {
+  function applyObsVolumeBatch(payload, batchTargets = normalizeBatchTargets(payload)) {
     const bindingId = payload?.binding_id;
     const value = payload?.value;
-    const batchTargets = normalizeBatchTargets(payload);
     if (batchTargets.length === 0) return false;
 
     const vol = clamp01(value);
     let queuedAny = false;
 
-    if (bindingId && batchTargets.some((entry) => entry.isPrimaryTarget)) {
+    if (bindingId && batchTargets.some((entry) => entry.is_primary_target)) {
       rememberLocalVolumeIntent(bindingId, vol);
       ctx.feedback.set(bindingId, vol, "Volume", { silent: false }).catch(() => {});
     }

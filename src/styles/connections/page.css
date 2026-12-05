@@ -19,44 +19,13 @@
   position: relative;
   width: 220px;
   padding: 14px 10px;
-  background: #121820;
-  border-right-color: var(--line);
 }
 
 .app-page .connections-content {
-  background: var(--panel-bg-2);
   padding: 18px 22px;
 }
 
-body.dark-mode:not([data-theme]) .app-page .connection-item-header,
-body.dark-mode:not([data-theme]) .app-page .plugins-manager-row,
-body.dark-mode:not([data-theme]) .app-page .plugins-store-row,
-body.dark-mode:not([data-theme]) .app-page .connection-description {
-  background: #121820;
-  border-color: var(--line);
-}
-
-body.dark-mode:not([data-theme]) .app-page .connections-nav-item.active {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-}
-
 /* App polish after component rules. */
-body.dark-mode:not([data-theme]) .topbar {
-  background: #11161d;
-  border-bottom-color: #252c35;
-}
-
-body.dark-mode:not([data-theme]) .app-sidebar {
-  background: #0f151c;
-  border-right-color: #252c35;
-}
-
-body.dark-mode:not([data-theme]) main {
-  background: #0b1017;
-}
-
 .sidebar-nav-item .nav-icon,
 .topbar-icon-button,
 .binding-add-button,
@@ -91,135 +60,13 @@ body.dark-mode:not([data-theme]) main {
   flex: 0 0 auto;
 }
 
-body.dark-mode:not([data-theme]) .sidebar-nav-item {
-  color: #c7d0dc;
-}
-
-body.dark-mode:not([data-theme]) .sidebar-nav-item .nav-icon {
-  color: #aeb8c5;
-}
-
-body.dark-mode:not([data-theme]) .sidebar-nav-item.active {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-  color: #ffffff;
-}
-
-body.dark-mode:not([data-theme]) .sidebar-nav-item.active .nav-icon {
-  color: var(--accent-strong);
-}
-
-body.dark-mode:not([data-theme]) .topbar-icon-button {
-  width: 44px;
-  height: 44px;
-  border-radius: 4px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: #aeb8c5;
-}
-
-body.dark-mode:not([data-theme]) .topbar-icon-button:hover {
-  background: #151c25;
-  border-color: #303945;
-  color: #edf3fa;
-}
-
 .page-heading-row {
   align-items: center;
   gap: 18px;
 }
 
 .bindings-toolbar {
-  align-items: center;
   flex-wrap: nowrap;
-  gap: 16px;
-}
-
-body.dark-mode:not([data-theme]) .binding-add-button,
-body.dark-mode:not([data-theme]) .binding-type-filter,
-body.dark-mode:not([data-theme]) .binding-search-field {
-  height: 42px;
-  border: 1px solid #303945;
-  border-radius: 4px;
-  background: #111820;
-  box-shadow: none;
-}
-
-body.dark-mode:not([data-theme]) .binding-add-button {
-  width: auto;
-  min-width: 154px;
-  justify-content: center;
-  color: var(--accent-strong);
-  font-size: 16px;
-  font-weight: 500;
-  padding: 0 18px;
-}
-
-body.dark-mode:not([data-theme]) .binding-add-button:hover {
-  background: #162130;
-  border-color: #3b4756;
-  color: #8fc6ff;
-}
-
-body.dark-mode:not([data-theme]) .binding-search-field {
-  width: 276px;
-  min-width: 276px;
-  color: #8a94a1;
-  padding: 0 14px;
-}
-
-body.dark-mode:not([data-theme]) .binding-search-field input {
-  background: transparent;
-  color: #dce4ed;
-  font-size: 16px;
-  padding: 0;
-}
-
-body.dark-mode:not([data-theme]) .binding-search-field input::placeholder {
-  color: #8d96a3;
-}
-
-body.dark-mode:not([data-theme]) .binding-type-filter {
-  color: #d3dbe5;
-}
-
-body.dark-mode:not([data-theme]) .binding-type-segment {
-  color: #d3dbe5;
-}
-
-body.dark-mode:not([data-theme]) .binding-type-segment:hover {
-  background: #162130;
-  color: #edf3fa;
-}
-
-body.dark-mode:not([data-theme]) .binding-type-segment.selected {
-  background: rgba(90, 169, 255, 0.18);
-  color: #edf3fa;
-  box-shadow: inset 0 0 0 1px rgba(90, 169, 255, 0.56);
-}
-
-body.dark-mode:not([data-theme]) .bindings-card {
-  background: #151b23;
-  border-color: #2b333d;
-}
-
-body.dark-mode:not([data-theme]) .binding-headers,
-body.dark-mode:not([data-theme]) .binding-row {
-  border-color: #2b333d;
-}
-
-body.dark-mode:not([data-theme]) .binding-row {
-  background: #171e26;
-}
-
-body.dark-mode:not([data-theme]) .binding-row:hover {
-  background: #1b232d;
-}
-
-body.dark-mode:not([data-theme]) .binding-row .target-button {
-  border-color: #323d49;
-  background: #111820;
 }
 
 .mode-chip .target-tag,
@@ -236,28 +83,6 @@ body.dark-mode:not([data-theme]) .binding-row .target-button {
 
 .mode-chip .target-label-content {
   gap: 0;
-}
-
-body.dark-mode:not([data-theme]) .binding-action {
-  width: 32px;
-  height: 32px;
-  border: 0;
-  background: transparent;
-  color: #aeb8c5;
-}
-
-body.dark-mode:not([data-theme]) .binding-action:hover {
-  background: #202a35;
-  color: #edf3fa;
-}
-
-body.dark-mode:not([data-theme]) .binding-action.delete {
-  color: #ff5a5f;
-}
-
-body.dark-mode:not([data-theme]) .binding-action.delete:hover {
-  background: rgba(255, 90, 95, 0.12);
-  color: #ff787c;
 }
 
 .binding-action svg {
@@ -371,11 +196,5 @@ body.dark-mode:not([data-theme]) .binding-action.delete:hover {
 .profile-select .select-button #profile-current {
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.topbar .midi-device-dropdown .target-button,
-.topbar .midi-device-status {
-  background: #111820;
-  border-color: #303945;
 }
 

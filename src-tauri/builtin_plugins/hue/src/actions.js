@@ -1,3 +1,4 @@
+import { buttonEvent } from "../../../plugin_sources/shared/runtime.js";
 import {
   clamp01,
   clampHueBri,
@@ -12,46 +13,36 @@ export function createActions({
   ctx,
   groupLightIdsByKey,
   lastQueuedVolumeByKey,
-  normalizeIntegrationTarget,
+  targets,
   queueHueWrite,
-  rememberLocalIntent,
-  rememberNonzeroBri,
-  savedBriForKey,
   state,
   stateByKey,
   syncFeedbackForKey,
-  targetKey,
 }) {
-  function rememberIntentForTargetAndMembers(target, intent) {
-    const key = targetKey(target.kind, target.id);
-    rememberLocalIntent(key, intent);
-
-    if (target.kind !== "group") return;
-    const lightIds = groupLightIdsByKey.get(key) || [];
-    for (const lightId of lightIds) {
-      rememberLocalIntent(targetKey("light", lightId), intent);
+  function* affectedKeys(target) {
+    const key = targets.targetKey(target.kind, target.id);
+    yield key;
+    if (target.kind === "group") {
+      for (const id of groupLightIdsByKey.get(key) || []) yield targets.targetKey("light", id);
     }
+  }
+
+  function rememberIntentForTargetAndMembers(target, intent) {
+    for (const key of affectedKeys(target)) targets.rememberLocalIntent(key, intent);
   }
 
   function rememberQueuedVolumeForTargetAndMembers(target, volume) {
     const next = clamp01(volume);
-    const key = targetKey(target.kind, target.id);
-    lastQueuedVolumeByKey.set(key, next);
-
-    if (target.kind !== "group") return;
-    const lightIds = groupLightIdsByKey.get(key) || [];
-    for (const lightId of lightIds) {
-      lastQueuedVolumeByKey.set(targetKey("light", lightId), next);
-    }
+    for (const key of affectedKeys(target)) lastQueuedVolumeByKey.set(key, next);
   }
 
   function updateOptimisticState(target, nextState) {
-    const key = targetKey(target.kind, target.id);
+    const key = targets.targetKey(target.kind, target.id);
     const current = stateByKey.get(key) || {
       id: target.id,
       name: target.name,
       kind: target.kind,
-      bri: savedBriForKey(key),
+      bri: targets.savedBriForKey(key),
     };
     const bri = nextState.bri == null ? clampHueBri(current.bri) : clampHueBri(nextState.bri);
     const next = {
@@ -63,12 +54,12 @@ export function createActions({
       bri,
     };
     stateByKey.set(key, next);
-    rememberNonzeroBri(key, bri);
+    targets.rememberNonzeroBri(key, bri);
 
     if (target.kind !== "group") return;
     const lightIds = groupLightIdsByKey.get(key) || [];
     for (const lightId of lightIds) {
-      const lightKey = targetKey("light", lightId);
+      const lightKey = targets.targetKey("light", lightId);
       const lightCurrent = stateByKey.get(lightKey) || {
         id: String(lightId),
         name: `Hue Light ${lightId}`,
@@ -81,43 +72,40 @@ export function createActions({
         bri,
       };
       stateByKey.set(lightKey, lightNext);
-      rememberNonzeroBri(lightKey, bri);
+      targets.rememberNonzeroBri(lightKey, bri);
     }
   }
 
   async function syncAffectedFeedback(target, skipBindingId = "") {
-    const key = targetKey(target.kind, target.id);
-    await syncFeedbackForKey(key, { silent: true, skipBindingId, forceHardwareFeedback: true });
-
-    if (target.kind !== "group") return;
-    const lightIds = groupLightIdsByKey.get(key) || [];
-    for (const lightId of lightIds) {
-      await syncFeedbackForKey(targetKey("light", lightId), {
-        silent: true,
-        skipBindingId,
-        forceHardwareFeedback: true,
-      });
+    for (const key of affectedKeys(target)) {
+      await syncFeedbackForKey(key, { silent: true, skipBindingId, forceHardwareFeedback: true });
     }
   }
 
+  function rememberPowerState(target, on, bri) {
+    updateOptimisticState(target, { on, bri });
+    rememberIntentForTargetAndMembers(target, on ? { on, bri } : { on: false });
+    rememberQueuedVolumeForTargetAndMembers(target, on ? clamp01(bri / 254) : 0);
+  }
+
   function queueToggleWrite(target, on) {
-    const key = targetKey(target.kind, target.id);
+    const key = targets.targetKey(target.kind, target.id);
     const body = on
-      ? { on: true, bri: savedBriForKey(key), transitiontime: 0 }
+      ? { on: true, bri: targets.savedBriForKey(key), transitiontime: 0 }
       : { on: false, transitiontime: 0 };
     queueHueWrite(target.kind, target.id, body, { fanoutGroup: false });
   }
 
   function queuePowerActionWrite(target, buttonAction) {
-    const key = targetKey(target.kind, target.id);
-    const body = huePowerWriteBody(buttonAction, savedBriForKey(key));
+    const key = targets.targetKey(target.kind, target.id);
+    const body = huePowerWriteBody(buttonAction, targets.savedBriForKey(key));
     if (!body) return null;
     queueHueWrite(target.kind, target.id, body, { fanoutGroup: false });
     return body;
   }
 
   function queueVolumeWrite(target, value, options = null) {
-    const key = targetKey(target.kind, target.id);
+    const key = targets.targetKey(target.kind, target.id);
     const volume = clamp01(value);
     const force = Boolean(options?.force);
     const previousQueued = lastQueuedVolumeByKey.get(key);
@@ -136,7 +124,7 @@ export function createActions({
     }
 
     const bri = volumeToHueBri(volume);
-    rememberNonzeroBri(key, bri);
+    targets.rememberNonzeroBri(key, bri);
     queueHueWrite(target.kind, target.id, { on: true, bri, transitiontime: 0 }, { fanoutGroup: true });
   }
 
@@ -144,7 +132,7 @@ export function createActions({
     const rawTargets = Array.isArray(payload?.targets) ? payload.targets : [];
     return rawTargets
       .map((entry, index) => {
-        const target = normalizeIntegrationTarget(entry?.target || entry);
+        const target = targets.normalizeIntegrationTarget(entry?.target || entry);
         if (!target) return null;
         return {
           target,
@@ -157,26 +145,16 @@ export function createActions({
       .filter(Boolean);
   }
 
-  function hueButtonEvent(payload, entry = null) {
-    const explicit = String(entry?.button_event || payload?.button_event || "").toLowerCase();
-    if (explicit === "press" || explicit === "release") return explicit;
-    if (payload?.momentary_trigger === false) return "release";
-    if (payload?.momentary_trigger === true) return "press";
-    return clamp01(payload?.value) > 0 ? "press" : "release";
-  }
-
   async function handleHueToggle(payload) {
-    const target = normalizeIntegrationTarget(payload?.target);
+    const target = targets.normalizeIntegrationTarget(payload?.target);
     if (!target || !state.connected) return;
 
     const bindingId = String(payload?.binding_id || "");
     const on = clamp01(payload?.value) > 0.5;
-    const key = targetKey(target.kind, target.id);
-    const bri = on ? savedBriForKey(key) : savedBriForKey(key, stateByKey.get(key)?.bri || 254);
+    const key = targets.targetKey(target.kind, target.id);
+    const bri = on ? targets.savedBriForKey(key) : targets.savedBriForKey(key, stateByKey.get(key)?.bri || 254);
 
-    updateOptimisticState(target, { on, bri });
-    rememberIntentForTargetAndMembers(target, on ? { on, bri } : { on: false });
-    rememberQueuedVolumeForTargetAndMembers(target, on ? clamp01(bri / 254) : 0);
+    rememberPowerState(target, on, bri);
     queueToggleWrite(target, on);
 
     if (bindingId) {
@@ -186,29 +164,27 @@ export function createActions({
   }
 
   async function handleHuePowerAction(payload, entry) {
-    const target = entry?.target || normalizeIntegrationTarget(payload?.target);
+    const target = entry?.target || targets.normalizeIntegrationTarget(payload?.target);
     if (!target || !state.connected) return false;
 
     const buttonAction = normalizeHueButtonAction(target.button_action);
     if (buttonAction !== "turn_on" && buttonAction !== "turn_off") return false;
 
     const bindingId = String(payload?.binding_id || "");
-    if (hueButtonEvent(payload, entry) === "release") {
+    if (buttonEvent(payload, entry) === "release") {
       if (bindingId) {
         await ctx.feedback.set(bindingId, 0.0, "Volume", { silent: true, inputValue: 0.0 });
       }
       return true;
     }
 
-    const key = targetKey(target.kind, target.id);
+    const key = targets.targetKey(target.kind, target.id);
     const on = buttonAction === "turn_on";
-    const bri = on ? savedBriForKey(key) : savedBriForKey(key, stateByKey.get(key)?.bri || 254);
+    const bri = on ? targets.savedBriForKey(key) : targets.savedBriForKey(key, stateByKey.get(key)?.bri || 254);
     const body = queuePowerActionWrite(target, buttonAction);
     if (!body) return false;
 
-    updateOptimisticState(target, { on, bri });
-    rememberIntentForTargetAndMembers(target, on ? { on, bri } : { on: false });
-    rememberQueuedVolumeForTargetAndMembers(target, on ? clamp01(bri / 254) : 0);
+    rememberPowerState(target, on, bri);
 
     if (bindingId) {
       await ctx.feedback.set(bindingId, on ? 1.0 : 0.0, "Volume", { inputValue: 1.0 });
@@ -217,30 +193,24 @@ export function createActions({
     return true;
   }
 
-  async function handleHueVolumeTargets(payload, targets) {
-    if (!state.connected || targets.length === 0) return;
+  async function handleHueVolumeTargets(payload, entries) {
+    if (!state.connected || entries.length === 0) return;
 
     const bindingId = String(payload?.binding_id || "");
     const value = clamp01(payload?.value);
 
-    for (const entry of targets) {
+    for (const entry of entries) {
       const target = entry.target;
-      const key = targetKey(target.kind, target.id);
+      const key = targets.targetKey(target.kind, target.id);
       const priorState = stateByKey.get(key);
-      const nextBri = value <= 0 ? savedBriForKey(key, priorState?.bri || 254) : volumeToHueBri(value);
+      const nextBri = value <= 0 ? targets.savedBriForKey(key, priorState?.bri || 254) : volumeToHueBri(value);
       const forceWrite =
         value <= 0
           ? Boolean(priorState?.on)
           : !priorState?.on || Math.abs(clampHueBri(priorState?.bri) - nextBri) > 2;
-      if (value <= 0) {
-        const bri = nextBri;
-        updateOptimisticState(target, { on: false, bri });
-        rememberIntentForTargetAndMembers(target, { on: false });
-      } else {
-        const bri = nextBri;
-        updateOptimisticState(target, { on: true, bri });
-        rememberIntentForTargetAndMembers(target, { on: true, bri });
-      }
+      const on = value > 0;
+      updateOptimisticState(target, { on, bri: nextBri });
+      rememberIntentForTargetAndMembers(target, on ? { on, bri: nextBri } : { on });
       queueVolumeWrite(target, value, { force: forceWrite });
     }
 
@@ -248,20 +218,20 @@ export function createActions({
       await ctx.feedback.set(bindingId, value, "Volume");
     }
 
-    for (const entry of targets) {
+    for (const entry of entries) {
       await syncAffectedFeedback(entry.target, bindingId);
     }
   }
 
   function captureTargetState(raw) {
-    const target = normalizeIntegrationTarget(raw);
-    const current = target && stateByKey.get(targetKey(target.kind, target.id));
+    const target = targets.normalizeIntegrationTarget(raw);
+    const current = target && stateByKey.get(targets.targetKey(target.kind, target.id));
     return state.connected && current ? { on: current.on, bri: current.bri } : null;
   }
 
   async function restoreTargetState(raw, saved) {
-    const target = normalizeIntegrationTarget(raw);
-    if (!state.connected || !target || !stateByKey.has(targetKey(target.kind, target.id)) || typeof saved.on !== "boolean" || !Number.isFinite(saved.bri)) return false;
+    const target = targets.normalizeIntegrationTarget(raw);
+    if (!state.connected || !target || !stateByKey.has(targets.targetKey(target.kind, target.id)) || typeof saved.on !== "boolean" || !Number.isFinite(saved.bri)) return false;
     const bri = clampHueBri(saved.bri);
     updateOptimisticState(target, { on: saved.on, bri });
     rememberIntentForTargetAndMembers(target, { on: saved.on, bri });

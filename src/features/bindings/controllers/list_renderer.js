@@ -15,55 +15,42 @@ import {
 } from "../../../core/binding_model.js";
 
 /** list renderer workflow. */
-export function createListRenderer({
-  beginBindingEdit,
-  bindingInteractionTimes,
-  bindingLastValues,
-  bindingMatchesTypeFilter,
-  bindingMuteValues,
-  bindingRenderKey,
-  bindingSearchText,
-  buildTarget,
-  buttonUsesPressReleaseCommand,
-  buttonVisualActive,
-  confirmAction,
-  elements,
-  fallbackNameFor,
-  bindingEdits,
-  flushPendingRerender,
-  flushQueuedBindingReveal,
-  focusBindingNameInput,
-  getBindings,
-  getBindingTypeFilter,
-  getEditingId,
-  getMuted,
-  getPendingFocusId,
-  getSearchQuery,
-  getVol,
-  invoke,
-  isBindingDragActive,
-  listState,
-  nameDrafts,
-  openConfigModal,
-  pulseMomentaryValue,
-  queueBindingsScrollLayoutSync,
-  queueSliderAction,
-  renderedBindings,
-  resolveRenderedBindingVolume,
-  setActionIcon,
-  setEditingId,
-  setMuteButtonState,
-  setPendingFocusId,
-  setSliderVolume,
-  showMacroAlreadyConfiguredError,
-  showSoundboardAlreadyConfiguredError,
-  showSpecialActionConflictError,
-  sliderIntentSequenceByBinding,
-  startBindingDrag,
-  startHotkeyLearn,
-  t,
-  updateSliderFill,
-}) {
+export function createListRenderer(dependencies) {
+  const {
+    beginBindingEdit,
+    bindingInteractionTimes,
+    bindingLastValues,
+    bindingMatchesTypeFilter,
+    bindingMuteValues,
+    bindingRenderKey,
+    bindingSearchText,
+    confirmAction,
+    elements,
+    bindingEdits,
+    flushQueuedBindingReveal,
+    focusBindingNameInput,
+    getBindings,
+    getBindingTypeFilter,
+    getEditingId,
+    getMuted,
+    getPendingFocusId,
+    getSearchQuery,
+    invoke,
+    isBindingDragActive,
+    listState,
+    queueBindingsScrollLayoutSync,
+    queueSliderAction,
+    renderedBindings,
+    resolveRenderedBindingVolume,
+    setActionIcon,
+    setEditingId,
+    setMuteButtonState,
+    setSliderVolume,
+    sliderIntentSequenceByBinding,
+    startBindingDrag,
+    t,
+    updateSliderFill,
+  } = dependencies;
   // Row listeners survive filtering; read the current ordering when a drag starts.
   let visibleBindingIds = [];
 
@@ -157,13 +144,8 @@ export function createListRenderer({
           nextRows.push(previous.item);
           return;
         }
-        const item = document.createElement("div");
-        item.className = "list-item binding-item";
+        const item = document.getElementById("binding-list-row-template").content.firstElementChild.cloneNode(true);
         item.__bindingRenderKey = renderKey;
-
-        const row = document.createElement("div");
-        row.className = "binding-row";
-
         item.dataset.index = index;
         item.dataset.visibleIndex = String(visibleIndex);
         item.dataset.bindingId = bindingId;
@@ -171,15 +153,9 @@ export function createListRenderer({
 
         const { nameInput, nameField } = createRowName(binding, index);
 
-        const rowNumber = document.createElement("button");
-        rowNumber.type = "button";
-        rowNumber.className = "binding-index binding-drag";
+        const rowNumber = item.querySelector(".binding-drag");
         rowNumber.title = t("bindings.dragToReorder");
-        rowNumber.setAttribute("aria-label", t("bindings.dragToReorder"));
-        const dragGrip = document.createElement("span");
-        dragGrip.className = "drag-grip";
-        dragGrip.setAttribute("aria-hidden", "true");
-        rowNumber.appendChild(dragGrip);
+        rowNumber.setAttribute("aria-label", rowNumber.title);
         rowNumber.addEventListener("pointerdown", (event) => {
           event.preventDefault();
           rowNumber.setPointerCapture(event.pointerId);
@@ -285,12 +261,7 @@ export function createListRenderer({
           }
         });
 
-        const actions = document.createElement("div");
-        actions.className = "binding-actions";
-
-        const editButton = document.createElement("button");
-        editButton.type = "button";
-        editButton.className = "binding-action";
+        const editButton = item.querySelector(".binding-action");
         setActionIcon(
           editButton,
           "edit",
@@ -300,9 +271,7 @@ export function createListRenderer({
           beginBindingEdit(binding.id);
         });
 
-        const deleteButton = document.createElement("button");
-        deleteButton.type = "button";
-        deleteButton.className = "binding-action delete";
+        const deleteButton = item.querySelector(".binding-action.delete");
         setActionIcon(deleteButton, "delete", t("bindings.deleteBinding"));
         deleteButton.addEventListener("click", async () => {
           const confirmed = await confirmAction({
@@ -323,8 +292,6 @@ export function createListRenderer({
           }
         });
 
-        actions.appendChild(editButton);
-        actions.appendChild(deleteButton);
 
         const valueGroup = createRowValue(
           binding,
@@ -335,13 +302,7 @@ export function createListRenderer({
           isMuted,
         );
 
-        row.appendChild(rowNumber);
-        row.appendChild(nameField);
-        row.appendChild(modeDropdown);
-        row.appendChild(targetSelect);
-        row.appendChild(valueGroup);
-        row.appendChild(actions);
-        item.appendChild(row);
+        rowNumber.after(nameField, modeDropdown, targetSelect, valueGroup);
         nextRows.push(item);
 
         if (nameInput && shouldRestoreEditingFocus && String(binding.id) === String(editingIdAtRenderStart)) {
@@ -416,53 +377,13 @@ export function createListRenderer({
 
   }
 
-  const { createRowName } = createRowNameController({
-    beginBindingEdit,
-    fallbackNameFor,
-    bindingEdits,
-    flushPendingRerender,
-    getEditingId,
-    getPendingFocusId,
-    nameDrafts,
-    setEditingId,
-    setPendingFocusId,
-    t,
-  });
+  const { createRowName } = createRowNameController(dependencies);
 
-  const { createRowMode } = createRowModeController({
-    bindingEdits,
-    renderBindings,
-    t,
-  });
+  const { createRowMode } = createRowModeController({ ...dependencies, renderBindings });
 
-  const { createRowTarget } = createRowTargetController({
-    bindingLastValues,
-    bindingMuteValues,
-    buildTarget,
-    bindingEdits,
-    getMuted,
-    getVol,
-    openConfigModal,
-    renderBindings,
-    renderedBindings,
-    setMuteButtonState,
-    setSliderVolume,
-    showMacroAlreadyConfiguredError,
-    showSoundboardAlreadyConfiguredError,
-    showSpecialActionConflictError,
-    startHotkeyLearn,
-  });
+  const { createRowTarget } = createRowTargetController({ ...dependencies, renderBindings });
 
-  const { createRowValue } = createRowValueController({
-    bindingInteractionTimes,
-    bindingLastValues,
-    buttonUsesPressReleaseCommand,
-    buttonVisualActive,
-    invoke,
-    openConfigModal,
-    pulseMomentaryValue,
-    t,
-  });
+  const { createRowValue } = createRowValueController(dependencies);
 
   return { renderBindings };
 }

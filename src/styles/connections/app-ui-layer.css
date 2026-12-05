@@ -105,12 +105,7 @@ body[data-theme] .settings-mini-toggle:hover {
 
 body[data-theme] .settings-reset,
 body[data-theme] .connection-button.danger,
-body[data-theme] .plugins-manager-uninstall {
-  background: var(--danger-soft);
-  border-color: var(--danger);
-  color: var(--danger);
-}
-
+body[data-theme] .plugins-manager-uninstall,
 body[data-theme] .settings-reset:hover,
 body[data-theme] .connection-button.danger:hover,
 body[data-theme] .plugins-manager-uninstall:hover {
@@ -131,12 +126,6 @@ body[data-theme] .plugins-toggle input:checked + .plugins-toggle-ui {
 
 body[data-theme] .plugins-toggle input:checked + .plugins-toggle-ui::after {
   background: var(--accent);
-}
-
-body[data-theme] .settings-maintenance-section,
-body[data-theme] .settings-updates-section {
-  background: var(--surface);
-  border-color: var(--control-border);
 }
 
 body[data-theme] .settings-title,
@@ -161,7 +150,6 @@ body[data-theme] .target-panel {
 body[data-theme] .target-panel-content,
 body[data-theme] .alert-panel-content,
 body[data-theme] .learn-panel-content {
-  background: var(--surface);
   border-color: var(--control-border);
   box-shadow: var(--shadow-raised);
   color: var(--text-primary);
@@ -184,7 +172,6 @@ body[data-theme] .target-panel-back:hover {
 }
 
 body[data-theme] #target-panel .target-panel-content {
-  background: var(--surface);
   border: 1px solid var(--control-border);
 }
 
@@ -242,10 +229,7 @@ body[data-theme] .target-card-kind-badge {
   color: var(--chip-text);
 }
 
-body[data-theme] .target-card-nav-meta {
-  color: var(--text-muted);
-}
-
+body[data-theme] .target-card-nav-meta,
 body[data-theme] .target-card-arrow {
   color: var(--text-muted);
 }

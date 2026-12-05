@@ -1,9 +1,4 @@
-import {
-  effectiveIsButton,
-  assignModeTooltip,
-  muteBehaviorLabel,
-  muteBehaviorTooltip,
-} from "../shape_helpers.js";
+import { effectiveIsButton } from "../shape_helpers.js";
 
 /** midi learn workflow. */
 export function createMidiLearn({
@@ -37,93 +32,48 @@ export function createMidiLearn({
     const feedbackDisabled = binding?.feedback_enabled === false;
     const buttonFeedbackDisabled = isButton && feedbackDisabled;
 
-    if (indicatorLearn) {
-      const active = editorState.learnField === "indicator_control";
-      const label = active
-        ? t("bindings.listening")
-        : t("bindings.learnIndicatorOutput");
-      indicatorLearn.classList.toggle("is-learning", active);
-      indicatorLearn.title = label;
-      indicatorLearn.setAttribute("aria-label", label);
-      indicatorLearn.disabled =
-        buttonFeedbackDisabled ||
-        transferLocked ||
-        Boolean(editorState.learnField && !active);
-    }
-    if (feedbackLearn) {
-      const active = editorState.learnField === "indicator_control";
-      const label = active
-        ? t("bindings.listening")
-        : t("bindings.learnFeedbackOutput");
-      feedbackLearn.classList.toggle("is-learning", active);
-      feedbackLearn.title = label;
-      feedbackLearn.setAttribute("aria-label", label);
-      feedbackLearn.disabled =
-        transferLocked || Boolean(editorState.learnField && !active);
+    const active = editorState.learnField === "indicator_control";
+    for (const [button, labelKey, disabled] of [
+      [indicatorLearn, "bindings.learnIndicatorOutput", buttonFeedbackDisabled],
+      [feedbackLearn, "bindings.learnFeedbackOutput", false],
+    ]) {
+      if (!button) continue;
+      const label = t(active ? "bindings.listening" : labelKey);
+      button.classList.toggle("is-learning", active);
+      button.title = label;
+      button.setAttribute("aria-label", label);
+      button.disabled = disabled || transferLocked || Boolean(editorState.learnField && !active);
     }
 
-    const lockClear = transferLocked || Boolean(editorState.learnField);
-    if (indicatorClear)
-      indicatorClear.disabled = lockClear || buttonFeedbackDisabled;
-    if (feedbackClear) feedbackClear.disabled = lockClear;
-    if (elements.bindingConfigIndicatorMsgType)
-      elements.bindingConfigIndicatorMsgType.disabled =
-        lockClear || buttonFeedbackDisabled;
-    if (elements.bindingConfigIndicatorChannel)
-      elements.bindingConfigIndicatorChannel.disabled =
-        lockClear || buttonFeedbackDisabled;
-    if (elements.bindingConfigIndicatorController)
-      elements.bindingConfigIndicatorController.disabled =
-        lockClear || buttonFeedbackDisabled;
-    if (elements.bindingConfigFeedbackMsgType)
-      elements.bindingConfigFeedbackMsgType.disabled = lockClear;
-    if (elements.bindingConfigFeedbackChannel)
-      elements.bindingConfigFeedbackChannel.disabled =
-        lockClear || feedbackDisabled;
-    syncFeedbackControllerInputState(lockClear, feedbackDisabled);
-    if (listState.indicatorMsgTypeDropdown) {
-      listState.indicatorMsgTypeDropdown.button.disabled =
-        lockClear || buttonFeedbackDisabled;
-      listState.indicatorMsgTypeDropdown.button.setAttribute(
-        "aria-disabled",
-        String(lockClear || buttonFeedbackDisabled),
-      );
-      listState.indicatorMsgTypeDropdown.root.classList.toggle(
-        "is-disabled",
-        lockClear || buttonFeedbackDisabled,
-      );
-    }
-    const ledDisabled = binding?.led_enabled !== true;
-    if (elements.bindingConfigFeedbackMode)
-      elements.bindingConfigFeedbackMode.disabled = lockClear;
-    for (const field of [
-      elements.bindingConfigLedChannel,
-      elements.bindingConfigLedController,
+    const locked = transferLocked || Boolean(editorState.learnField);
+    const indicatorLocked = locked || buttonFeedbackDisabled;
+    const ledLocked = locked || binding?.led_enabled !== true || !binding?.led_control;
+    for (const [control, disabled] of [
+      [indicatorClear, indicatorLocked],
+      [elements.bindingConfigIndicatorMsgType, indicatorLocked],
+      [elements.bindingConfigIndicatorChannel, indicatorLocked],
+      [elements.bindingConfigIndicatorController, indicatorLocked],
+      [feedbackClear, locked],
+      [elements.bindingConfigFeedbackMsgType, locked],
+      [elements.bindingConfigFeedbackChannel, locked || feedbackDisabled],
+      [elements.bindingConfigFeedbackMode, locked],
+      [elements.bindingConfigLedChannel, ledLocked || binding?.led_control?.msg_type === "ChannelPressure"],
+      [elements.bindingConfigLedController, ledLocked],
+      [elements.bindingConfigLedMsgType, locked],
+      [listState.ledMsgTypeDropdown?.button, locked],
+      [listState.feedbackModeDropdown?.button, locked],
     ]) {
-      if (field)
-        field.disabled = lockClear || ledDisabled || !binding?.led_control;
+      if (control) control.disabled = disabled;
     }
-    if (
-      binding?.led_control?.msg_type === "ChannelPressure" &&
-      elements.bindingConfigLedChannel
-    )
-      elements.bindingConfigLedChannel.disabled = true;
-    if (elements.bindingConfigLedMsgType)
-      elements.bindingConfigLedMsgType.disabled = lockClear;
-    if (listState.ledMsgTypeDropdown)
-      listState.ledMsgTypeDropdown.button.disabled = lockClear;
-    if (listState.feedbackModeDropdown)
-      listState.feedbackModeDropdown.button.disabled = lockClear;
-    if (listState.feedbackOutputMsgTypeDropdown) {
-      listState.feedbackOutputMsgTypeDropdown.button.disabled = lockClear;
-      listState.feedbackOutputMsgTypeDropdown.button.setAttribute(
-        "aria-disabled",
-        String(lockClear),
-      );
-      listState.feedbackOutputMsgTypeDropdown.root.classList.toggle(
-        "is-disabled",
-        lockClear,
-      );
+    syncFeedbackControllerInputState(locked, feedbackDisabled);
+    for (const [entry, disabled] of [
+      [listState.indicatorMsgTypeDropdown, indicatorLocked],
+      [listState.feedbackOutputMsgTypeDropdown, locked],
+    ]) {
+      if (!entry) continue;
+      entry.button.disabled = disabled;
+      entry.button.setAttribute("aria-disabled", String(disabled));
+      entry.root.classList.toggle("is-disabled", disabled);
     }
     for (const learnButton of [previewLearnButton, buttonLearnButton]) {
       if (!learnButton) continue;
@@ -150,19 +100,6 @@ export function createMidiLearn({
     if (closePanel) {
       hideLearnPanel();
     }
-  }
-
-  function formatMidiControlLabel(control) {
-    if (!control) return "Not mapped";
-    const msg =
-      control.msg_type === "PitchBend"
-        ? "PB"
-        : control.msg_type === "Note"
-          ? "Note"
-          : control.msg_type === "ProgramChange"
-            ? "Program"
-            : "CC";
-    return `Ch ${control.channel} ${msg} ${control.controller}`;
   }
 
   function renderMidiMappingSummary(element, deviceId, control, controlText) {
@@ -209,79 +146,9 @@ export function createMidiLearn({
     normalizedValue,
     rawNormalizedValue = null,
   ) {
-    const sourceValue =
-      rawNormalizedValue != null ? rawNormalizedValue : normalizedValue;
-    const clamped = Math.min(1, Math.max(0, Number(sourceValue) || 0));
-    const msgType = String(binding?.control?.msg_type || "ControlChange");
-    if (msgType === "PitchBend") {
-      const raw = Math.round(clamped * 16383);
-      return `${raw} / 16383`;
-    }
-    const raw = Math.round(clamped * 127);
-    return `${raw} / 127`;
-  }
-
-  function renderAssignMappingLabel(binding) {
-    if (!elements.bindingConfigAssignLabel) return;
-    const mode =
-      binding?.assign_mode === "Replace"
-        ? "Replace"
-        : binding?.assign_mode === "Clear"
-          ? "Clear"
-          : "Add";
-    const mappingText = formatMidiControlLabel(binding?.assign_control);
-    elements.bindingConfigAssignLabel.innerHTML = "";
-
-    const main = document.createElement("span");
-    main.className = "binding-config-label-main";
-    if (binding?.assign_control) {
-      renderMidiMappingSummary(
-        main,
-        binding.assign_control.device_id,
-        binding.assign_control,
-        mappingText,
-      );
-    } else main.textContent = mappingText;
-
-    const badge = document.createElement("span");
-    badge.className = "binding-config-inline-badge";
-    badge.textContent = mode;
-    badge.title = assignModeTooltip(mode);
-    badge.setAttribute("aria-label", badge.title);
-
-    elements.bindingConfigAssignLabel.appendChild(main);
-    elements.bindingConfigAssignLabel.appendChild(badge);
-  }
-
-  function renderMuteMappingLabel(binding) {
-    if (!elements.bindingConfigMuteLabel) return;
-    const behavior = muteBehaviorLabel(
-      binding?.mute_control?.mute_behavior || binding?.mute_behavior,
-    );
-    const mappingText = formatMidiControlLabel(binding?.mute_control);
-    elements.bindingConfigMuteLabel.innerHTML = "";
-
-    const main = document.createElement("span");
-    main.className = "binding-config-label-main";
-    if (binding?.mute_control) {
-      renderMidiMappingSummary(
-        main,
-        binding.mute_control.device_id,
-        binding.mute_control,
-        mappingText,
-      );
-    } else main.textContent = mappingText;
-
-    const badge = document.createElement("span");
-    badge.className = "binding-config-inline-badge";
-    badge.textContent = behavior;
-    badge.title = muteBehaviorTooltip(
-      binding?.mute_control?.mute_behavior || binding?.mute_behavior,
-    );
-    badge.setAttribute("aria-label", badge.title);
-
-    elements.bindingConfigMuteLabel.appendChild(main);
-    elements.bindingConfigMuteLabel.appendChild(badge);
+    const value = Math.min(1, Math.max(0, Number(rawNormalizedValue ?? normalizedValue) || 0));
+    const maximum = String(binding?.control?.msg_type) === "PitchBend" ? 16383 : 127;
+    return `${Math.round(value * maximum)} / ${maximum}`;
   }
 
   function normalizeAuxControl(learned) {
@@ -306,11 +173,8 @@ export function createMidiLearn({
   return {
     updateAuxLearnUi,
     stopAuxLearn,
-    formatMidiControlLabel,
     renderMidiMappingSummary,
     formatPreviewMidiValue,
-    renderAssignMappingLabel,
-    renderMuteMappingLabel,
     normalizeAuxControl,
     getConfigBinding,
   };

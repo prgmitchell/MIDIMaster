@@ -125,7 +125,7 @@
 }
 
 .release-notes > :is(p, ul, ol, h3) + :is(p, ul, ol, h3) { margin-top: 16px; }
-.release-notes > p:first-child { color: var(--text-primary); }
+.release-notes > p:first-child,
 .release-notes strong, .release-notes h3 { color: var(--text-primary); }
 .release-notes ul, .release-notes ol { padding-left: 19px; }
 .release-notes li { padding-left: 3px; }

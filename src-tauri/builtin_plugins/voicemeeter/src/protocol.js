@@ -1,3 +1,4 @@
+import { integrationTarget } from "../../../plugin_sources/shared/catalog.js";
 export const INTEGRATION_ID = "voicemeeter";
 
 export const POLL_MS = 100;
@@ -291,21 +292,15 @@ export function specApplies(spec, scope, index, state) {
 }
 
 export function makeParameterTarget(scope, index, property, label, min = 0, max = 1, actionKind = null) {
-  return {
-    Integration: {
-      integration_id: INTEGRATION_ID,
-      kind: "parameter",
-      data: {
-        scope,
-        index,
-        property,
-        min,
-        max,
-        label,
-        ...(actionKind ? { action_kind: actionKind, action_label: label } : {}),
-      },
-    },
-  };
+  return integrationTarget(INTEGRATION_ID, "parameter", {
+    scope,
+    index,
+    property,
+    min,
+    max,
+    label,
+    ...(actionKind ? { action_kind: actionKind, action_label: label } : {}),
+  });
 }
 
 export function parameterOption(scope, index, spec, state, isButton) {

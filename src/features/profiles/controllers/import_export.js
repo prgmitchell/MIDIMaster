@@ -94,14 +94,5 @@ export function createImportExport({
     }
   }
 
-  async function exportCurrentProfile() {
-    const name =
-      typeof getActiveProfileName === "function"
-        ? getActiveProfileName() || localStorage.getItem("activeProfileName") || "Default"
-        : localStorage.getItem("activeProfileName") || "Default";
-    const profileName = String(name || "").trim() || "Default";
-    await exportProfileByName(profileName);
-  }
-
-  return { exportProfileByName, importProfileFromFile, exportCurrentProfile };
+  return { exportProfileByName, importProfileFromFile };
 }

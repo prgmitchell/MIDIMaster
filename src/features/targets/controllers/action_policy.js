@@ -18,14 +18,19 @@ import {
   pushUniqueAction,
 } from "../selection_model.js";
 
-/** action policy workflow. */
+const singleActions = new Map([
+  ["hotkey-target", ["Hotkey", HOTKEY_ICON_DATA]],
+  ["soundboard-target", ["Soundboard", SOUNDBOARD_ICON_DATA]],
+  ["open-application-target", ["OpenApplication", OPEN_APPLICATION_TARGET_ICON_DATA]],
+  ["autohotkey-script-target", ["RunAutoHotkeyScript", AUTOHOTKEY_SCRIPT_ICON_DATA]],
+  ["profile-target", ["SwitchProfile", PROFILE_SWITCH_ICON_DATA]],
+]);
+
 export function createActionPolicy({
   callInvoke,
   t,
-  getSess,
-  getPlayback,
-  getRecording,
-  targetKey,
+  integrationRequest,
+  integrationOption,
   getHost,
   mediaActionOptions,
   includeValueAction,
@@ -37,14 +42,7 @@ export function createActionPolicy({
   }
 
   function valueActionOption(targetOption) {
-    return {
-      label: t("targets.action.setValue"),
-      value: "Volume",
-      kind: "action",
-      icon_data: targetOption?.icon_data || null,
-      role: "value",
-      value_kind: "percent",
-    };
+    return actionPickerOption("Volume", t, targetOption?.icon_data || null, { value_kind: "percent" });
   }
 
   function addValueAction(actions, targetOption) {
@@ -73,36 +71,22 @@ export function createActionPolicy({
       const key = JSON.stringify(nav || null);
       if (seen.has(key)) continue;
       seen.add(key);
-      let list = [];
+      let list;
       try {
-        const res = handler.getTargetOptions({
-          sessions: getSess(),
-          playbackDevices: getPlayback(),
-          recordingDevices: getRecording(),
-          controlType,
-          nav,
-        });
-        list = res && typeof res.then === "function" ? await res : res || [];
+        list = handler.getTargetOptions(integrationRequest(controlType, nav));
+        if (typeof list?.then === "function") list = await list;
       } catch {
-        list = [];
+        continue;
       }
-      (Array.isArray(list) ? list : []).forEach((raw) => {
+      if (!Array.isArray(list)) continue;
+      list.forEach((raw) => {
         if (!raw || typeof raw !== "object") return;
         if (raw.nav) {
           queue.push(raw.nav);
           return;
         }
         if (!raw.target) return;
-        collected.push({
-          label: raw.label || t("targets.integrationTarget"),
-          icon_data: raw.icon_data || handler?.icon_data || null,
-          kind: raw.kind || "integration-target",
-          value: targetKey(raw.target?.Integration || raw.target?.integration || {}),
-          target: raw.target,
-          category: raw.category || "integrations",
-          integrationId,
-          buttonActions: Array.isArray(raw.buttonActions) ? raw.buttonActions : [],
-        });
+        collected.push(integrationOption(raw, handler, integrationId));
       });
     }
     return collected;
@@ -140,160 +124,49 @@ export function createActionPolicy({
     const pluginHost = getHost();
     const handler = pluginHost?.getIntegration(targetOption.integrationId);
     if (!handler || typeof handler.getTargetOptions !== "function") return [];
-    let sub = [];
+    let sub;
     try {
-      const res = handler.getTargetOptions({
-        sessions: getSess(),
-        playbackDevices: getPlayback(),
-        recordingDevices: getRecording(),
-        controlType: "button",
-        nav: targetOption.macroActionNav,
-      });
-      sub = res && typeof res.then === "function" ? await res : res || [];
+      sub = handler.getTargetOptions(integrationRequest("button", targetOption.macroActionNav));
+      if (typeof sub?.then === "function") sub = await sub;
     } catch {
       sub = [];
     }
-    const targetIdentityKey = targetIdentity(targetOption.target);
-    return (Array.isArray(sub) ? sub : [])
-      .filter((raw) => raw && raw.target && Array.isArray(raw.buttonActions) && raw.buttonActions.length > 0)
-      .map((raw) => {
-        const mapped = {
-          label: raw.label || targetOption.label || t("targets.integrationTarget"),
-          icon_data: raw.icon_data || targetOption.icon_data || handler?.icon_data || null,
-          kind: raw.kind || "integration-target",
-          value: targetKey(raw.target?.Integration || raw.target?.integration || {}),
-          target: raw.target,
-          category: raw.category || "integrations",
-          integrationId: targetOption.integrationId,
-          buttonActions: raw.buttonActions,
-        };
-        return targetIdentity(mapped.target) === targetIdentityKey ? mapped : null;
-      })
-      .filter(Boolean)
-      .flatMap((mapped) =>
-        mapped.buttonActions.map((action) =>
-          normalizeButtonActionOption(action, mapped, { targetOption: mapped }),
-        ),
-      );
+    if (!Array.isArray(sub)) sub = [];
+    const identity = targetIdentity(targetOption.target);
+    const actions = [];
+    for (const raw of sub) {
+      if (!raw?.target || !Array.isArray(raw.buttonActions) || !raw.buttonActions.length) continue;
+      const option = integrationOption(raw, handler, targetOption.integrationId, targetOption);
+      if (targetIdentity(option.target) !== identity) continue;
+      for (const action of option.buttonActions) {
+        actions.push(normalizeButtonActionOption(action, option, { targetOption: option }));
+      }
+    }
+    return actions;
   }
 
   async function buildActionOptionsForTargetOption(targetOption, { source = "selected" } = {}) {
     if (!targetOption) return [];
-    if (targetOption.kind === "hotkey-target") {
-      return [
-        {
-          label: t("targets.hotkey"),
-          value: "Hotkey",
-          kind: "action",
-          icon_data: HOTKEY_ICON_DATA,
-          role: "command",
-        },
-      ];
-    }
-    if (targetOption.kind === "soundboard-target") {
-      return [
-        {
-          label: t("soundboard.title"),
-          value: "Soundboard",
-          kind: "action",
-          icon_data: SOUNDBOARD_ICON_DATA,
-          role: "command",
-        },
-      ];
-    }
-    if (targetOption.kind === "open-application-target") {
-      return [
-        {
-          label: t("targets.openApplication"),
-          value: "OpenApplication",
-          kind: "action",
-          icon_data: OPEN_APPLICATION_TARGET_ICON_DATA,
-          role: "command",
-        },
-      ];
-    }
-    if (targetOption.kind === "autohotkey-script-target") {
-      return [
-        {
-          label: t("targets.autoHotkeyScript"),
-          value: "RunAutoHotkeyScript",
-          kind: "action",
-          icon_data: AUTOHOTKEY_SCRIPT_ICON_DATA,
-          role: "command",
-        },
-      ];
-    }
-    if (targetOption.kind === "profile-target") {
-      return [
-        {
-          label: t("targets.switchProfile"),
-          value: "SwitchProfile",
-          kind: "action",
-          icon_data: PROFILE_SWITCH_ICON_DATA,
-          role: "command",
-        },
-      ];
-    }
-    if (targetOption.kind === "capture-control") {
-      return captureActionOptions();
-    }
-    if (targetOption.kind === "media-control") {
-      return mediaActionOptions();
-    }
-    if (
-      targetOption.kind === "master" ||
-      targetOption.kind === "focus" ||
-      targetOption.kind === "session" ||
-      targetOption.kind === "application"
-    ) {
-      const actions = [
-        {
-          label: t("targets.action.toggleMute"),
-          value: "ToggleMute",
-          kind: "action",
-          icon_data: TOGGLE_MUTE_ICON_DATA,
-          role: "state",
-        },
-      ];
+    const { kind } = targetOption;
+    const single = singleActions.get(kind);
+    if (single) return [actionPickerOption(single[0], t, single[1])];
+    if (kind === "capture-control") return captureActionOptions();
+    if (kind === "media-control") return mediaActionOptions();
+    if (["master", "focus", "session", "application", "device"].includes(kind)) {
+      const actions = [actionPickerOption("ToggleMute", t, TOGGLE_MUTE_ICON_DATA)];
       if (
-        source === "selected" &&
-        includeWindowFocusAction &&
-        (targetOption.kind === "session" || targetOption.kind === "application") &&
+        source === "selected" && includeWindowFocusAction &&
+        (kind === "session" || kind === "application") &&
         (await focusableApplicationNames(callInvoke, [targetOption.value])).has(targetOption.value)
       ) {
-        actions.push({
-          label: t("targets.action.focusWindow"),
-          value: "FocusWindow",
-          kind: "action",
-          icon_data: WINDOW_FOCUS_ICON_DATA,
-          role: "command",
-        });
+        actions.push(actionPickerOption("FocusWindow", t, WINDOW_FOCUS_ICON_DATA));
       }
-      if (includeValueAction) {
-        actions.push(valueActionOption(targetOption));
-      }
-      return actions;
-    }
-    if (targetOption.kind === "device") {
-      const actions = [
-        {
-          label: t("targets.action.toggleMute"),
-          value: "ToggleMute",
-          kind: "action",
-          icon_data: TOGGLE_MUTE_ICON_DATA,
-          role: "state",
-        },
-        {
+      if (includeValueAction) actions.push(valueActionOption(targetOption));
+      if (kind === "device") {
+        actions.push(actionPickerOption("SetDefaultDevice", t, SET_DEFAULT_DEVICE_ICON_DATA, {
           label: t("targets.action.setDefaultDevice"),
           description: t("targets.action.setDefaultDeviceHelp"),
-          value: "SetDefaultDevice",
-          kind: "action",
-          icon_data: SET_DEFAULT_DEVICE_ICON_DATA,
-          role: "command",
-        },
-      ];
-      if (includeValueAction) {
-        actions.splice(1, 0, valueActionOption(targetOption));
+        }));
       }
       return actions;
     }

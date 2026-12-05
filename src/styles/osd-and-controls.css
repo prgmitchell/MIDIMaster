@@ -80,14 +80,6 @@ body.osd-only[data-anchor^="bottom"] .osd {
   opacity: 0;
   transform: translateY(var(--osd-card-offset)) scale(var(--osd-scale, 1));
   transition: opacity 0.2s ease, transform 0.2s ease;
-}
-
-.osd-card.visible {
-  opacity: var(--osd-opacity, 0.96);
-  --osd-card-offset: 0;
-}
-
-.osd-card {
   background: rgba(13, 20, 28, 0.96);
   color: #f4f8ff;
   padding: 12px 14px;
@@ -96,6 +88,11 @@ body.osd-only[data-anchor^="bottom"] .osd {
   min-width: 220px;
   box-shadow: 0 16px 34px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   transform-origin: center;
+}
+
+.osd-card.visible {
+  opacity: var(--osd-opacity, 0.96);
+  --osd-card-offset: 0;
 }
 
 body.osd-only[data-anchor="top-left"] .osd-card {

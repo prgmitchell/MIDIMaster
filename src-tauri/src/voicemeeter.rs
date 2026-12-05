@@ -596,6 +596,26 @@ struct BridgeInner {
     revision: u64,
 }
 
+#[cfg(target_os = "windows")]
+impl BridgeInner {
+    fn api(&self) -> Result<&platform::RemoteApi, String> {
+        self.api
+            .as_ref()
+            .ok_or_else(|| "Voicemeeter API unavailable".to_string())
+    }
+    fn ensure_logged_in(&mut self) -> Result<bool, String> {
+        if self.api.is_none() {
+            self.api = Some(platform::RemoteApi::load()?);
+        }
+        if self.logged_in {
+            return Ok(false);
+        }
+        self.api()?.login()?;
+        self.logged_in = true;
+        Ok(true)
+    }
+}
+
 impl Drop for BridgeInner {
     fn drop(&mut self) {
         #[cfg(target_os = "windows")]
@@ -611,6 +631,12 @@ pub struct VoicemeeterState {
     inner: Mutex<BridgeInner>,
 }
 impl VoicemeeterState {
+    fn lock_bridge(&self) -> Result<std::sync::MutexGuard<'_, BridgeInner>, String> {
+        self.inner
+            .lock()
+            .map_err(|_| "Voicemeeter bridge lock failed".to_string())
+    }
+
     pub fn new() -> Self {
         Self {
             inner: Mutex::new(BridgeInner {
@@ -622,10 +648,7 @@ impl VoicemeeterState {
     }
 
     pub(crate) fn disconnect_for_shutdown(&self) -> Result<(), String> {
-        let mut inner = self
-            .inner
-            .lock()
-            .map_err(|_| "Voicemeeter bridge lock failed".to_string())?;
+        let mut inner = self.lock_bridge()?;
         disconnect_inner(&mut inner);
         Ok(())
     }
@@ -737,10 +760,7 @@ fn format_version(value: i32) -> String {
 pub fn voicemeeter_status(
     state: tauri::State<'_, VoicemeeterState>,
 ) -> Result<VoicemeeterStatus, String> {
-    let inner = state
-        .inner
-        .lock()
-        .map_err(|_| "Voicemeeter bridge lock failed".to_string())?;
+    let inner = state.lock_bridge()?;
     Ok(status_from_inner(&inner))
 }
 
@@ -748,22 +768,10 @@ pub fn voicemeeter_status(
 pub fn voicemeeter_connect(
     state: tauri::State<'_, VoicemeeterState>,
 ) -> Result<VoicemeeterStatus, String> {
-    let mut inner = state
-        .inner
-        .lock()
-        .map_err(|_| "Voicemeeter bridge lock failed".to_string())?;
+    let mut inner = state.lock_bridge()?;
     #[cfg(target_os = "windows")]
     {
-        if inner.api.is_none() {
-            inner.api = Some(platform::RemoteApi::load()?);
-        }
-        if !inner.logged_in {
-            inner
-                .api
-                .as_ref()
-                .ok_or_else(|| "Voicemeeter API unavailable".to_string())?
-                .login()?;
-            inner.logged_in = true;
+        if inner.ensure_logged_in()? {
             inner.revision = inner.revision.wrapping_add(1);
         }
     }
@@ -783,20 +791,14 @@ pub fn voicemeeter_write_parameters(
     if writes.is_empty() || writes.len() > 128 {
         return Err("Voicemeeter write batch must contain 1 to 128 values".to_string());
     }
-    let mut inner = state
-        .inner
-        .lock()
-        .map_err(|_| "Voicemeeter bridge lock failed".to_string())?;
+    let mut inner = state.lock_bridge()?;
     let status = status_from_inner(&inner);
     let edition = status
         .edition_code
         .ok_or_else(|| "Voicemeeter is not running".to_string())?;
     #[cfg(target_os = "windows")]
     {
-        let api = inner
-            .api
-            .as_ref()
-            .ok_or_else(|| "Voicemeeter API unavailable".to_string())?;
+        let api = inner.api()?;
         for write in &writes {
             validate_parameter(&write.parameter, edition, Some(write.value))?;
             if write.parameter.scope.eq_ignore_ascii_case("macro") {
@@ -824,149 +826,80 @@ pub fn voicemeeter_snapshot(
     if parameters.len() > 512 {
         return Err("Too many Voicemeeter parameters requested".to_string());
     }
-    let mut inner = state
-        .inner
-        .lock()
-        .map_err(|_| "Voicemeeter bridge lock failed".to_string())?;
+    let mut inner = state.lock_bridge()?;
     let status = status_from_inner(&inner);
-    let Some(edition) = status.edition_code else {
-        return Ok(VoicemeeterSnapshot {
-            status,
-            dirty: false,
-            macro_dirty: false,
-            revision: inner.revision,
-            values: Vec::new(),
-            errors: Vec::new(),
-            strip_labels: Vec::new(),
-            bus_labels: Vec::new(),
-            input_devices: Vec::new(),
-            output_devices: Vec::new(),
-            meters: Vec::new(),
-        });
+    let mut snapshot = VoicemeeterSnapshot {
+        status,
+        dirty: false,
+        macro_dirty: false,
+        revision: inner.revision,
+        values: Vec::new(),
+        errors: Vec::new(),
+        strip_labels: Vec::new(),
+        bus_labels: Vec::new(),
+        input_devices: Vec::new(),
+        output_devices: Vec::new(),
+        meters: Vec::new(),
+    };
+    let Some(edition) = snapshot.status.edition_code else {
+        return Ok(snapshot);
     };
     let caps =
         capabilities_for(edition).ok_or_else(|| "Unsupported Voicemeeter edition".to_string())?;
     #[cfg(target_os = "windows")]
     {
-        let (
-            dirty,
-            macro_dirty,
-            values,
-            errors,
-            strip_labels,
-            bus_labels,
-            input_devices,
-            output_devices,
-            meters,
-        ) = {
-            let api = inner
-                .api
-                .as_ref()
-                .ok_or_else(|| "Voicemeeter API unavailable".to_string())?;
-            let dirty = api.dirty().unwrap_or(false);
-            let macro_dirty = api.macro_dirty().unwrap_or(false);
-            let refresh_parameters = should_refresh_snapshot(force, dirty, macro_dirty);
-            let mut values = Vec::new();
-            let mut errors = Vec::new();
-            if refresh_parameters {
-                for parameter in parameters {
-                    let result = if let Err(error) = validate_parameter(&parameter, edition, None) {
-                        Err(error)
-                    } else if parameter.scope.eq_ignore_ascii_case("macro") {
-                        api.macro_get(parameter.index, &parameter.property)
-                    } else {
-                        api.get_float(&canonical_parameter(&parameter))
-                    };
-                    match result {
-                        Ok(value) => values.push(ParameterValue { parameter, value }),
-                        Err(error) => {
-                            run_logger::warn(
-                                "voicemeeter",
-                                "parameter_read_failed",
-                                &format!(
-                                    "parameter={} error={}",
-                                    parameter_key_for_log(&parameter),
-                                    error
-                                ),
-                            );
-                            errors.push(ParameterReadError { parameter, error });
-                        }
+        let api = inner.api()?;
+        snapshot.dirty = api.dirty().unwrap_or(false);
+        snapshot.macro_dirty = api.macro_dirty().unwrap_or(false);
+        if should_refresh_snapshot(force, snapshot.dirty, snapshot.macro_dirty) {
+            for parameter in parameters {
+                let result = if let Err(error) = validate_parameter(&parameter, edition, None) {
+                    Err(error)
+                } else if parameter.scope.eq_ignore_ascii_case("macro") {
+                    api.macro_get(parameter.index, &parameter.property)
+                } else {
+                    api.get_float(&canonical_parameter(&parameter))
+                };
+                match result {
+                    Ok(value) => snapshot.values.push(ParameterValue { parameter, value }),
+                    Err(error) => {
+                        run_logger::warn(
+                            "voicemeeter",
+                            "parameter_read_failed",
+                            &format!(
+                                "parameter={} error={}",
+                                parameter_key_for_log(&parameter),
+                                error
+                            ),
+                        );
+                        snapshot
+                            .errors
+                            .push(ParameterReadError { parameter, error });
                     }
                 }
             }
-            let strip_labels = if refresh_parameters {
-                (0..caps.strip_count)
+            let read_strings = |prefix: &str, field: &str, count: usize| {
+                (0..count)
                     .map(|i| {
-                        api.get_string(&format!("Strip[{i}].Label"))
+                        api.get_string(&format!("{prefix}[{i}].{field}"))
                             .unwrap_or_default()
                     })
-                    .collect()
-            } else {
-                Vec::new()
+                    .collect::<Vec<_>>()
             };
-            let bus_labels = if refresh_parameters {
-                (0..caps.bus_count)
-                    .map(|i| {
-                        api.get_string(&format!("Bus[{i}].Label"))
-                            .unwrap_or_default()
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            };
-            let input_devices = if refresh_parameters {
-                (0..caps.physical_strip_count)
-                    .map(|i| {
-                        api.get_string(&format!("Strip[{i}].device.name"))
-                            .unwrap_or_default()
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            };
-            let output_devices = if refresh_parameters {
-                (0..caps.physical_bus_count)
-                    .map(|i| {
-                        api.get_string(&format!("Bus[{i}].device.name"))
-                            .unwrap_or_default()
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            };
-            let meters = if include_meters {
-                collect_meters(api, &caps)
-            } else {
-                Vec::new()
-            };
-            (
-                dirty,
-                macro_dirty,
-                values,
-                errors,
-                strip_labels,
-                bus_labels,
-                input_devices,
-                output_devices,
-                meters,
-            )
-        };
-        if dirty || macro_dirty {
-            inner.revision = inner.revision.wrapping_add(1);
+            snapshot.strip_labels = read_strings("Strip", "Label", caps.strip_count);
+            snapshot.bus_labels = read_strings("Bus", "Label", caps.bus_count);
+            snapshot.input_devices =
+                read_strings("Strip", "device.name", caps.physical_strip_count);
+            snapshot.output_devices = read_strings("Bus", "device.name", caps.physical_bus_count);
         }
-        Ok(VoicemeeterSnapshot {
-            status,
-            dirty,
-            macro_dirty,
-            revision: inner.revision,
-            values,
-            errors,
-            strip_labels,
-            bus_labels,
-            input_devices,
-            output_devices,
-            meters,
-        })
+        if include_meters {
+            snapshot.meters = collect_meters(api, &caps);
+        }
+        if snapshot.dirty || snapshot.macro_dirty {
+            inner.revision = inner.revision.wrapping_add(1);
+            snapshot.revision = inner.revision;
+        }
+        Ok(snapshot)
     }
     #[cfg(not(target_os = "windows"))]
     unreachable!()
@@ -1015,19 +948,12 @@ pub fn voicemeeter_list_devices(
     if direction != "input" && direction != "output" {
         return Err("Device direction must be input or output".to_string());
     }
-    let inner = state
-        .inner
-        .lock()
-        .map_err(|_| "Voicemeeter bridge lock failed".to_string())?;
+    let inner = state.lock_bridge()?;
     if !status_from_inner(&inner).connected {
         return Err("Voicemeeter is not running".to_string());
     }
     #[cfg(target_os = "windows")]
-    return inner
-        .api
-        .as_ref()
-        .ok_or_else(|| "Voicemeeter API unavailable".to_string())?
-        .devices(&direction);
+    return inner.api()?.devices(&direction);
     #[cfg(not(target_os = "windows"))]
     Err("Voicemeeter is supported only on Windows".to_string())
 }
@@ -1038,10 +964,7 @@ pub fn voicemeeter_device_state(
     scope: String,
     index: usize,
 ) -> Result<DeviceState, String> {
-    let inner = state
-        .inner
-        .lock()
-        .map_err(|_| "Voicemeeter bridge lock failed".to_string())?;
+    let inner = state.lock_bridge()?;
     let status = status_from_inner(&inner);
     let caps = status
         .capabilities
@@ -1051,10 +974,7 @@ pub fn voicemeeter_device_state(
     let prefix = validate_device_slot(&scope, direction, index, &caps)?;
     #[cfg(target_os = "windows")]
     {
-        let api = inner
-            .api
-            .as_ref()
-            .ok_or_else(|| "Voicemeeter API unavailable".to_string())?;
+        let api = inner.api()?;
         let name = api.get_string(&format!("{prefix}[{index}].device.name"))?;
         let sample_rate = if name.is_empty() {
             0.0
@@ -1077,10 +997,7 @@ pub fn voicemeeter_assign_device(
     state: tauri::State<'_, VoicemeeterState>,
     assignment: DeviceAssignment,
 ) -> Result<(), String> {
-    let mut inner = state
-        .inner
-        .lock()
-        .map_err(|_| "Voicemeeter bridge lock failed".to_string())?;
+    let mut inner = state.lock_bridge()?;
     let status = status_from_inner(&inner);
     let caps = status
         .capabilities
@@ -1090,10 +1007,7 @@ pub fn voicemeeter_assign_device(
     let prefix = validate_device_slot(&scope, &direction, assignment.index, &caps)?;
     #[cfg(target_os = "windows")]
     {
-        let api = inner
-            .api
-            .as_ref()
-            .ok_or_else(|| "Voicemeeter API unavailable".to_string())?;
+        let api = inner.api()?;
         let name = assignment.name.unwrap_or_default();
         if name.is_empty() {
             for driver in supported_device_drivers(&scope, assignment.index) {
@@ -1142,28 +1056,11 @@ pub fn voicemeeter_launch(
     {
         return Err("Selected Voicemeeter edition is not installed".to_string());
     }
-    let mut inner = state
-        .inner
-        .lock()
-        .map_err(|_| "Voicemeeter bridge lock failed".to_string())?;
+    let mut inner = state.lock_bridge()?;
     #[cfg(target_os = "windows")]
     {
-        if inner.api.is_none() {
-            inner.api = Some(platform::RemoteApi::load()?);
-        }
-        if !inner.logged_in {
-            inner
-                .api
-                .as_ref()
-                .ok_or_else(|| "Voicemeeter API unavailable".to_string())?
-                .login()?;
-            inner.logged_in = true;
-        }
-        inner
-            .api
-            .as_ref()
-            .ok_or_else(|| "Voicemeeter API unavailable".to_string())?
-            .run(code)?;
+        inner.ensure_logged_in()?;
+        inner.api()?.run(code)?;
     }
     inner.revision = inner.revision.wrapping_add(1);
     Ok(())
@@ -1175,10 +1072,7 @@ pub fn voicemeeter_safe_command(
     action: String,
     index: Option<usize>,
 ) -> Result<(), String> {
-    let mut inner = state
-        .inner
-        .lock()
-        .map_err(|_| "Voicemeeter bridge lock failed".to_string())?;
+    let mut inner = state.lock_bridge()?;
     if !status_from_inner(&inner).connected {
         return Err("Voicemeeter is not running".to_string());
     }
@@ -1195,11 +1089,7 @@ pub fn voicemeeter_safe_command(
         _ => return Err("Unsupported Voicemeeter command".to_string()),
     };
     #[cfg(target_os = "windows")]
-    inner
-        .api
-        .as_ref()
-        .ok_or_else(|| "Voicemeeter API unavailable".to_string())?
-        .set_float(&parameter, 1.0)?;
+    inner.api()?.set_float(&parameter, 1.0)?;
     inner.revision = inner.revision.wrapping_add(1);
     Ok(())
 }

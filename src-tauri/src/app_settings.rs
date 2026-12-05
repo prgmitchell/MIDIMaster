@@ -5,63 +5,17 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf};
 
-fn default_active_theme_id() -> String {
-    "system".to_string()
-}
-
-fn default_accent_color() -> String {
-    "#5aa7ff".to_string()
-}
-
-fn default_color_temperature() -> f64 {
-    50.0
-}
-
-fn default_corner_radius() -> f64 {
-    4.0
-}
-
-fn default_true() -> bool {
-    true
-}
-
-fn default_effect_intensity() -> f64 {
-    30.0
-}
-
-fn default_surface_contrast() -> f64 {
-    50.0
-}
-
-fn default_icon_glow() -> f64 {
-    50.0
-}
-
-fn default_transparency() -> f64 {
-    30.0
-}
-
-fn default_font_family() -> String {
-    "bahnschrift".to_string()
-}
-
-fn default_font_size() -> f64 {
-    14.0
-}
-
-fn default_text_rendering() -> String {
-    "auto".to_string()
-}
-
+const DEFAULT_ACCENT_COLOR: &str = "#5aa7ff";
+const DEFAULT_COLOR_TEMPERATURE: f64 = 50.0;
+const DEFAULT_CORNER_RADIUS: f64 = 4.0;
+const DEFAULT_EFFECT_INTENSITY: f64 = 30.0;
+const DEFAULT_SURFACE_CONTRAST: f64 = 50.0;
+const DEFAULT_ICON_GLOW: f64 = 50.0;
+const DEFAULT_TRANSPARENCY: f64 = 30.0;
+const DEFAULT_FONT_FAMILY: &str = "bahnschrift";
+const DEFAULT_FONT_SIZE: f64 = 14.0;
+const DEFAULT_TEXT_RENDERING: &str = "auto";
 pub const CURRENT_STARTUP_REGISTRATION_VERSION: u32 = 2;
-
-fn default_microphone_gain_db() -> f32 {
-    0.0
-}
-
-fn default_soundboard_gain_db() -> f32 {
-    -6.0
-}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -69,9 +23,7 @@ pub struct VirtualAudioSettings {
     pub enabled: bool,
     pub input_device_id: Option<String>,
     pub follow_default_input: bool,
-    #[serde(default = "default_microphone_gain_db")]
     pub microphone_gain_db: f32,
-    #[serde(default = "default_soundboard_gain_db")]
     pub soundboard_gain_db: f32,
 }
 
@@ -81,8 +33,8 @@ impl Default for VirtualAudioSettings {
             enabled: false,
             input_device_id: None,
             follow_default_input: true,
-            microphone_gain_db: default_microphone_gain_db(),
-            soundboard_gain_db: default_soundboard_gain_db(),
+            microphone_gain_db: 0.0,
+            soundboard_gain_db: -6.0,
         }
     }
 }
@@ -152,18 +104,18 @@ impl Default for AppearanceTheme {
             name: "Custom Theme".to_string(),
             scheme: "dark".to_string(),
             base_preset_id: "dark".to_string(),
-            accent_color: default_accent_color(),
-            color_temperature: default_color_temperature(),
-            corner_radius: default_corner_radius(),
+            accent_color: DEFAULT_ACCENT_COLOR.to_string(),
+            color_temperature: DEFAULT_COLOR_TEMPERATURE,
+            corner_radius: DEFAULT_CORNER_RADIUS,
             animations: true,
             background_effects: true,
-            effect_intensity: default_effect_intensity(),
-            surface_contrast: default_surface_contrast(),
-            icon_glow: default_icon_glow(),
-            transparency: default_transparency(),
-            font_family: default_font_family(),
-            font_size: default_font_size(),
-            text_rendering: default_text_rendering(),
+            effect_intensity: DEFAULT_EFFECT_INTENSITY,
+            surface_contrast: DEFAULT_SURFACE_CONTRAST,
+            icon_glow: DEFAULT_ICON_GLOW,
+            transparency: DEFAULT_TRANSPARENCY,
+            font_family: DEFAULT_FONT_FAMILY.to_string(),
+            font_size: DEFAULT_FONT_SIZE,
+            text_rendering: DEFAULT_TEXT_RENDERING.to_string(),
             tokens: BTreeMap::new(),
         }
     }
@@ -172,31 +124,18 @@ impl Default for AppearanceTheme {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppAppearanceSettings {
-    #[serde(default = "default_active_theme_id")]
     pub active_theme_id: String,
-    #[serde(default = "default_accent_color")]
     pub accent_color: String,
-    #[serde(default = "default_color_temperature")]
     pub color_temperature: f64,
-    #[serde(default = "default_corner_radius")]
     pub corner_radius: f64,
-    #[serde(default = "default_true")]
     pub animations: bool,
-    #[serde(default = "default_true")]
     pub background_effects: bool,
-    #[serde(default = "default_effect_intensity")]
     pub effect_intensity: f64,
-    #[serde(default = "default_surface_contrast")]
     pub surface_contrast: f64,
-    #[serde(default = "default_icon_glow")]
     pub icon_glow: f64,
-    #[serde(default = "default_transparency")]
     pub transparency: f64,
-    #[serde(default = "default_font_family")]
     pub font_family: String,
-    #[serde(default = "default_font_size")]
     pub font_size: f64,
-    #[serde(default = "default_text_rendering")]
     pub text_rendering: String,
     pub tokens: BTreeMap<String, String>,
     pub custom_themes: Vec<AppearanceTheme>,
@@ -205,19 +144,19 @@ pub struct AppAppearanceSettings {
 impl Default for AppAppearanceSettings {
     fn default() -> Self {
         Self {
-            active_theme_id: default_active_theme_id(),
-            accent_color: default_accent_color(),
-            color_temperature: default_color_temperature(),
-            corner_radius: default_corner_radius(),
+            active_theme_id: "system".to_string(),
+            accent_color: DEFAULT_ACCENT_COLOR.to_string(),
+            color_temperature: DEFAULT_COLOR_TEMPERATURE,
+            corner_radius: DEFAULT_CORNER_RADIUS,
             animations: true,
             background_effects: true,
-            effect_intensity: default_effect_intensity(),
-            surface_contrast: default_surface_contrast(),
-            icon_glow: default_icon_glow(),
-            transparency: default_transparency(),
-            font_family: default_font_family(),
-            font_size: default_font_size(),
-            text_rendering: default_text_rendering(),
+            effect_intensity: DEFAULT_EFFECT_INTENSITY,
+            surface_contrast: DEFAULT_SURFACE_CONTRAST,
+            icon_glow: DEFAULT_ICON_GLOW,
+            transparency: DEFAULT_TRANSPARENCY,
+            font_family: DEFAULT_FONT_FAMILY.to_string(),
+            font_size: DEFAULT_FONT_SIZE,
+            text_rendering: DEFAULT_TEXT_RENDERING.to_string(),
             tokens: BTreeMap::new(),
             custom_themes: Vec::new(),
         }

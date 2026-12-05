@@ -78,8 +78,6 @@ export function createSettingsFeature({
   const languageOptions = Array.isArray(i18n?.supportedLocales)
     ? i18n.supportedLocales
     : [{ code: "en", label: "English" }];
-  const colorPickerSwatches = COLOR_PICKER_SWATCHES;
-  const appearanceColorControls = APPEARANCE_COLOR_CONTROLS;
   const appearanceBuiltInPresets = getBuiltInAppearancePresets();
   const appearanceBuiltInPresetIds = new Set(appearanceBuiltInPresets.map((preset) => preset.id));
   const virtualAudio = createVirtualAudioSettingsController({
@@ -114,159 +112,54 @@ export function createSettingsFeature({
     return Math.min(100, Math.max(0, ((Number(value) - min) / range) * 100));
   }
 
+  const appearance = {
+    elements, invoke, getAppSettings, setAppSettings, sliderFillPercent, t,
+    applyAppearanceUpdate: (...args) => editor.applyAppearanceUpdate(...args),
+  };
   const presets = createAppearancePresets({
-    appearanceBuiltInPresetIds,
-    appearanceBuiltInPresets,
-    applyAppearance,
-    applyAppearanceUpdate: (...args) => applyAppearanceUpdate(...args),
-    clampNumber,
-    elements,
-    getAppSettings,
-    setAppSettings,
-    sliderFillPercent,
-    t,
+    ...appearance, appearanceBuiltInPresetIds, appearanceBuiltInPresets, applyAppearance, clampNumber,
   });
-  const { appearanceEl, currentAppearance, setAppearanceState, syncRange, appendSvgIcon, renderAppearancePresets, appearanceColorControlIntensity } = presets;
-
   const picker = createColorPicker({
-    appearanceColorPickerState,
-    appearanceEl,
-    applyAppearanceUpdate: (...args) => applyAppearanceUpdate(...args),
-    colorPickerSwatches,
-    t,
+    ...appearance, appearanceEl: presets.appearanceEl, appearanceColorPickerState, colorPickerSwatches: COLOR_PICKER_SWATCHES,
   });
+  const editor = createAppearanceEditor({ ...appearance, ...presets, appearanceColorControls: APPEARANCE_COLOR_CONTROLS });
+  const { syncAppearanceControls } = editor;
 
-  const editor = createAppearanceEditor({
-    appearanceColorControlIntensity,
-    appearanceColorControls,
-    appearanceEl,
-    appendSvgIcon,
-    currentAppearance,
-    invoke,
-    renderAppearancePresets,
-    setAppearanceState,
-    sliderFillPercent,
-    syncRange,
-    t,
+  const osd = {
+    elements, invoke, lifetime, viewState, getOsdSettings, setOsdSettings, monitorView, sliderFillPercent, t,
+  };
+  const { syncOsdAppearanceUi } = createOsdAppearance(osd);
+  // Navigation and OSD controls can request a dropdown refresh after all controllers are mounted.
+  const refreshOsdControls = (...args) => syncOsdAppearanceControls(...args);
+  const navigation = createNavigation({
+    ...osd, defaultSettingsSection, syncAppearanceControls, syncOsdAppearanceControls: refreshOsdControls, virtualAudio,
   });
-  const { syncAppearanceControls, applyAppearanceUpdate } = editor;
-
-  const { syncOsdAppearanceUi } = createOsdAppearance({
-    elements,
-    getOsdSettings,
-    setOsdSettings,
-    sliderFillPercent,
+  const osdSettings = createOsdSettings({
+    ...osd, renderSettingsSelectDropdown: (...args) => renderSettingsSelectDropdown(...args),
+    syncOsdAppearanceControls: refreshOsdControls, syncOsdAppearanceUi,
   });
-
-  const {
-    bindUi: bindNavigation,
-    closeSettingsPanel,
-    openSettingsPanel,
-    activateSettingsSection,
-  } = createNavigation({
-    elements,
-    defaultSettingsSection,
-    syncAppearanceControls,
-    syncOsdAppearanceControls: (...args) => syncOsdAppearanceControls(...args),
-    viewState,
-    virtualAudio,
+  const dropdowns = createDropdowns({
+    ...osd, settingsSelectDropdowns, syncAppearanceControls, syncOsdSettingsUi: osdSettings.syncOsdSettingsUi,
   });
-
-  const {
-    bindUi: bindOsd,
-    syncOsdSettingsUi,
-    applyOsdSettings,
-    loadOsdSettings,
-    formatMonitorOptionLabel,
-    resolveEffectiveMonitor,
-  } = createOsdSettings({
-    elements,
-    getOsdSettings,
-    invoke,
-    renderSettingsSelectDropdown: (...args) => renderSettingsSelectDropdown(...args),
-    setOsdSettings,
-    syncOsdAppearanceControls: (...args) => syncOsdAppearanceControls(...args),
-    syncOsdAppearanceUi,
-    viewState,
-  });
-
-  const {
-    closeMonitorDropdown,
-    renderSettingsSelectDropdown,
-    renderAllSettingsSelectDropdowns,
-    scheduleSettingsControlSync,
-    syncOsdAppearanceControls,
-  } = createDropdowns({
-    lifetime,
-    elements,
-    getOsdSettings,
-    monitorView,
-    settingsSelectDropdowns,
-    syncAppearanceControls,
-    syncOsdSettingsUi,
-    t,
-    viewState,
-  });
-
+  const { renderSettingsSelectDropdown, renderAllSettingsSelectDropdowns, syncOsdAppearanceControls } = dropdowns;
   const { renderMonitorDropdownOptions, loadMonitorOptions } = createMonitors({
-    lifetime,
-    closeMonitorDropdown,
-    elements,
-    formatMonitorOptionLabel,
-    getOsdSettings,
-    invoke,
-    monitorView,
-    resolveEffectiveMonitor,
-    setMonitorOptions,
-    setOsdSettings,
-    t,
+    ...osd, ...osdSettings, closeMonitorDropdown: dropdowns.closeMonitorDropdown, setMonitorOptions,
   });
-
-  const {
-    syncAppSettingsUI,
-    persistAppSettings,
-    bindUi: bindPreferences,
-    loadAppSettings,
-  } = createPreferences({
-    applyTranslations,
-    elements,
-    getAppSettings,
-    i18n,
-    languageOptions,
-    renderSettingsSelectDropdown,
-    renderUpdateUi,
-    setAppSettings,
-    setAppearanceState,
-    settingsStore,
-    showSettingsAlert,
-    t,
+  const preferences = createPreferences({
+    ...appearance, applyTranslations, i18n, languageOptions, renderSettingsSelectDropdown, renderUpdateUi,
+    setAppearanceState: presets.setAppearanceState, settingsStore, showSettingsAlert,
   });
 
   function bindUi() {
     if (uiBound) return;
     uiBound = true;
     virtualAudio.bindUi();
-    bindNavigation(lifetime);
-    bindOsd({ lifetime, getMonitorOptions, renderMonitorDropdownOptions });
-    bindPreferences({ lifetime, invoke, ensureAutoUpdateCheck, onMidiDeviceInventoryConsentChanged });
+    navigation.bindUi(lifetime);
+    osdSettings.bindUi({ lifetime, getMonitorOptions, renderMonitorDropdownOptions });
+    preferences.bindUi({ lifetime, invoke, ensureAutoUpdateCheck, onMidiDeviceInventoryConsentChanged });
     bindAppearanceControls({ lifetime, panel: elements.settingsPanel, presets, editor, picker,
       pickerState: appearanceColorPickerState, sliderFillPercent, t });
     updater.bindUi(lifetime, onUpdateAvailableClick);
-
-    if (elements.settingsButton) {
-      lifetime.listen(elements.settingsButton, "click", async () => {
-        await loadOsdSettings();
-        await loadMonitorOptions();
-        await loadAppSettings();
-        await loadCurrentAppVersion();
-        syncAppSettingsUI(getAppSettings());
-        renderAllSettingsSelectDropdowns();
-        if (getAppSettings().autoCheckUpdates !== false) {
-          await checkForUpdates({ silent: true });
-        }
-        openSettingsPanel();
-      });
-    }
 
     if (elements.openLogsFolderButton) {
       lifetime.listen(elements.openLogsFolderButton, "click", async () => {
@@ -284,25 +177,25 @@ export function createSettingsFeature({
       renderUpdateUi();
     });
     renderAllSettingsSelectDropdowns();
-    scheduleSettingsControlSync();
+    dropdowns.scheduleSettingsControlSync();
   }
 
   return {
     bindUi,
-    openSettingsPanel,
-    closeSettingsPanel,
+    openSettingsPanel: navigation.openSettingsPanel,
+    closeSettingsPanel: navigation.closeSettingsPanel,
     loadMonitorOptions,
-    loadOsdSettings,
-    applyOsdSettings,
-    loadAppSettings,
+    loadOsdSettings: osdSettings.loadOsdSettings,
+    applyOsdSettings: osdSettings.applyOsdSettings,
+    loadAppSettings: preferences.loadAppSettings,
     loadCurrentAppVersion,
-    syncAppSettingsUI,
-    persistAppSettings,
+    syncAppSettingsUI: preferences.syncAppSettingsUI,
+    persistAppSettings: preferences.persistAppSettings,
     checkForUpdates,
     ensureAutoUpdateCheck,
     installAvailableUpdate,
     bindUpdaterEvents,
-    activateSettingsSection,
+    activateSettingsSection: navigation.activateSettingsSection,
     renderAllSettingsSelectDropdowns,
     syncOsdAppearanceControls,
     syncAppearanceControls,

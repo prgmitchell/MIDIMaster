@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager as _, State};
 
 use midimaster_virtual_audio_protocol::{
-    StatusSnapshot as ServicePipeSnapshot, SERVICE_FILE_NAME,
+    restart_marker_path, StatusSnapshot as ServicePipeSnapshot, SERVICE_FILE_NAME,
     SERVICE_NAME as VIRTUAL_AUDIO_SERVICE_NAME, SETUP_HELPER_NAME, STATUS_PIPE_PATH,
     USBIP_VERSION as SUPPORTED_USBIP_VERSION,
 };
@@ -643,13 +643,4 @@ fn hidden_command(program: impl AsRef<OsStr>) -> Command {
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     command
-}
-
-fn restart_marker_path() -> PathBuf {
-    std::env::var_os("ProgramData")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"))
-        .join("MIDIMaster")
-        .join("VirtualAudio")
-        .join("restart-required")
 }

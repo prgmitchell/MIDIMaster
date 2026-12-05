@@ -1,70 +1,68 @@
-// Declarative markup: kept intact to preserve DOM hierarchy and CSS selectors.
+import { APPEARANCE_RANGES, OSD_RANGES, STARTUP_TOGGLES, UPDATE_TOGGLE, VIRTUAL_GAIN_RANGES } from "./fields.js";
+
+const sections = [
+  { id: "startup", key: "settings.general", label: "General",
+    paths: ["M6 4v16", "M12 4v16", "M18 4v16", "M4 8h4", "M10 15h4", "M16 11h4"] },
+  { id: "osd", key: "settings.osd", label: "On-Screen Display",
+    paths: ["M4 6h16v11H4z", "M9 20h6", "M12 17v3"] },
+  { id: "appearance", key: "settings.appearance", label: "Appearance",
+    paths: ["M12 3v2", "M12 19v2", "M3 12h2", "M19 12h2", "m5.65 5.65 1.4 1.4", "m16.95 16.95 1.4 1.4", "m18.35 5.65-1.4 1.4", "m7.05 16.95-1.4 1.4", "M9 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0Z"] },
+  { id: "virtual-audio", key: "virtualAudio.title", label: "Virtual Audio",
+    paths: ["M5 9v6", "M9 6v12", "M13 4v16", "M17 7v10", "M21 10v4"] },
+  { id: "maintenance", key: "settings.maintenance", label: "Maintenance",
+    paths: ["M14.7 6.3a4 4 0 0 0-5.4 5.4L4.8 16.2a2.1 2.1 0 0 0 3 3l4.5-4.5a4 4 0 0 0 5.4-5.4", "m14 7 3 3"] },
+];
+
+function icon(paths) {
+  return `<svg viewBox="0 0 24 24" focusable="false">
+    ${paths.map((path) => `<path d="${path}"></path>`).join("")}
+  </svg>`;
+}
+
+function navigationButton({ id, key, label, paths }) {
+  const active = id === "startup";
+  return `<button class="settings-nav-item${active ? " active" : ""}" type="button" data-settings-section="${id}"${active ? ' aria-current="page"' : ""}>
+    <span class="settings-nav-icon" aria-hidden="true">${icon(paths)}</span>
+    <span class="settings-nav-label" data-i18n="${key}">${label}</span>
+  </button>`;
+}
+
+function preferenceRow({ key, id, label, paths }, extraClass = "") {
+  return `<div class="settings-startup-row${extraClass}">
+    <div class="settings-startup-row-main">
+      <span class="settings-startup-icon" aria-hidden="true">${icon(paths)}</span>
+      <div class="settings-field-label" data-i18n="settings.${key}">${label}</div>
+    </div>
+    <label class="settings-toggle" title="${label}" data-i18n-title="settings.${key}">
+      <input id="${id}" type="checkbox" />
+      <span class="plugins-toggle-ui" aria-hidden="true"></span>
+    </label>
+  </div>`;
+}
+
+function rangeControl({ id, min, max, step = 1, initial, unit = "%" }, tag = "div") {
+  return `<${tag} class="settings-range-control">
+    <input id="${id}" class="binding-volume-slider" type="range" min="${min}" max="${max}" step="${step}" value="${initial}" />
+    <span id="${id}-value" class="settings-range-value">${initial}${unit}</span>
+  </${tag}>`;
+}
+
+function appearanceRangeRow(field) {
+  const { id, key, label } = field;
+  const group = key === "colorTemperature" ? "appearance-control-group" : "appearance-inline-control";
+  return `<div class="${group} ${group}--${id.slice("appearance-".length)}">
+    <label class="appearance-control-label" for="${id}" data-i18n="settings.appearance.${key}">${label}</label>
+    ${rangeControl(field)}
+  </div>`;
+}
+
 export const settingsTemplate = `<section id="settings-panel" class="app-page hidden" data-page-panel="settings">
           <div class="settings-panel-body">
             <div class="settings-shell">
               <aside class="settings-sidebar" aria-label="Settings sections" data-i18n-aria-label="settings.sections">
                 <div class="settings-nav-indicator" aria-hidden="true"></div>
                 <nav class="settings-nav">
-                  <button class="settings-nav-item active" type="button" data-settings-section="startup" aria-current="page">
-                    <span class="settings-nav-icon" aria-hidden="true">
-                      <svg viewBox="0 0 24 24" focusable="false">
-                        <path d="M6 4v16"></path>
-                        <path d="M12 4v16"></path>
-                        <path d="M18 4v16"></path>
-                        <path d="M4 8h4"></path>
-                        <path d="M10 15h4"></path>
-                        <path d="M16 11h4"></path>
-                      </svg>
-                    </span>
-                    <span class="settings-nav-label" data-i18n="settings.general">General</span>
-                  </button>
-                  <button class="settings-nav-item" type="button" data-settings-section="osd">
-                    <span class="settings-nav-icon" aria-hidden="true">
-                      <svg viewBox="0 0 24 24" focusable="false">
-                        <path d="M4 6h16v11H4z"></path>
-                        <path d="M9 20h6"></path>
-                        <path d="M12 17v3"></path>
-                      </svg>
-                    </span>
-                    <span class="settings-nav-label" data-i18n="settings.osd">On-Screen Display</span>
-                  </button>
-                  <button class="settings-nav-item" type="button" data-settings-section="appearance">
-                    <span class="settings-nav-icon" aria-hidden="true">
-                      <svg viewBox="0 0 24 24" focusable="false">
-                        <path d="M12 3v2"></path>
-                        <path d="M12 19v2"></path>
-                        <path d="M3 12h2"></path>
-                        <path d="M19 12h2"></path>
-                        <path d="m5.65 5.65 1.4 1.4"></path>
-                        <path d="m16.95 16.95 1.4 1.4"></path>
-                        <path d="m18.35 5.65-1.4 1.4"></path>
-                        <path d="m7.05 16.95-1.4 1.4"></path>
-                        <path d="M9 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0Z"></path>
-                      </svg>
-                    </span>
-                    <span class="settings-nav-label" data-i18n="settings.appearance">Appearance</span>
-                  </button>
-                  <button class="settings-nav-item" type="button" data-settings-section="virtual-audio">
-                    <span class="settings-nav-icon" aria-hidden="true">
-                      <svg viewBox="0 0 24 24" focusable="false">
-                        <path d="M5 9v6"></path>
-                        <path d="M9 6v12"></path>
-                        <path d="M13 4v16"></path>
-                        <path d="M17 7v10"></path>
-                        <path d="M21 10v4"></path>
-                      </svg>
-                    </span>
-                    <span class="settings-nav-label" data-i18n="virtualAudio.title">Virtual Audio</span>
-                  </button>
-                  <button class="settings-nav-item" type="button" data-settings-section="maintenance">
-                    <span class="settings-nav-icon" aria-hidden="true">
-                      <svg viewBox="0 0 24 24" focusable="false">
-                        <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4.8 16.2a2.1 2.1 0 0 0 3 3l4.5-4.5a4 4 0 0 0 5.4-5.4"></path>
-                        <path d="m14 7 3 3"></path>
-                      </svg>
-                    </span>
-                    <span class="settings-nav-label" data-i18n="settings.maintenance">Maintenance</span>
-                  </button>
+                  ${sections.map(navigationButton).join("")}
                 </nav>
               </aside>
 
@@ -97,70 +95,7 @@ export const settingsTemplate = `<section id="settings-panel" class="app-page hi
                       </div>
                       <select id="language-select" title="Language" data-i18n-title="settings.language"></select>
                     </div>
-                    <div class="settings-startup-row">
-                      <div class="settings-startup-row-main">
-                        <span class="settings-startup-icon" aria-hidden="true">
-                          <svg viewBox="0 0 24 24" focusable="false">
-                            <path d="M12 3v7"></path>
-                            <path d="M7.05 6.35a8 8 0 1 0 9.9 0"></path>
-                          </svg>
-                        </span>
-                        <div class="settings-field-label" data-i18n="settings.startWithWindows">Start with Windows</div>
-                      </div>
-                      <label class="settings-toggle" title="Start with Windows" data-i18n-title="settings.startWithWindows">
-                        <input id="start-with-windows" type="checkbox" />
-                        <span class="plugins-toggle-ui" aria-hidden="true"></span>
-                      </label>
-                    </div>
-                    <div class="settings-startup-row">
-                      <div class="settings-startup-row-main">
-                        <span class="settings-startup-icon" aria-hidden="true">
-                          <svg viewBox="0 0 24 24" focusable="false">
-                            <path d="M12 4v9"></path>
-                            <path d="m8.5 9.5 3.5 3.5 3.5-3.5"></path>
-                            <path d="M5 16h14l-1.5 4h-11L5 16Z"></path>
-                          </svg>
-                        </span>
-                        <div class="settings-field-label" data-i18n="settings.startInTray">Start in tray</div>
-                      </div>
-                      <label class="settings-toggle" title="Start in tray" data-i18n-title="settings.startInTray">
-                        <input id="start-in-tray" type="checkbox" />
-                        <span class="plugins-toggle-ui" aria-hidden="true"></span>
-                      </label>
-                    </div>
-                    <div class="settings-startup-row">
-                      <div class="settings-startup-row-main">
-                        <span class="settings-startup-icon" aria-hidden="true">
-                          <svg viewBox="0 0 24 24" focusable="false">
-                            <path d="M5 6h14"></path>
-                            <path d="M9 11h6"></path>
-                            <path d="M12 13v5"></path>
-                            <path d="m9 16 3 3 3-3"></path>
-                          </svg>
-                        </span>
-                        <div class="settings-field-label" data-i18n="settings.minimizeToTray">Minimize to tray</div>
-                      </div>
-                      <label class="settings-toggle" title="Minimize to tray" data-i18n-title="settings.minimizeToTray">
-                        <input id="minimize-to-tray" type="checkbox" />
-                        <span class="plugins-toggle-ui" aria-hidden="true"></span>
-                      </label>
-                    </div>
-                    <div class="settings-startup-row">
-                      <div class="settings-startup-row-main">
-                        <span class="settings-startup-icon" aria-hidden="true">
-                          <svg viewBox="0 0 24 24" focusable="false">
-                            <path d="M14 7h4v10h-4"></path>
-                            <path d="M10 9 7 12l3 3"></path>
-                            <path d="M7 12h9"></path>
-                          </svg>
-                        </span>
-                        <div class="settings-field-label" data-i18n="settings.exitToTray">Exit to tray</div>
-                      </div>
-                      <label class="settings-toggle" title="Exit to tray" data-i18n-title="settings.exitToTray">
-                        <input id="exit-to-tray" type="checkbox" />
-                        <span class="plugins-toggle-ui" aria-hidden="true"></span>
-                      </label>
-                    </div>
+                    ${STARTUP_TOGGLES.map((field) => preferenceRow(field)).join("")}
                   </div>
 
                   <div class="settings-card settings-update-card">
@@ -175,22 +110,7 @@ export const settingsTemplate = `<section id="settings-panel" class="app-page hi
                       </span>
                       <span data-i18n="settings.updates">Updates</span>
                     </div>
-                    <div class="settings-startup-row settings-update-toggle-row">
-                      <div class="settings-startup-row-main">
-                        <span class="settings-startup-icon" aria-hidden="true">
-                          <svg viewBox="0 0 24 24" focusable="false">
-                            <path d="M12 5v4l2.5 2.5"></path>
-                            <path d="M20 12a8 8 0 1 1-2.35-5.65"></path>
-                            <path d="M20 4v5h-5"></path>
-                          </svg>
-                        </span>
-                        <div class="settings-field-label" data-i18n="settings.autoCheckUpdates">Automatically check for updates</div>
-                      </div>
-                      <label class="settings-toggle" title="Automatically check for updates" data-i18n-title="settings.autoCheckUpdates">
-                        <input id="auto-check-updates-button" type="checkbox" />
-                        <span class="plugins-toggle-ui" aria-hidden="true"></span>
-                      </label>
-                    </div>
+                    ${preferenceRow(UPDATE_TOGGLE, " settings-update-toggle-row")}
                     <div class="settings-update-summary">
                       <div id="settings-update-status" class="settings-inline-status">
                         <span class="settings-status-icon" aria-hidden="true">
@@ -276,20 +196,10 @@ export const settingsTemplate = `<section id="settings-panel" class="app-page hi
                         </span>
                         <select id="virtual-audio-input-device" aria-label="Microphone" data-i18n-aria-label="virtualAudio.microphone"></select>
                       </div>
-                      <label class="virtual-audio-control-row">
-                        <span class="virtual-audio-control-copy"><strong data-i18n="virtualAudio.microphoneGain">Microphone gain</strong></span>
-                        <span class="settings-range-control">
-                          <input id="virtual-audio-microphone-gain" class="binding-volume-slider" type="range" min="-24" max="24" step="1" value="0" />
-                          <span id="virtual-audio-microphone-gain-value" class="settings-range-value">0 dB</span>
-                        </span>
-                      </label>
-                      <label class="virtual-audio-control-row">
-                        <span class="virtual-audio-control-copy"><strong data-i18n="virtualAudio.soundboardGain">Soundboard gain</strong></span>
-                        <span class="settings-range-control">
-                          <input id="virtual-audio-soundboard-gain" class="binding-volume-slider" type="range" min="-24" max="12" step="1" value="-6" />
-                          <span id="virtual-audio-soundboard-gain-value" class="settings-range-value">-6 dB</span>
-                        </span>
-                      </label>
+                      ${VIRTUAL_GAIN_RANGES.map((field) => `<label class="virtual-audio-control-row">
+                        <span class="virtual-audio-control-copy"><strong data-i18n="${field.labelKey}">${field.label}</strong></span>
+                        ${rangeControl(field, "span")}
+                      </label>`).join("")}
                     </div>
 
                     <div class="settings-card virtual-audio-meters-card">
@@ -381,20 +291,10 @@ export const settingsTemplate = `<section id="settings-panel" class="app-page hi
                             <button type="button" class="osd-style-segment" data-osd-style-option="studio" data-i18n="settings.styleStudio">Studio</button>
                           </div>
                         </div>
-                        <div class="settings-appearance-control">
-                          <span data-i18n="settings.transparency">Transparency</span>
-                          <div class="settings-range-control">
-                            <input id="osd-transparency" class="binding-volume-slider" type="range" min="35" max="100" step="1" value="96" />
-                            <span id="osd-transparency-value" class="settings-range-value">96%</span>
-                          </div>
-                        </div>
-                        <div class="settings-appearance-control">
-                          <span data-i18n="settings.size">Size</span>
-                          <div class="settings-range-control">
-                            <input id="osd-scale" class="binding-volume-slider" type="range" min="75" max="150" step="5" value="100" />
-                            <span id="osd-scale-value" class="settings-range-value">100%</span>
-                          </div>
-                        </div>
+                        ${OSD_RANGES.map((field) => `<div class="settings-appearance-control">
+                            <span data-i18n="${field.labelKey}">${field.label}</span>
+                            ${rangeControl(field)}
+                          </div>`).join("")}
                       </div>
                     </div>
                     <div class="settings-field-row settings-field-row--position">
@@ -448,44 +348,23 @@ export const settingsTemplate = `<section id="settings-panel" class="app-page hi
                       <div class="appearance-subcard">
                         <div class="appearance-control-group appearance-control-group--theme-colors">
                           <label class="appearance-control-label" data-i18n="settings.appearance.themeColors">Theme Colors</label>
+                          <template id="appearance-token-card-template">
+                            <div class="appearance-token-color">
+                              <div class="appearance-token-color-header">
+                                <span class="appearance-token-color-label"></span>
+                                <button type="button" class="appearance-token-color-edit"></button>
+                              </div>
+                              <div class="appearance-token-swatches"></div>
+                              <div class="appearance-token-intensity">
+                                <input type="range" min="0" max="100" step="1" class="binding-volume-slider appearance-token-intensity-slider">
+                                <span class="appearance-token-intensity-value"></span>
+                              </div>
+                            </div>
+                          </template>
                           <div id="appearance-theme-colors" class="appearance-theme-colors"></div>
                         </div>
                         <div class="appearance-range-stack">
-                          <div class="appearance-control-group appearance-control-group--temperature">
-                            <label class="appearance-control-label" for="appearance-temperature" data-i18n="settings.appearance.colorTemperature">Color Temperature</label>
-                            <div class="settings-range-control">
-                              <input id="appearance-temperature" class="binding-volume-slider" type="range" min="0" max="100" step="1" value="50" />
-                              <span id="appearance-temperature-value" class="settings-range-value">50%</span>
-                            </div>
-                          </div>
-                          <div class="appearance-inline-control appearance-inline-control--background-glow">
-                            <label class="appearance-control-label" for="appearance-background-glow" data-i18n="settings.appearance.backgroundGlow">Background Glow</label>
-                            <div class="settings-range-control">
-                              <input id="appearance-background-glow" class="binding-volume-slider" type="range" min="0" max="100" step="1" value="30" />
-                              <span id="appearance-background-glow-value" class="settings-range-value">30%</span>
-                            </div>
-                          </div>
-                          <div class="appearance-inline-control appearance-inline-control--font-size">
-                            <label class="appearance-control-label" for="appearance-font-size" data-i18n="settings.appearance.fontSize">Font Size</label>
-                            <div class="settings-range-control">
-                              <input id="appearance-font-size" class="binding-volume-slider" type="range" min="11" max="18" step="1" value="14" />
-                              <span id="appearance-font-size-value" class="settings-range-value">14px</span>
-                            </div>
-                          </div>
-                          <div class="appearance-inline-control appearance-inline-control--surface-contrast">
-                            <label class="appearance-control-label" for="appearance-surface-contrast" data-i18n="settings.appearance.surfaceContrast">Surface Contrast</label>
-                            <div class="settings-range-control">
-                              <input id="appearance-surface-contrast" class="binding-volume-slider" type="range" min="0" max="100" step="1" value="50" />
-                              <span id="appearance-surface-contrast-value" class="settings-range-value">50%</span>
-                            </div>
-                          </div>
-                          <div class="appearance-inline-control appearance-inline-control--icon-glow">
-                            <label class="appearance-control-label" for="appearance-icon-glow" data-i18n="settings.appearance.iconGlow">Icon Glow</label>
-                            <div class="settings-range-control">
-                              <input id="appearance-icon-glow" class="binding-volume-slider" type="range" min="0" max="100" step="1" value="50" />
-                              <span id="appearance-icon-glow-value" class="settings-range-value">50%</span>
-                            </div>
-                          </div>
+                          ${APPEARANCE_RANGES.map(appearanceRangeRow).join("")}
                         </div>
                       </div>
                     </div>

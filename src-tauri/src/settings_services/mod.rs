@@ -1,16 +1,11 @@
 mod operator;
-pub use operator::{
-    open_logs_folder, pick_autohotkey_script_path, pick_executable_path, reset_app_data,
-};
+pub use operator::*;
 mod appearance;
-pub use appearance::{
-    export_appearance_theme, import_appearance_theme, update_appearance_settings,
-    update_fader_curve_presets,
-};
+pub use appearance::*;
 mod preferences;
 use preferences::*;
 mod osd;
-pub use osd::{get_osd_settings, list_monitors, preview_osd, update_osd_settings};
+pub use osd::*;
 
 mod normalization;
 use crate::{
@@ -27,7 +22,7 @@ use crate::{
 use normalization::*;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, process::Command};
-use tauri::AppHandle;
+use tauri::{AppHandle, State};
 
 const SUPPORTED_LANGUAGE_CODES: &[&str] = &[
     "en", "fr", "es", "de", "it", "pt-BR", "nl", "pl", "ja", "ko", "zh-Hans",
@@ -106,6 +101,7 @@ pub struct PickAutoHotkeyScriptResult {
     pub display: String,
 }
 
+#[tauri::command]
 pub fn frontend_log(level: String, component: String, event: String, details: String) {
     const MAX_DETAILS_LEN: usize = 4096;
     let component = capped_field(&component, 64);
@@ -127,7 +123,8 @@ fn capped_field(value: &str, max_chars: usize) -> String {
     output
 }
 
-pub fn get_app_settings(state: &AppState) -> Result<AppSettings, String> {
+#[tauri::command]
+pub fn get_app_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
     state
         .app_settings
         .lock()
@@ -156,8 +153,9 @@ where
     Ok(updated)
 }
 
+#[tauri::command]
 pub fn take_storage_recovery_notices(
-    state: &AppState,
+    state: State<'_, AppState>,
 ) -> Result<Vec<StorageRecoveryNotice>, String> {
     let mut notices = state
         .storage_recovery_notices
@@ -166,21 +164,27 @@ pub fn take_storage_recovery_notices(
     Ok(std::mem::take(&mut *notices))
 }
 
-pub fn set_compact_bindings(state: &AppState, compact_bindings: bool) -> Result<bool, String> {
-    let updated = persist_app_settings_update(state, |settings| {
+#[tauri::command]
+pub fn set_compact_bindings(
+    state: State<'_, AppState>,
+    compact_bindings: bool,
+) -> Result<bool, String> {
+    let updated = persist_app_settings_update(&state, |settings| {
         settings.compact_bindings = compact_bindings;
     })?;
     Ok(updated.compact_bindings)
 }
 
+#[tauri::command]
 pub fn get_app_version(app: AppHandle) -> String {
     app.package_info().version.to_string()
 }
 
 #[allow(clippy::too_many_arguments)]
+#[tauri::command]
 pub fn update_app_settings(
     app: AppHandle,
-    state: &AppState,
+    state: State<'_, AppState>,
     start_with_windows: bool,
     start_in_tray: bool,
     minimize_to_tray: bool,
@@ -234,8 +238,9 @@ pub fn update_app_settings(
     Ok(updated)
 }
 
+#[tauri::command]
 pub fn update_midi_device_inventory_consent(
-    state: &AppState,
+    state: State<'_, AppState>,
     consent: MidiDeviceInventoryConsent,
     notice_version: Option<u32>,
 ) -> Result<AppSettings, String> {
@@ -246,7 +251,7 @@ pub fn update_midi_device_inventory_consent(
         "update_midi_device_inventory_consent",
         &format!("consent={:?} notice_version={}", consent, notice_version),
     );
-    let updated = persist_app_settings_update(state, |settings| {
+    let updated = persist_app_settings_update(&state, |settings| {
         let consent_changed = settings.midi_device_inventory_consent != consent;
         settings.midi_device_inventory_consent = consent;
         settings.midi_device_inventory_notice_version = notice_version;
@@ -257,22 +262,24 @@ pub fn update_midi_device_inventory_consent(
     Ok(updated)
 }
 
-pub fn set_theme_preference(state: &AppState, theme: String) -> Result<(), String> {
+#[tauri::command]
+pub fn set_theme_preference(state: State<'_, AppState>, theme: String) -> Result<(), String> {
     let normalized = match theme.as_str() {
         "dark" => "dark".to_string(),
         "system" => "system".to_string(),
         _ => "light".to_string(),
     };
 
-    persist_app_settings_update(state, |settings| {
+    persist_app_settings_update(&state, |settings| {
         settings.ui_theme = normalized.clone();
         settings.appearance.active_theme_id = normalized;
     })?;
     Ok(())
 }
 
+#[tauri::command]
 pub fn set_midi_device_preferences(
-    state: &AppState,
+    state: State<'_, AppState>,
     input_device_id: String,
     output_device_id: String,
     input_device_name: Option<String>,
@@ -289,7 +296,7 @@ pub fn set_midi_device_preferences(
             output_device_name.as_deref().unwrap_or("")
         ),
     );
-    persist_midi_preference_update(state, |settings| {
+    persist_midi_preference_update(&state, |settings| {
         settings.midi_input_device_id = Some(input_device_id);
         settings.midi_output_device_id = Some(output_device_id);
         settings.midi_input_device_name = input_device_name;
@@ -299,8 +306,9 @@ pub fn set_midi_device_preferences(
     Ok(())
 }
 
+#[tauri::command]
 pub fn set_midi_device_routes(
-    state: &AppState,
+    state: State<'_, AppState>,
     routes: Vec<MidiDeviceRoute>,
 ) -> Result<(), String> {
     let normalized = crate::model::normalized_routes_with_legacy(&routes, None, None, None, None);
@@ -309,7 +317,7 @@ pub fn set_midi_device_routes(
         "set_midi_device_routes",
         &format!("route_count={}", normalized.len()),
     );
-    persist_midi_preference_update(state, |settings| {
+    persist_midi_preference_update(&state, |settings| {
         settings.midi_device_routes = normalized.clone();
         if let Some(first) = normalized.first() {
             settings.midi_input_device_id = first.input_device_id.clone();
@@ -326,9 +334,10 @@ pub fn set_midi_device_routes(
     Ok(())
 }
 
-pub fn clear_midi_device_preferences(state: &AppState) -> Result<(), String> {
+#[tauri::command]
+pub fn clear_midi_device_preferences(state: State<'_, AppState>) -> Result<(), String> {
     run_logger::info("settings", "clear_midi_device_preferences", "");
-    persist_midi_preference_update(state, |settings| {
+    persist_midi_preference_update(&state, |settings| {
         settings.midi_input_device_id = None;
         settings.midi_output_device_id = None;
         settings.midi_input_device_name = None;
@@ -338,9 +347,13 @@ pub fn clear_midi_device_preferences(state: &AppState) -> Result<(), String> {
     Ok(())
 }
 
-pub fn set_active_profile_preference(state: &AppState, profile_name: String) -> Result<(), String> {
+#[tauri::command]
+pub fn set_active_profile_preference(
+    state: State<'_, AppState>,
+    profile_name: String,
+) -> Result<(), String> {
     let trimmed = profile_name.trim().to_string();
-    persist_app_settings_update(state, |settings| {
+    persist_app_settings_update(&state, |settings| {
         settings.active_profile_name = if trimmed.is_empty() {
             None
         } else {

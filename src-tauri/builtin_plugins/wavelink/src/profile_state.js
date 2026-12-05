@@ -1,3 +1,4 @@
+import { createVolumeFlush } from "../../../plugin_sources/shared/runtime.js";
 import { normalizeEndpoint } from "./protocol.js";
 
 export function createProfileState({
@@ -9,15 +10,7 @@ export function createProfileState({
   invalidateFeedback,
   resetVolumeState,
 }) {
-  async function flush() {
-    const deadline = Date.now() + 2000;
-    while (state.volumeFlushInFlight) {
-      if (Date.now() >= deadline)
-        throw new Error("Wave Link volume writes are still pending");
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-    await flushVolumeWrites();
-  }
+  const flush = createVolumeFlush(state, flushVolumeWrites, "Wave Link");
   async function prepareStateCapture({ refresh }) {
     if (!refresh || !state.wsId || state.disposed) return;
     await flush();

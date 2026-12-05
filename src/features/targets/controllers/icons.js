@@ -1,5 +1,5 @@
 import { HOTKEY_ICON_DATA, SYSTEM_TARGET_ICON_MARKUP } from "../catalog_presentation.js";
-import { MEDIA_ACTIONS, actionDefinition } from "../../../core/target_model.js";
+import { MEDIA_ACTIONS, actionPickerOption } from "../../../core/target_model.js";
 import { closeOpenDropdowns } from "../../ui/dropdown_badges.js";
 
 /** icons workflow. */
@@ -20,13 +20,7 @@ export function createIcons({
   }
 
   function mediaActionOptions() {
-    return MEDIA_ACTIONS.map((action) => ({
-      label: t(actionDefinition(action).labelKey),
-      value: action,
-      kind: "action",
-      icon_data: mediaIconForAction(action),
-      role: actionDefinition(action).role,
-    }));
+    return MEDIA_ACTIONS.map((action) => actionPickerOption(action, t, mediaIconForAction(action)));
   }
 
   function closeTargetMenus(except = null) {

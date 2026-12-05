@@ -1,24 +1,12 @@
+import { outputActions } from "./targets.js";
+import { createVolumeFlush } from "../../../plugin_sources/shared/runtime.js";
 export function createProfileState({
   state,
   request,
   flushVolumeWrites,
   resetVolumeState,
 }) {
-  const outputActions = {
-    ToggleRecord: "Record",
-    ToggleStream: "Stream",
-    ToggleVirtualCam: "VirtualCam",
-    ToggleReplayBuffer: "ReplayBuffer",
-  };
-  async function flush() {
-    const deadline = Date.now() + 2000;
-    while (state.volumeFlushInFlight) {
-      if (Date.now() >= deadline)
-        throw new Error("OBS volume writes are still pending");
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-    await flushVolumeWrites?.();
-  }
+  const flush = createVolumeFlush(state, () => flushVolumeWrites?.(), "OBS");
   async function prepareStateCapture({ refresh }) {
     if (refresh && state.connected) await flush();
   }

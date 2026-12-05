@@ -152,26 +152,6 @@ export function findConnectedAliveDevice(devices, expectedId, expectedName) {
   return findDeviceMatch(list, expectedId, expectedName);
 }
 
-export function resolvePreferredMidiDevicePair(deviceSnapshot, preference) {
-  const pref = normalizeMidiPreference(preference);
-  const inputs = Array.isArray(deviceSnapshot?.inputs) ? deviceSnapshot.inputs : [];
-  const outputs = Array.isArray(deviceSnapshot?.outputs) ? deviceSnapshot.outputs : [];
-  const hasPairPreference = Boolean(pref.inputDeviceId && pref.outputDeviceId);
-  const inputMatch = hasPairPreference
-    ? findPreferredDevice(inputs, pref.inputDeviceId, pref.inputDeviceName)
-    : null;
-  const outputMatch = hasPairPreference
-    ? findPreferredDevice(outputs, pref.outputDeviceId, pref.outputDeviceName)
-    : null;
-
-  return {
-    preference: pref,
-    inputMatch,
-    outputMatch,
-    available: Boolean(inputMatch && outputMatch),
-  };
-}
-
 export function resolvePreferredMidiDeviceRoutes(deviceSnapshot, preference) {
   const pref = normalizeMidiPreference(preference);
   const inputs = Array.isArray(deviceSnapshot?.inputs) ? deviceSnapshot.inputs : [];
@@ -222,50 +202,6 @@ export function sharedOutputCounts(routes) {
     counts.set(id, (counts.get(id) || 0) + 1);
   });
   return counts;
-}
-
-export function resolveMidiDeviceDropdownState({
-  selectedValue = "",
-  selectedUnavailable = false,
-  connectedDeviceId = "",
-} = {}) {
-  const value = String(selectedValue || "").trim();
-  const connectedId = String(connectedDeviceId || "").trim();
-  const unavailable = Boolean(value && selectedUnavailable);
-  const connected = Boolean(value && !unavailable && connectedId && value === connectedId);
-
-  return {
-    empty: !value,
-    unavailable,
-    connected,
-    available: Boolean(value && !unavailable),
-  };
-}
-
-export function shouldRecoverSuspectMidiPair(health, preference) {
-  const current = (health && typeof health === "object") ? health : {};
-  const pref = normalizeMidiPreference(preference);
-  const inputDeviceId = String(current.inputDeviceId || current.input_device_id || "").trim();
-  const outputDeviceId = String(current.outputDeviceId || current.output_device_id || "").trim();
-  const suspect = Boolean(
-    current.suspect
-    || current.inputSuspect
-    || current.input_suspect
-    || current.inputNameMismatch
-    || current.input_name_mismatch
-    || current.outputSuspect
-    || current.output_suspect
-    || current.outputNameMismatch
-    || current.output_name_mismatch
-  );
-
-  return Boolean(
-    suspect
-    && pref.inputDeviceId
-    && pref.outputDeviceId
-    && inputDeviceId === pref.inputDeviceId
-    && outputDeviceId === pref.outputDeviceId
-  );
 }
 
 export function unavailableDeviceLabel(name, id, kind) {

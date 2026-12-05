@@ -203,6 +203,40 @@
   <div id="volume-osd" class="osd" aria-live="polite" aria-atomic="true">
   </div>
 
+  <template id="binding-list-row-template">
+    <div class="list-item binding-item">
+      <div class="binding-row">
+        <button type="button" class="binding-index binding-drag"><span class="drag-grip" aria-hidden="true"></span></button>
+        <div class="binding-actions">
+          <button type="button" class="binding-action"></button>
+          <button type="button" class="binding-action delete"></button>
+        </div>
+      </div>
+    </div>
+  </template>
+  <template id="profile-menu-tools-template">
+    <div class="dropdown-item create profile-menu-tools">
+      <div class="profile-menu-create-row">
+        <input type="text">
+        <button type="button"></button>
+        <button type="button" class="icon-action">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+        </button>
+        <button type="button" class="icon-action">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 21V9"/><path d="m7 14 5-5 5 5"/><path d="M5 3h14"/></svg>
+        </button>
+      </div>
+    </div>
+  </template>
+  <template id="profile-menu-row-template">
+    <div class="dropdown-item">
+      <button type="button"></button>
+      <button type="button" class="delete">x</button>
+      <button type="button" class="secondary"></button>
+      <button type="button" class="delete confirm"></button>
+    </div>
+  </template>
+
   <script type="module" src="main.js"></script>
 </body>
 

@@ -1,3 +1,4 @@
+import { OSD_RANGES } from "../fields.js";
 import {
   normalizeOsdAnchor,
   normalizeOsdAppearance,
@@ -167,7 +168,8 @@ export function createOsdSettings({
     lifetime.listen(elements.osdStyleSelect, "change", () => {
       applyOsdSettings({ style: normalizeOsdStyle(elements.osdStyleSelect.value) });
     });
-    for (const [key, input] of [["opacity", elements.osdTransparencyInput], ["scale", elements.osdScaleInput]]) {
+    for (const { key, ref } of OSD_RANGES) {
+      const input = elements[ref + "Input"];
       const patch = () => ({ [key]: normalizeOsdAppearance({ [key]: Number(input.value) / 100 })[key] });
       lifetime.listen(input, "input", () => syncOsdAppearanceUi({ ...getOsdSettings(), ...patch() }));
       lifetime.listen(input, "change", () => applyOsdSettings(patch()));

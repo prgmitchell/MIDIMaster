@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
+import { settingsTemplate } from "../../src/features/settings/template.js";
 import { localeCodes, targetLocales } from "../../src/app/locales.js";
 
 const root = process.cwd();
@@ -84,14 +85,19 @@ async function findUsedTranslationKeys() {
     } catch {
       continue;
     }
-    const patterns = [/\bt\(\s*["']([^"']+)["']/g, /data-i18n(?:-[\w-]+)?=["']([^"']+)["']/g];
-    for (const pattern of patterns) {
-      let match;
-      while ((match = pattern.exec(source))) {
+    const relative = path.relative(root, filePath).replaceAll("\\", "/");
+    const fromSettings = relative === "src/features/settings/template.js";
+    const patterns = [
+      [/\bt\(\s*["']([^"']+)["']/g, source, relative],
+      [/data-i18n(?:-[\w-]+)?=["']([^"']+)["']/g, fromSettings ? settingsTemplate : source,
+        fromSettings ? "rendered settings template" : relative],
+    ];
+    for (const [pattern, text, location] of patterns) {
+      for (const match of text.matchAll(pattern)) {
         const key = match[1];
-        const line = source.slice(0, match.index).split(/\r?\n/).length;
+        const line = text.slice(0, match.index).split(/\r?\n/).length;
         if (!used.has(key)) used.set(key, []);
-        used.get(key).push(`${path.relative(root, filePath).replaceAll("\\", "/")}:${line}`);
+        used.get(key).push(`${location}:${line}`);
       }
     }
   }

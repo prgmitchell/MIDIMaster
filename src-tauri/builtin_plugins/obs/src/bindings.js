@@ -10,15 +10,6 @@ export function createBindings({
   state,
   syncAllFeedback,
 }) {
-  function readBindings() {
-    try {
-      const all = ctx.bindings?.getAll?.();
-      return Array.isArray(all) ? all : [];
-    } catch {
-      return [];
-    }
-  }
-
   function setBindings(next) {
     state.bindings = Array.isArray(next) ? next : [];
     rebuildBindingIndex();
@@ -111,7 +102,6 @@ export function createBindings({
   }
 
   return {
-    readBindings,
     setBindings,
     notifyTargetOptionsChanged,
     resetAudioInputDiscovery,

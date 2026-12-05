@@ -1,4 +1,5 @@
 use crate::status::ServiceStatus;
+use midimaster_virtual_audio_protocol::{restart_marker_path, usbip_path_file};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,12 +11,7 @@ const OWN_URL: &str = "usbip://127.0.0.1:34240/1-1";
 
 pub fn find_usbip() -> Option<PathBuf> {
     let mut roots = Vec::new();
-    let configured = std::env::var_os("ProgramData")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"))
-        .join("MIDIMaster")
-        .join("VirtualAudio")
-        .join("usbip-path");
+    let configured = usbip_path_file();
     if let Ok(value) = std::fs::read_to_string(configured) {
         let candidate = PathBuf::from(value.trim());
         if candidate.is_file() {
@@ -226,15 +222,6 @@ pub fn marker_predates_boot(marker_modified: SystemTime, boot_time: SystemTime) 
     marker_modified < boot_time
 }
 
-fn restart_marker() -> PathBuf {
-    std::env::var_os("ProgramData")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"))
-        .join("MIDIMaster")
-        .join("VirtualAudio")
-        .join("restart-required")
-}
-
 #[cfg(windows)]
 fn current_boot_time() -> SystemTime {
     use windows::Win32::System::SystemInformation::GetTickCount64;
@@ -250,7 +237,7 @@ fn current_boot_time() -> SystemTime {
 }
 
 fn clear_restart_marker_after_later_boot() {
-    let marker = restart_marker();
+    let marker = restart_marker_path();
     let Ok(modified) = std::fs::metadata(&marker).and_then(|metadata| metadata.modified()) else {
         return;
     };

@@ -1,3 +1,4 @@
+import { outputActions } from "./targets.js";
 import {
   clamp01,
   inputMuteFeedbackBindingIds,
@@ -8,14 +9,6 @@ import {
 
 /** feedback workflow. */
 export function createFeedback({ ctx, iconDataUrl, request, sourceVisibilityKey, state }) {
-  function buttonEvent(payload) {
-    const explicit = String(payload?.button_event || "").toLowerCase();
-    if (explicit === "press" || explicit === "release") return explicit;
-    if (payload?.momentary_trigger === false) return "release";
-    if (payload?.momentary_trigger === true) return "press";
-    return clamp01(payload?.value) > 0.0 ? "press" : "release";
-  }
-
   async function setMomentaryFeedback(bindingId, action, active) {
     if (!bindingId) return;
     const value = active ? 1.0 : 0.0;
@@ -24,20 +17,8 @@ export function createFeedback({ ctx, iconDataUrl, request, sourceVisibilityKey,
 
   async function readStatefulActionValue(action) {
     try {
-      if (action === "ToggleRecord") {
-        const status = await request("GetRecordStatus");
-        return Boolean(status?.outputActive);
-      }
-      if (action === "ToggleStream") {
-        const status = await request("GetStreamStatus");
-        return Boolean(status?.outputActive);
-      }
-      if (action === "ToggleVirtualCam") {
-        const status = await request("GetVirtualCamStatus");
-        return Boolean(status?.outputActive);
-      }
-      if (action === "ToggleReplayBuffer") {
-        const status = await request("GetReplayBufferStatus");
+      if (Object.hasOwn(outputActions, action)) {
+        const status = await request("Get" + outputActions[action] + "Status");
         return Boolean(status?.outputActive);
       }
       if (action === "ToggleStudioMode") {
@@ -161,7 +142,6 @@ export function createFeedback({ ctx, iconDataUrl, request, sourceVisibilityKey,
   }
 
   return {
-    buttonEvent,
     setMomentaryFeedback,
     readStatefulActionValue,
     syncAllFeedback,

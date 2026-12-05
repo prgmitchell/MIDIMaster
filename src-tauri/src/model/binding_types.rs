@@ -431,13 +431,7 @@ impl Binding {
     }
 
     pub fn normalized_targets(&self) -> Vec<BindingTarget> {
-        if !self.targets.is_empty() {
-            self.targets.clone()
-        } else if self.target != BindingTarget::Unset {
-            vec![self.target.clone()]
-        } else {
-            Vec::new()
-        }
+        self.normalized_targets_ref().to_vec()
     }
 
     /// Returns the effective targets without cloning their integration metadata.
@@ -452,10 +446,7 @@ impl Binding {
     }
 
     pub fn primary_target(&self) -> BindingTarget {
-        self.normalized_targets()
-            .into_iter()
-            .next()
-            .unwrap_or(BindingTarget::Unset)
+        self.primary_target_ref().clone()
     }
 
     pub fn primary_target_ref(&self) -> &BindingTarget {

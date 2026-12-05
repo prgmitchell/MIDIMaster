@@ -1,3 +1,5 @@
+import { integrationTarget } from "../../../plugin_sources/shared/catalog.js";
+import { renderConnectionStatus } from "../../../plugin_sources/shared/connection_ui.js";
 import { sleep, clamp01 } from "../../../plugin_sources/shared/runtime.js";
 export { sleep, clamp01 };
 export const ORIGIN = "streamdeck://";
@@ -21,12 +23,6 @@ export const FEEDBACK_INTENT_HOLD_MS = 1200;
 export const FEEDBACK_INTENT_MATCH_EPSILON = 0.02;
 
 export const RPC_TIMEOUT_MS = 1200;
-
-export const RECONNECT_INITIAL_DELAY_MS = 1000;
-
-export const RECONNECT_MAX_DELAY_MS = 15000;
-
-export const RECONNECT_IDLE_DELAY_MS = 5000;
 
 export let rpcSequence = 10;
 
@@ -130,17 +126,11 @@ export function createMainOutputCycleOption(outputDevices, iconDataUrl = null) {
     label: MAIN_OUTPUT_CYCLE_LABEL,
     icon_data: iconDataUrl || null,
     buttonActions: [{ label: MAIN_OUTPUT_CYCLE_LABEL, value: "SetMainOutputDevice", behavior: "momentary" }],
-    target: {
-      Integration: {
-        integration_id: "wavelink",
-        kind: "main_output_cycle",
-        data: {
-          label: MAIN_OUTPUT_CYCLE_LABEL,
-          action_label: MAIN_OUTPUT_CYCLE_LABEL,
-          action_kind: "momentary",
-        },
-      },
-    },
+    target: integrationTarget("wavelink", "main_output_cycle", {
+      label: MAIN_OUTPUT_CYCLE_LABEL,
+      action_label: MAIN_OUTPUT_CYCLE_LABEL,
+      action_kind: "momentary",
+    }),
   };
 }
 
@@ -170,33 +160,11 @@ export let lastUiSig = "";
 export const lastStatus = { connected: false, connecting: false, detail: "Not connected" };
 
 export function setStatus(connected, detail = "", opts = null) {
-  lastStatus.connected = Boolean(connected);
-  lastStatus.connecting = opts && typeof opts === "object" ? Boolean(opts.connecting) : false;
-  lastStatus.detail = detail || "";
-  const disconnectedByUser = opts && typeof opts === "object" ? Boolean(opts.disconnectedByUser) : false;
-  if (ui.statusText) {
-    ui.statusText.textContent = connected ? detail || "Connected" : detail || "Not connected";
-  }
-  if (ui.statusDot) {
-    ui.statusDot.classList.toggle("connected", Boolean(connected));
-    ui.statusDot.classList.toggle("connecting", !connected && lastStatus.connecting);
-    ui.statusDot.classList.toggle("error", !connected && !lastStatus.connecting && !disconnectedByUser);
-  }
-
-  if (ui.connectBtn) {
-    if (lastStatus.connecting) {
-      ui.connectBtn.disabled = true;
-      ui.connectBtn.classList.add("disabled");
-      ui.connectBtn.classList.remove("danger");
-      ui.connectBtn.textContent = "Connecting...";
-      return;
-    }
-
-    ui.connectBtn.disabled = false;
-    ui.connectBtn.classList.remove("disabled");
-    ui.connectBtn.classList.toggle("danger", Boolean(connected));
-    ui.connectBtn.textContent = connected ? "Disconnect" : "Connect";
-  }
+  const connecting = Boolean(opts && typeof opts === "object" && opts.connecting);
+  const disconnectedByUser = Boolean(opts && typeof opts === "object" && opts.disconnectedByUser);
+  Object.assign(lastStatus, { connected: Boolean(connected), connecting, detail: detail || "" });
+  renderConnectionStatus(ui, connected, detail, connecting, disconnectedByUser);
+  if (ui.connectBtn && connecting) return;
   const sig = `${Boolean(connected)}:${Boolean(lastStatus.connecting)}:${Boolean(disconnectedByUser)}`;
   if (sig !== lastUiSig) {
     lastUiSig = sig;

@@ -313,8 +313,7 @@ pub(crate) fn spawn_feedback_refresh_loop(
                             if binding.has_value_feedback() {
                                 if let Some(volume) = feedback_snapshot.get(&key).cloned() {
                                     let output_key =
-                                        feedback::binding_feedback_control_key(binding)
-                                            .to_binding_key();
+                                        feedback::binding_feedback_control_key(binding);
                                     if should_send_feedback(
                                         &mut last_sent_feedback,
                                         &binding.id,
@@ -335,10 +334,8 @@ pub(crate) fn spawn_feedback_refresh_loop(
                                     .modifier_controls()
                                     .filter_map(|(kind, control, _)| {
                                         let address =
-                                            feedback::FeedbackControlKey::from_aux(control);
-                                        let value = feedback_snapshot
-                                            .get(&address.to_binding_key())
-                                            .copied();
+                                            crate::bindings::BindingKey::from_aux(control);
+                                        let value = feedback_snapshot.get(&address).copied();
                                         match kind {
                                             crate::model::FaderModifierKind::Mute => {
                                                 value.map(|v| (address, v))
@@ -353,7 +350,7 @@ pub(crate) fn spawn_feedback_refresh_loop(
                                 .into_iter()
                                 .chain(modifiers)
                             {
-                                let output_key = control.to_binding_key();
+                                let output_key = control.clone();
                                 if should_send_feedback(
                                     &mut last_sent_feedback,
                                     &binding.id,

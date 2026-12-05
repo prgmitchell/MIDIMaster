@@ -9,6 +9,30 @@ import {
   renderNativeSelectDropdown,
 } from "../../ui/dropdown_select.js";
 
+// MIDI addresses are zero-based. The editor displays channels and Mackie strips from one.
+export function readOutputAddress(type, channel, controller, previousType, primaryChannel) {
+  const clamp = (value, max) => Math.min(max, Math.max(0, Math.trunc(Number(value) || 0)));
+  if (type === "ChannelPressure") {
+    const strip = previousType === type ? Number(controller) - 1 : primaryChannel;
+    return { channel: 0, controller: clamp(strip, 7) };
+  }
+  return {
+    channel: clamp(Number(channel) - 1, 15),
+    controller: type === "PitchBend" ? 0 : clamp(controller, 127),
+  };
+}
+
+export function showOutputAddress(channel, control, type, channelNumber, controllerNumber, editingField = null) {
+  const meter = type === "ChannelPressure";
+  const pitch = type === "PitchBend";
+  if (channel !== editingField) channel.value = String(channelNumber + 1);
+  if (control === editingField) return;
+  control.type = pitch ? "text" : "number";
+  control.min = meter ? "1" : "0";
+  control.max = meter ? "8" : "127";
+  control.value = pitch ? "N/A" : String(controllerNumber + (meter ? 1 : 0));
+}
+
 export function renderLedModeDropdown(entry, selectEl, t) {
   if (!entry || !selectEl) return;
   renderNativeSelectDropdown({ entry, selectEl });
@@ -80,13 +104,7 @@ export function createLedFeedbackEditor({
       editorState.learnField || editorState.transferPrompt,
     );
     type.value = enabled ? led?.msg_type || "Automatic" : "Existing";
-    channel.value = String((address?.channel ?? 0) + 1);
-    control.type = pitchBend ? "text" : "number";
-    control.min = meter ? "1" : "0";
-    control.max = meter ? "8" : "127";
-    control.value = pitchBend
-      ? "N/A"
-      : String((address?.controller ?? 0) + (meter ? 1 : 0));
+    showOutputAddress(channel, control, address?.msg_type, address?.channel ?? 0, address?.controller ?? 0);
     const controlLabel = control.closest("label")?.querySelector("span");
     if (controlLabel) {
       controlLabel.dataset.i18n = meter
@@ -181,31 +199,18 @@ export function createLedFeedbackEditor({
     }
   }
 
-  const midiNumber = (value, max) =>
-    Math.min(max, Math.max(0, Math.trunc(Number(value) || 0)));
   function update() {
     const binding = getConfigBinding();
     if (!binding) return;
     binding.feedback_mode = normalizeFeedbackMode(mode.value);
     binding.led_enabled = type.value !== "Existing";
-    const meter = type.value === "ChannelPressure";
-    const enteringMeter =
-      meter && binding.led_control?.msg_type !== "ChannelPressure";
+    const msgType = ["Note", "ChannelPressure"].includes(type.value) ? type.value : "ControlChange";
     binding.led_control = ["Existing", "Automatic"].includes(type.value)
       ? null
       : {
           device_id: binding.device_id,
-          msg_type: meter
-            ? "ChannelPressure"
-            : type.value === "Note"
-              ? "Note"
-              : "ControlChange",
-          channel: meter ? 0 : midiNumber(Number(channel.value) - 1, 15),
-          controller: meter
-            ? enteringMeter
-              ? midiNumber(binding.control?.channel, 7)
-              : midiNumber(Number(control.value) - 1, 7)
-            : midiNumber(control.value, 127),
+          msg_type: msgType,
+          ...readOutputAddress(msgType, channel.value, control.value, binding.led_control?.msg_type, binding.control?.channel),
           control_kind: "Continuous",
           mode: "Absolute",
           deadzone: 0,

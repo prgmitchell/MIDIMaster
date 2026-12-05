@@ -247,10 +247,7 @@ body[data-theme] #target-panel .target-panel-header {
   border-bottom-color: var(--target-picker-border-soft);
 }
 
-body[data-theme] #target-panel .target-panel-body {
-  background: var(--target-picker-body-bg);
-}
-
+body[data-theme] #target-panel .target-panel-body,
 body[data-theme] #target-panel .target-panel-search-shell {
   background: var(--target-picker-body-bg);
 }
@@ -585,63 +582,6 @@ body[data-theme="light"] #binding-config-panel.binding-config-panel--macro-page 
   border-color: var(--binding-config-border-soft);
 }
 
-body.dark-mode:not([data-theme]) #target-panel {
-  background: rgba(7, 11, 24, 0.64);
-}
-
-body.dark-mode:not([data-theme]) #target-panel .target-panel-content {
-  background:
-    linear-gradient(
-      180deg,
-      rgba(29, 39, 64, 0.88),
-      rgba(23, 32, 52, 0.84)
-    );
-  border-color: rgba(94, 125, 178, 0.46);
-  border-radius: 16px;
-  overflow: hidden;
-}
-
-body.dark-mode:not([data-theme]) #target-panel .target-panel-header {
-  background: linear-gradient(180deg, rgba(35, 47, 76, 0.86), rgba(29, 39, 64, 0.78));
-  border-bottom-color: rgba(94, 125, 178, 0.38);
-}
-
-body.dark-mode:not([data-theme]) #target-panel .target-panel-body,
-body.dark-mode:not([data-theme]) #target-panel .target-panel-search-shell,
-body.dark-mode:not([data-theme]) #target-panel .target-panel-list {
-  background: rgba(23, 32, 52, 0.72);
-}
-
-body.dark-mode:not([data-theme]) #target-panel .target-panel-search,
-body.dark-mode:not([data-theme]) #target-panel .target-card {
-  background: rgba(24, 34, 55, 0.82);
-  border-color: transparent;
-}
-
-body.dark-mode:not([data-theme]) #target-panel .target-panel-search {
-  border-color: rgba(94, 125, 178, 0.42);
-}
-
-body.dark-mode:not([data-theme]) #target-panel .target-panel-categories {
-  background: rgba(20, 29, 47, 0.62);
-  border-right-color: rgba(94, 125, 178, 0.36);
-}
-
-body.dark-mode:not([data-theme]) #target-panel .target-category-indicator {
-  background: rgba(31, 43, 68, 0.74);
-  border-color: rgba(94, 125, 178, 0.42);
-}
-
-body.dark-mode:not([data-theme]) #target-panel .target-card:hover:not(:disabled) {
-  background: rgba(35, 49, 77, 0.76);
-  border-color: rgba(94, 125, 178, 0.46);
-}
-
-body.dark-mode:not([data-theme]) #target-panel .target-card.selected {
-  background: rgba(90, 167, 255, 0.18);
-  border-color: rgba(90, 167, 255, 0.46);
-}
-
 body[data-theme] #main-screen {
   background: var(--ambient-bindings-background);
   border: 1px solid var(--control-border);
@@ -712,17 +652,8 @@ body[data-theme] .list-item.binding-item {
   background: transparent;
 }
 
-body[data-theme] .binding-row {
-  background: var(--ambient-binding-row-background, var(--ambient-row-background));
-}
-
 body[data-theme] .list-item.binding-item:hover {
   background: transparent;
-}
-
-body[data-theme] .binding-row:hover,
-body[data-theme] .list-item.binding-item:hover .binding-row {
-  background: var(--ambient-binding-row-hover-background, var(--ambient-row-hover-background));
 }
 
 body[data-theme] .settings-osd-section .settings-card {
@@ -779,10 +710,7 @@ body[data-theme] :where(
   .target-menu,
   .connections-panel-body,
   .binding-row
-) {
-  font-size: var(--app-font-size);
-}
-
+),
 body[data-theme] :where(
   button,
   input,

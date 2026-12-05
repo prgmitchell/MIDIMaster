@@ -382,37 +382,25 @@ pub fn apply_special_button_action(
             }
             true
         }
-        model::BindingAction::FullScreenshot => {
-            if !binding
+        model::BindingAction::FullScreenshot
+        | model::BindingAction::SnipScreenshot
+        | model::BindingAction::ToggleScreenRecording => {
+            if binding
                 .normalized_targets_ref()
-                .iter()
-                .any(|target| matches!(target, BindingTarget::CaptureControl))
+                .contains(&BindingTarget::CaptureControl)
             {
-                return true;
+                let keys: &[&str] = match action {
+                    model::BindingAction::FullScreenshot => &["META", "PRINTSCREEN"],
+                    model::BindingAction::SnipScreenshot => &["META", "SHIFT", "S"],
+                    _ => &["META", "ALT", "R"],
+                };
+                send_hotkey(
+                    &keys
+                        .iter()
+                        .map(|key| (*key).to_string())
+                        .collect::<Vec<_>>(),
+                );
             }
-            send_hotkey(&["META".to_string(), "PRINTSCREEN".to_string()]);
-            true
-        }
-        model::BindingAction::SnipScreenshot => {
-            if !binding
-                .normalized_targets_ref()
-                .iter()
-                .any(|target| matches!(target, BindingTarget::CaptureControl))
-            {
-                return true;
-            }
-            send_hotkey(&["META".to_string(), "SHIFT".to_string(), "S".to_string()]);
-            true
-        }
-        model::BindingAction::ToggleScreenRecording => {
-            if !binding
-                .normalized_targets_ref()
-                .iter()
-                .any(|target| matches!(target, BindingTarget::CaptureControl))
-            {
-                return true;
-            }
-            send_hotkey(&["META".to_string(), "ALT".to_string(), "R".to_string()]);
             true
         }
         model::BindingAction::RunAutoHotkeyScript => {

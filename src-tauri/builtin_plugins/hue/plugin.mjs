@@ -8,6 +8,67 @@ function clamp01(value) {
   const number = Number(value);
   return Number.isFinite(number) ? Math.max(0, Math.min(1, number)) : 0;
 }
+async function readPluginIcon(ctx, path, mime) {
+  try {
+    return await ctx.assets?.readDataUrl?.(path, mime);
+  } catch {
+    return null;
+  }
+}
+function watchProfileSettings(ctx, state, apply) {
+  try {
+    apply(ctx.profile?.get?.());
+    ctx.profile?.onChanged?.((event) => {
+      if (!state.disposed) apply(event?.settings || event);
+    });
+  } catch {
+  }
+}
+function buttonEvent(payload, entry = null) {
+  const explicit = String(entry?.button_event || payload?.button_event || "").toLowerCase();
+  if (explicit === "press" || explicit === "release") return explicit;
+  if (payload?.momentary_trigger === false) return "release";
+  if (payload?.momentary_trigger === true) return "press";
+  return clamp01(payload?.value) > 0 ? "press" : "release";
+}
+
+// src-tauri/plugin_sources/shared/connection_ui.js
+function connectionHeader(name, icon, { alt = name, statusRole = "text", status = "Not connected" } = {}) {
+  return `<div class="connection-item-header">
+    <div class="connection-info">
+      <img src="${icon || ""}" alt="${alt}" class="connection-icon" />
+      <span class="connection-name">${name}</span>
+    </div>
+    <div class="connection-status">
+      <span class="connection-status-dot" data-role="dot"></span>
+      <span data-role="${statusRole}">${status}</span>
+    </div>
+  </div>`;
+}
+function bindConnectionElements(ui2, roles, container = null) {
+  for (const [name, role] of Object.entries(roles)) {
+    ui2[name] = container?.querySelector(`[data-role="${role}"]`) ?? null;
+  }
+}
+function renderConnectButton(button, connected, connecting) {
+  if (!button) return;
+  button.disabled = connecting;
+  button.classList.toggle("disabled", connecting);
+  button.classList.toggle("danger", !connecting && Boolean(connected));
+  button.textContent = connecting ? "Connecting..." : connected ? "Disconnect" : "Connect";
+}
+function renderConnectionStatus(ui2, connected, detail, connecting, disconnectedByUser) {
+  if (ui2.statusText) ui2.statusText.textContent = detail || (connected ? "Connected" : "Not connected");
+  ui2.statusDot?.classList.toggle("connected", Boolean(connected));
+  ui2.statusDot?.classList.toggle("connecting", !connected && connecting);
+  ui2.statusDot?.classList.toggle("error", !connected && !connecting && !disconnectedByUser);
+  renderConnectButton(ui2.connectBtn, connected, connecting);
+}
+
+// src-tauri/plugin_sources/shared/catalog.js
+function integrationTarget(integration_id, kind, data) {
+  return { Integration: { integration_id, kind, data } };
+}
 
 // src-tauri/builtin_plugins/hue/src/protocol.js
 function clampHueBri(v) {
@@ -74,21 +135,15 @@ function createHueButtonActionOption(target, buttonAction, fallbackIconData = nu
   return {
     label: def.label,
     icon_data: iconData,
-    target: {
-      Integration: {
-        integration_id: "hue",
-        kind,
-        data: {
-          id,
-          name,
-          label: name,
-          ...iconData ? { icon_data: iconData } : {},
-          button_action: def.button_action,
-          action_kind: def.behavior,
-          ...def.osd_value_text ? { osd_value_text: def.osd_value_text } : {}
-        }
-      }
-    },
+    target: integrationTarget("hue", kind, {
+      id,
+      name,
+      label: name,
+      ...iconData ? { icon_data: iconData } : {},
+      button_action: def.button_action,
+      action_kind: def.behavior,
+      ...def.osd_value_text ? { osd_value_text: def.osd_value_text } : {}
+    }),
     buttonActions: [
       {
         label: def.label,
@@ -413,19 +468,10 @@ var ui = {
 };
 var lastStatus = { connected: false, connecting: false, detail: "Not connected" };
 function setStatus(connected, detail = "", opts = null) {
-  const connecting = opts && typeof opts === "object" ? Boolean(opts.connecting) : false;
-  const disconnectedByUser = opts && typeof opts === "object" ? Boolean(opts.disconnectedByUser) : false;
-  lastStatus.connected = Boolean(connected);
-  lastStatus.connecting = connecting;
-  lastStatus.detail = detail || "";
-  if (ui.statusText) {
-    ui.statusText.textContent = connected ? detail || "Connected" : detail || "Not connected";
-  }
-  if (ui.statusDot) {
-    ui.statusDot.classList.toggle("connected", Boolean(connected));
-    ui.statusDot.classList.toggle("connecting", !connected && connecting);
-    ui.statusDot.classList.toggle("error", !connected && !connecting && !disconnectedByUser);
-  }
+  const connecting = Boolean(opts && typeof opts === "object" && opts.connecting);
+  const disconnectedByUser = Boolean(opts && typeof opts === "object" && opts.disconnectedByUser);
+  Object.assign(lastStatus, { connected: Boolean(connected), connecting, detail: detail || "" });
+  renderConnectionStatus(ui, connected, detail, connecting, disconnectedByUser);
   try {
     ui.invalidateBindingsUI?.();
   } catch {
@@ -441,43 +487,41 @@ function hueErrorFromResult(json) {
 }
 
 // src-tauri/builtin_plugins/hue/src/connection_tab.js
-function createConnectionTab({
-  applyProfileSettings,
-  cancelPairing,
+var elementRoles = {
+  statusText: "text",
+  statusDot: "dot",
+  autoConnectInput: "auto",
+  bridgeIpInput: "bridge-ip",
+  bridgeSetupSection: "bridge-setup-section",
+  manualIpRow: "manual-ip-row",
+  modeTabsRow: "mode-tabs-row",
+  modeDiscoveryBtn: "mode-discovery",
+  modeManualBtn: "mode-manual",
+  bridgeList: "bridge-list",
+  discoveryState: "discovery-state",
+  discoverySection: "discovery-section",
+  refreshBtn: "refresh",
+  pairedSummarySection: "paired-summary",
+  pairedSummaryText: "paired-summary-text",
+  pairActionBtn: "pair-action"
+};
+function registerConnectionTab({
+  discovery,
+  pairing,
   closePairPanel,
   ctx,
-  discoverBridges,
   ensurePairPanel,
   iconDataUrl,
-  persistProfilePatch,
-  renderBridgeInputMode,
-  renderBridgeList,
-  renderDiscoveryState,
-  renderPairActionButton,
-  renderPairedUiState,
-  setBridgeInputMode,
-  startPairing,
-  state,
-  unpairBridge
+  state
 }) {
-  function registerConnectionTab() {
-    ctx.connections?.registerTab?.({
-      id: "hue",
-      name: "Philips Hue",
-      icon_data: iconDataUrl || null,
-      order: 30,
-      mount: (container) => {
-        container.innerHTML = `
-        <div class="connection-item-header">
-          <div class="connection-info">
-            <img src="${iconDataUrl || ""}" alt="Philips Hue" class="connection-icon" />
-            <span class="connection-name">Philips Hue</span>
-          </div>
-          <div class="connection-status">
-            <span class="connection-status-dot" data-role="dot"></span>
-            <span data-role="text">Not connected</span>
-          </div>
-        </div>
+  ctx.connections?.registerTab?.({
+    id: "hue",
+    name: "Philips Hue",
+    icon_data: iconDataUrl || null,
+    order: 30,
+    mount: (container) => {
+      container.innerHTML = `
+        ${connectionHeader("Philips Hue", iconDataUrl)}
         <div class="connection-content-wrapper" style="flex-direction:column;gap:12px;">
           <div data-role="bridge-setup-section" class="hue-setup-card" style="padding:10px 12px;">
             <div class="connection-row" data-role="mode-tabs-row" style="margin:0 0 10px 0;">
@@ -514,269 +558,222 @@ function createConnectionTab({
           </div>
         </div>
       `;
-        ui.statusText = container.querySelector('[data-role="text"]');
-        ui.statusDot = container.querySelector('[data-role="dot"]');
-        ui.autoConnectInput = container.querySelector('[data-role="auto"]');
-        ui.bridgeIpInput = container.querySelector('[data-role="bridge-ip"]');
-        ui.bridgeSetupSection = container.querySelector('[data-role="bridge-setup-section"]');
-        ui.manualIpRow = container.querySelector('[data-role="manual-ip-row"]');
-        ui.modeTabsRow = container.querySelector('[data-role="mode-tabs-row"]');
-        ui.modeDiscoveryBtn = container.querySelector('[data-role="mode-discovery"]');
-        ui.modeManualBtn = container.querySelector('[data-role="mode-manual"]');
-        ui.bridgeList = container.querySelector('[data-role="bridge-list"]');
-        ui.discoveryState = container.querySelector('[data-role="discovery-state"]');
-        ui.discoverySection = container.querySelector('[data-role="discovery-section"]');
-        ui.refreshBtn = container.querySelector('[data-role="refresh"]');
-        ui.pairedSummarySection = container.querySelector('[data-role="paired-summary"]');
-        ui.pairedSummaryText = container.querySelector('[data-role="paired-summary-text"]');
-        ui.pairActionBtn = container.querySelector('[data-role="pair-action"]');
-        ui.invalidateBindingsUI = ctx.app?.invalidateBindingsUI;
-        applyProfileSettings(ctx.profile?.get?.());
-        const pairPanel = ensurePairPanel();
-        pairPanel.querySelector('[data-role="cancel"]').onclick = cancelPairing;
-        pairPanel.querySelector('[data-role="close"]').onclick = cancelPairing;
-        pairPanel.onclick = (event) => {
-          if (event.target === pairPanel) cancelPairing();
-        };
-        if (ui.bridgeIpInput) {
-          ui.bridgeIpInput.addEventListener("change", async () => {
-            const next = String(ui.bridgeIpInput.value || "").trim();
-            state.selectedBridgeIp = next;
-            await persistProfilePatch({ bridge_ip: next });
-            renderBridgeList();
-          });
-        }
-        ui.modeDiscoveryBtn?.addEventListener("click", () => setBridgeInputMode("discovery"));
-        ui.modeManualBtn?.addEventListener("click", () => setBridgeInputMode("manual"));
-        if (ui.autoConnectInput) {
-          ui.autoConnectInput.addEventListener("change", async () => {
-            const next = Boolean(ui.autoConnectInput.checked);
-            await persistProfilePatch({ auto_connect: next });
-          });
-        }
-        if (ui.refreshBtn) {
-          ui.refreshBtn.addEventListener("click", async () => {
-            await discoverBridges();
-          });
-        }
-        if (ui.pairActionBtn) {
-          ui.pairActionBtn.addEventListener("click", async () => {
-            if (state.username) {
-              await unpairBridge();
-              return;
-            }
-            await startPairing();
-          });
-        }
-        renderPairActionButton();
-        renderPairedUiState();
-        renderDiscoveryState();
-        renderBridgeList();
-        renderBridgeInputMode();
-        if (!state.hasAutoDiscovered) {
-          state.hasAutoDiscovered = true;
-          discoverBridges({ silent: true }).catch(() => {
-          });
-        }
-        setStatus(lastStatus.connected, lastStatus.detail, {
-          connecting: lastStatus.connecting,
-          disconnectedByUser: state.disconnectedByUser
+      bindConnectionElements(ui, elementRoles, container);
+      ui.invalidateBindingsUI = ctx.app?.invalidateBindingsUI;
+      discovery.applyProfileSettings(ctx.profile?.get?.());
+      const pairPanel = ensurePairPanel();
+      pairPanel.querySelector('[data-role="cancel"]').onclick = pairing.cancelPairing;
+      pairPanel.querySelector('[data-role="close"]').onclick = pairing.cancelPairing;
+      pairPanel.onclick = (event) => {
+        if (event.target === pairPanel) pairing.cancelPairing();
+      };
+      if (ui.bridgeIpInput) {
+        ui.bridgeIpInput.addEventListener("change", async () => {
+          const next = String(ui.bridgeIpInput.value || "").trim();
+          state.selectedBridgeIp = next;
+          await discovery.persistProfilePatch({ bridge_ip: next });
+          discovery.renderBridgeList();
         });
-      },
-      unmount: () => {
-        ui.statusText = null;
-        ui.statusDot = null;
-        ui.autoConnectInput = null;
-        ui.bridgeIpInput = null;
-        ui.bridgeSetupSection = null;
-        ui.manualIpRow = null;
-        ui.modeTabsRow = null;
-        ui.modeDiscoveryBtn = null;
-        ui.modeManualBtn = null;
-        ui.bridgeList = null;
-        ui.discoveryState = null;
-        ui.discoverySection = null;
-        ui.refreshBtn = null;
-        ui.pairedSummarySection = null;
-        ui.pairedSummaryText = null;
-        ui.pairActionBtn = null;
-        cancelPairing();
-        closePairPanel();
       }
-    });
-  }
-  return { registerConnectionTab };
+      ui.modeDiscoveryBtn?.addEventListener("click", () => discovery.setBridgeInputMode("discovery"));
+      ui.modeManualBtn?.addEventListener("click", () => discovery.setBridgeInputMode("manual"));
+      if (ui.autoConnectInput) {
+        ui.autoConnectInput.addEventListener("change", async () => {
+          const next = Boolean(ui.autoConnectInput.checked);
+          await discovery.persistProfilePatch({ auto_connect: next });
+        });
+      }
+      if (ui.refreshBtn) {
+        ui.refreshBtn.addEventListener("click", async () => {
+          await pairing.discoverBridges();
+        });
+      }
+      if (ui.pairActionBtn) {
+        ui.pairActionBtn.addEventListener("click", async () => {
+          if (state.username) {
+            await pairing.unpairBridge();
+            return;
+          }
+          await pairing.startPairing();
+        });
+      }
+      discovery.renderPairActionButton();
+      discovery.renderPairedUiState();
+      discovery.renderDiscoveryState();
+      discovery.renderBridgeList();
+      discovery.renderBridgeInputMode();
+      if (!state.hasAutoDiscovered) {
+        state.hasAutoDiscovered = true;
+        pairing.discoverBridges({ silent: true }).catch(() => {
+        });
+      }
+      setStatus(lastStatus.connected, lastStatus.detail, {
+        connecting: lastStatus.connecting,
+        disconnectedByUser: state.disconnectedByUser
+      });
+    },
+    unmount: () => {
+      bindConnectionElements(ui, elementRoles);
+      pairing.cancelPairing();
+      closePairPanel();
+    }
+  });
 }
 
 // src-tauri/builtin_plugins/hue/src/integration.js
-function createIntegration({
-  captureTargetState,
-  restoreTargetState,
+function registerPluginIntegration({
+  actions,
   ctx,
-  handleHuePowerAction,
-  handleHueToggle,
-  handleHueVolumeTargets,
   iconDataUrl,
   markDisconnected,
-  normalizeBatchTargets,
-  normalizeIntegrationTarget,
+  targets,
   state,
-  stateByKey,
-  targetKey
+  stateByKey
 }) {
-  function registerPluginIntegration() {
-    ctx.registerIntegration({
-      id: "hue",
-      captureTargetState,
-      restoreTargetState,
-      name: "Philips Hue",
-      icon_data: iconDataUrl || null,
-      buttonActions: [{ label: "Toggle On/Off", value: "ToggleMute", behavior: "stateful" }],
-      describeTarget: (target) => {
-        const t = normalizeIntegrationTarget(target);
-        if (!t) {
-          return { label: "Philips Hue", icon_data: iconDataUrl || null, ghost: !state2.connected };
-        }
-        const key = targetKey(t.kind, t.id);
+  ctx.registerIntegration({
+    id: "hue",
+    captureTargetState: actions.captureTargetState,
+    restoreTargetState: actions.restoreTargetState,
+    name: "Philips Hue",
+    icon_data: iconDataUrl || null,
+    buttonActions: [{ label: "Toggle On/Off", value: "ToggleMute", behavior: "stateful" }],
+    describeTarget: (target) => {
+      const t = targets.normalizeIntegrationTarget(target);
+      if (!t) {
+        return { label: "Philips Hue", icon_data: iconDataUrl || null, ghost: !state2.connected };
+      }
+      const key = targets.targetKey(t.kind, t.id);
+      const state2 = stateByKey.get(key);
+      const fallbackType = t.kind === "group" ? "Room" : "Light";
+      const label = state2?.name || t.name || `${fallbackType} ${t.id}`;
+      return {
+        label: String(label),
+        icon_data: t.icon_data || iconDataUrl || null,
+        ghost: !state2.connected
+      };
+    },
+    getTargetOptions: async (ctx2 = null) => {
+      if (!state.connected) {
+        return [];
+      }
+      const controlType = ctx2 && typeof ctx2 === "object" ? String(ctx2.controlType || "") : "";
+      const nav = ctx2 && typeof ctx2 === "object" ? ctx2.nav : null;
+      if (controlType === "button" && nav?.screen === "hue_power_actions") {
+        const kind = String(nav.kind || "");
+        const id = String(nav.id || "");
+        const key = targets.targetKey(kind, id);
         const state2 = stateByKey.get(key);
-        const fallbackType = t.kind === "group" ? "Room" : "Light";
-        const label = state2?.name || t.name || `${fallbackType} ${t.id}`;
-        return {
-          label: String(label),
-          icon_data: t.icon_data || iconDataUrl || null,
-          ghost: !state2.connected
-        };
-      },
-      getTargetOptions: async (ctx2 = null) => {
-        if (!state.connected) {
-          return [];
-        }
-        const controlType = ctx2 && typeof ctx2 === "object" ? String(ctx2.controlType || "") : "";
-        const nav = ctx2 && typeof ctx2 === "object" ? ctx2.nav : null;
-        if (controlType === "button" && nav?.screen === "hue_power_actions") {
-          const kind = String(nav.kind || "");
-          const id = String(nav.id || "");
-          const key = targetKey(kind, id);
-          const state2 = stateByKey.get(key);
-          if (!state2 || kind !== "light" && kind !== "group") {
-            return [
-              {
-                label: "Hue target not found",
-                kind: "placeholder",
-                ghost: true,
-                icon_data: iconDataUrl || null
-              }
-            ];
-          }
-          const name = String(state2.name || `${kind} ${id}`);
-          const target = { kind, id, name, icon_data: iconDataUrl || null };
-          return HUE_BUTTON_POWER_ACTIONS.map(
-            (action) => createHueButtonActionOption(target, action.button_action, iconDataUrl || null)
-          );
-        }
-        const opts = [];
-        const groups = [];
-        const lights = [];
-        for (const [key, state2] of stateByKey.entries()) {
-          if (!state2) continue;
-          const [kind, id] = String(key).split("::");
-          if (kind === "group" && !isHumanFriendlyHueGroupName(state2.name)) {
-            continue;
-          }
-          const label = String(state2.name || `${kind} ${id}`);
-          const entry = controlType === "button" ? {
-            label,
-            icon_data: iconDataUrl || null,
-            nav: {
-              screen: "hue_power_actions",
-              kind,
-              id: String(id)
-            }
-          } : {
-            label,
-            icon_data: iconDataUrl || null,
-            target: {
-              Integration: {
-                integration_id: "hue",
-                kind,
-                data: {
-                  id: String(id),
-                  name: label
-                }
-              }
-            }
-          };
-          if (kind === "group") groups.push(entry);
-          if (kind === "light") lights.push(entry);
-        }
-        groups.sort((a, b) => a.label.localeCompare(b.label));
-        lights.sort((a, b) => a.label.localeCompare(b.label));
-        if (groups.length > 0) {
-          opts.push({ kind: "divider", label: "Rooms / Groups" });
-          opts.push(...groups);
-        }
-        if (lights.length > 0) {
-          opts.push({ kind: "divider", label: "Lights" });
-          opts.push(...lights);
-        }
-        if (opts.length === 0) {
-          opts.push({ label: "No Hue lights or groups found", kind: "placeholder", ghost: true });
-        }
-        return opts;
-      },
-      onBindingTriggeredBatch: async (payload) => {
-        if (String(payload?.action || "Volume") !== "Volume") return;
-        try {
-          const targets = normalizeBatchTargets(payload);
-          const volumeTargets = [];
-          for (const entry of targets) {
-            if (entry.target.button_action === "turn_on" || entry.target.button_action === "turn_off") {
-              await handleHuePowerAction(payload, entry);
-            } else {
-              volumeTargets.push(entry);
-            }
-          }
-          if (volumeTargets.length > 0) {
-            await handleHueVolumeTargets(payload, volumeTargets);
-          }
-        } catch {
-          state.transientWriteFailures += 1;
-          if (state.transientWriteFailures >= MAX_TRANSIENT_WRITE_FAILURES) {
-            markDisconnected("Disconnected");
-          }
-        }
-      },
-      onBindingTriggered: async (payload) => {
-        try {
-          const action = String(payload?.action || "Volume");
-          if (action === "ToggleMute") {
-            await handleHueToggle(payload);
-            return;
-          }
-          const target = normalizeIntegrationTarget(payload?.target);
-          if (!target) return;
-          if (target.button_action === "turn_on" || target.button_action === "turn_off") {
-            await handleHuePowerAction(payload, { target });
-            return;
-          }
-          await handleHueVolumeTargets(payload, [
+        if (!state2 || kind !== "light" && kind !== "group") {
+          return [
             {
-              target,
-              target_index: Number(payload?.target_index ?? 0),
-              target_count: Number(payload?.target_count ?? 1),
-              is_primary_target: payload?.is_primary_target !== false
+              label: "Hue target not found",
+              kind: "placeholder",
+              ghost: true,
+              icon_data: iconDataUrl || null
             }
-          ]);
-        } catch {
-          state.transientWriteFailures += 1;
-          if (state.transientWriteFailures >= MAX_TRANSIENT_WRITE_FAILURES) {
-            markDisconnected("Disconnected");
+          ];
+        }
+        const name = String(state2.name || `${kind} ${id}`);
+        const target = { kind, id, name, icon_data: iconDataUrl || null };
+        return HUE_BUTTON_POWER_ACTIONS.map(
+          (action) => createHueButtonActionOption(target, action.button_action, iconDataUrl || null)
+        );
+      }
+      const opts = [];
+      const groups = [];
+      const lights = [];
+      for (const [key, state2] of stateByKey.entries()) {
+        if (!state2) continue;
+        const [kind, id] = String(key).split("::");
+        if (kind === "group" && !isHumanFriendlyHueGroupName(state2.name)) {
+          continue;
+        }
+        const label = String(state2.name || `${kind} ${id}`);
+        const entry = controlType === "button" ? {
+          label,
+          icon_data: iconDataUrl || null,
+          nav: {
+            screen: "hue_power_actions",
+            kind,
+            id: String(id)
           }
+        } : {
+          label,
+          icon_data: iconDataUrl || null,
+          target: integrationTarget("hue", kind, {
+            id: String(id),
+            name: label
+          })
+        };
+        if (kind === "group") groups.push(entry);
+        if (kind === "light") lights.push(entry);
+      }
+      groups.sort((a, b) => a.label.localeCompare(b.label));
+      lights.sort((a, b) => a.label.localeCompare(b.label));
+      if (groups.length > 0) {
+        opts.push({ kind: "divider", label: "Rooms / Groups" });
+        opts.push(...groups);
+      }
+      if (lights.length > 0) {
+        opts.push({ kind: "divider", label: "Lights" });
+        opts.push(...lights);
+      }
+      if (opts.length === 0) {
+        opts.push({ label: "No Hue lights or groups found", kind: "placeholder", ghost: true });
+      }
+      return opts;
+    },
+    onBindingTriggeredBatch: async (payload) => {
+      if (String(payload?.action || "Volume") !== "Volume") return;
+      try {
+        const targets2 = actions.normalizeBatchTargets(payload);
+        const volumeTargets = [];
+        for (const entry of targets2) {
+          if (entry.target.button_action === "turn_on" || entry.target.button_action === "turn_off") {
+            await actions.handleHuePowerAction(payload, entry);
+          } else {
+            volumeTargets.push(entry);
+          }
+        }
+        if (volumeTargets.length > 0) {
+          await actions.handleHueVolumeTargets(payload, volumeTargets);
+        }
+      } catch {
+        state.transientWriteFailures += 1;
+        if (state.transientWriteFailures >= MAX_TRANSIENT_WRITE_FAILURES) {
+          markDisconnected("Disconnected");
         }
       }
-    });
-  }
-  return { registerPluginIntegration };
+    },
+    onBindingTriggered: async (payload) => {
+      try {
+        const action = String(payload?.action || "Volume");
+        if (action === "ToggleMute") {
+          await actions.handleHueToggle(payload);
+          return;
+        }
+        const target = targets.normalizeIntegrationTarget(payload?.target);
+        if (!target) return;
+        if (target.button_action === "turn_on" || target.button_action === "turn_off") {
+          await actions.handleHuePowerAction(payload, { target });
+          return;
+        }
+        await actions.handleHueVolumeTargets(payload, [
+          {
+            target,
+            target_index: Number(payload?.target_index ?? 0),
+            target_count: Number(payload?.target_count ?? 1),
+            is_primary_target: payload?.is_primary_target !== false
+          }
+        ]);
+      } catch {
+        state.transientWriteFailures += 1;
+        if (state.transientWriteFailures >= MAX_TRANSIENT_WRITE_FAILURES) {
+          markDisconnected("Disconnected");
+        }
+      }
+    }
+  });
 }
 
 // src-tauri/builtin_plugins/hue/src/actions.js
@@ -784,42 +781,33 @@ function createActions({
   ctx,
   groupLightIdsByKey,
   lastQueuedVolumeByKey,
-  normalizeIntegrationTarget,
+  targets,
   queueHueWrite,
-  rememberLocalIntent,
-  rememberNonzeroBri,
-  savedBriForKey,
   state,
   stateByKey,
-  syncFeedbackForKey,
-  targetKey
+  syncFeedbackForKey
 }) {
-  function rememberIntentForTargetAndMembers(target, intent) {
-    const key = targetKey(target.kind, target.id);
-    rememberLocalIntent(key, intent);
-    if (target.kind !== "group") return;
-    const lightIds = groupLightIdsByKey.get(key) || [];
-    for (const lightId of lightIds) {
-      rememberLocalIntent(targetKey("light", lightId), intent);
+  function* affectedKeys(target) {
+    const key = targets.targetKey(target.kind, target.id);
+    yield key;
+    if (target.kind === "group") {
+      for (const id of groupLightIdsByKey.get(key) || []) yield targets.targetKey("light", id);
     }
+  }
+  function rememberIntentForTargetAndMembers(target, intent) {
+    for (const key of affectedKeys(target)) targets.rememberLocalIntent(key, intent);
   }
   function rememberQueuedVolumeForTargetAndMembers(target, volume) {
     const next = clamp01(volume);
-    const key = targetKey(target.kind, target.id);
-    lastQueuedVolumeByKey.set(key, next);
-    if (target.kind !== "group") return;
-    const lightIds = groupLightIdsByKey.get(key) || [];
-    for (const lightId of lightIds) {
-      lastQueuedVolumeByKey.set(targetKey("light", lightId), next);
-    }
+    for (const key of affectedKeys(target)) lastQueuedVolumeByKey.set(key, next);
   }
   function updateOptimisticState(target, nextState) {
-    const key = targetKey(target.kind, target.id);
+    const key = targets.targetKey(target.kind, target.id);
     const current = stateByKey.get(key) || {
       id: target.id,
       name: target.name,
       kind: target.kind,
-      bri: savedBriForKey(key)
+      bri: targets.savedBriForKey(key)
     };
     const bri = nextState.bri == null ? clampHueBri(current.bri) : clampHueBri(nextState.bri);
     const next = {
@@ -831,11 +819,11 @@ function createActions({
       bri
     };
     stateByKey.set(key, next);
-    rememberNonzeroBri(key, bri);
+    targets.rememberNonzeroBri(key, bri);
     if (target.kind !== "group") return;
     const lightIds = groupLightIdsByKey.get(key) || [];
     for (const lightId of lightIds) {
-      const lightKey = targetKey("light", lightId);
+      const lightKey = targets.targetKey("light", lightId);
       const lightCurrent = stateByKey.get(lightKey) || {
         id: String(lightId),
         name: `Hue Light ${lightId}`,
@@ -848,36 +836,33 @@ function createActions({
         bri
       };
       stateByKey.set(lightKey, lightNext);
-      rememberNonzeroBri(lightKey, bri);
+      targets.rememberNonzeroBri(lightKey, bri);
     }
   }
   async function syncAffectedFeedback(target, skipBindingId = "") {
-    const key = targetKey(target.kind, target.id);
-    await syncFeedbackForKey(key, { silent: true, skipBindingId, forceHardwareFeedback: true });
-    if (target.kind !== "group") return;
-    const lightIds = groupLightIdsByKey.get(key) || [];
-    for (const lightId of lightIds) {
-      await syncFeedbackForKey(targetKey("light", lightId), {
-        silent: true,
-        skipBindingId,
-        forceHardwareFeedback: true
-      });
+    for (const key of affectedKeys(target)) {
+      await syncFeedbackForKey(key, { silent: true, skipBindingId, forceHardwareFeedback: true });
     }
   }
+  function rememberPowerState(target, on, bri) {
+    updateOptimisticState(target, { on, bri });
+    rememberIntentForTargetAndMembers(target, on ? { on, bri } : { on: false });
+    rememberQueuedVolumeForTargetAndMembers(target, on ? clamp01(bri / 254) : 0);
+  }
   function queueToggleWrite(target, on) {
-    const key = targetKey(target.kind, target.id);
-    const body = on ? { on: true, bri: savedBriForKey(key), transitiontime: 0 } : { on: false, transitiontime: 0 };
+    const key = targets.targetKey(target.kind, target.id);
+    const body = on ? { on: true, bri: targets.savedBriForKey(key), transitiontime: 0 } : { on: false, transitiontime: 0 };
     queueHueWrite(target.kind, target.id, body, { fanoutGroup: false });
   }
   function queuePowerActionWrite(target, buttonAction) {
-    const key = targetKey(target.kind, target.id);
-    const body = huePowerWriteBody(buttonAction, savedBriForKey(key));
+    const key = targets.targetKey(target.kind, target.id);
+    const body = huePowerWriteBody(buttonAction, targets.savedBriForKey(key));
     if (!body) return null;
     queueHueWrite(target.kind, target.id, body, { fanoutGroup: false });
     return body;
   }
   function queueVolumeWrite(target, value, options = null) {
-    const key = targetKey(target.kind, target.id);
+    const key = targets.targetKey(target.kind, target.id);
     const volume = clamp01(value);
     const force = Boolean(options?.force);
     const previousQueued = lastQueuedVolumeByKey.get(key);
@@ -890,13 +875,13 @@ function createActions({
       return;
     }
     const bri = volumeToHueBri(volume);
-    rememberNonzeroBri(key, bri);
+    targets.rememberNonzeroBri(key, bri);
     queueHueWrite(target.kind, target.id, { on: true, bri, transitiontime: 0 }, { fanoutGroup: true });
   }
   function normalizeBatchTargets(payload) {
     const rawTargets = Array.isArray(payload?.targets) ? payload.targets : [];
     return rawTargets.map((entry, index) => {
-      const target = normalizeIntegrationTarget(entry?.target || entry);
+      const target = targets.normalizeIntegrationTarget(entry?.target || entry);
       if (!target) return null;
       return {
         target,
@@ -907,23 +892,14 @@ function createActions({
       };
     }).filter(Boolean);
   }
-  function hueButtonEvent(payload, entry = null) {
-    const explicit = String(entry?.button_event || payload?.button_event || "").toLowerCase();
-    if (explicit === "press" || explicit === "release") return explicit;
-    if (payload?.momentary_trigger === false) return "release";
-    if (payload?.momentary_trigger === true) return "press";
-    return clamp01(payload?.value) > 0 ? "press" : "release";
-  }
   async function handleHueToggle(payload) {
-    const target = normalizeIntegrationTarget(payload?.target);
+    const target = targets.normalizeIntegrationTarget(payload?.target);
     if (!target || !state.connected) return;
     const bindingId = String(payload?.binding_id || "");
     const on = clamp01(payload?.value) > 0.5;
-    const key = targetKey(target.kind, target.id);
-    const bri = on ? savedBriForKey(key) : savedBriForKey(key, stateByKey.get(key)?.bri || 254);
-    updateOptimisticState(target, { on, bri });
-    rememberIntentForTargetAndMembers(target, on ? { on, bri } : { on: false });
-    rememberQueuedVolumeForTargetAndMembers(target, on ? clamp01(bri / 254) : 0);
+    const key = targets.targetKey(target.kind, target.id);
+    const bri = on ? targets.savedBriForKey(key) : targets.savedBriForKey(key, stateByKey.get(key)?.bri || 254);
+    rememberPowerState(target, on, bri);
     queueToggleWrite(target, on);
     if (bindingId) {
       await ctx.feedback.set(bindingId, on ? 1 : 0, "ToggleMute");
@@ -931,67 +907,59 @@ function createActions({
     await syncAffectedFeedback(target, bindingId);
   }
   async function handleHuePowerAction(payload, entry) {
-    const target = entry?.target || normalizeIntegrationTarget(payload?.target);
+    const target = entry?.target || targets.normalizeIntegrationTarget(payload?.target);
     if (!target || !state.connected) return false;
     const buttonAction = normalizeHueButtonAction(target.button_action);
     if (buttonAction !== "turn_on" && buttonAction !== "turn_off") return false;
     const bindingId = String(payload?.binding_id || "");
-    if (hueButtonEvent(payload, entry) === "release") {
+    if (buttonEvent(payload, entry) === "release") {
       if (bindingId) {
         await ctx.feedback.set(bindingId, 0, "Volume", { silent: true, inputValue: 0 });
       }
       return true;
     }
-    const key = targetKey(target.kind, target.id);
+    const key = targets.targetKey(target.kind, target.id);
     const on = buttonAction === "turn_on";
-    const bri = on ? savedBriForKey(key) : savedBriForKey(key, stateByKey.get(key)?.bri || 254);
+    const bri = on ? targets.savedBriForKey(key) : targets.savedBriForKey(key, stateByKey.get(key)?.bri || 254);
     const body = queuePowerActionWrite(target, buttonAction);
     if (!body) return false;
-    updateOptimisticState(target, { on, bri });
-    rememberIntentForTargetAndMembers(target, on ? { on, bri } : { on: false });
-    rememberQueuedVolumeForTargetAndMembers(target, on ? clamp01(bri / 254) : 0);
+    rememberPowerState(target, on, bri);
     if (bindingId) {
       await ctx.feedback.set(bindingId, on ? 1 : 0, "Volume", { inputValue: 1 });
     }
     await syncAffectedFeedback(target, bindingId);
     return true;
   }
-  async function handleHueVolumeTargets(payload, targets) {
-    if (!state.connected || targets.length === 0) return;
+  async function handleHueVolumeTargets(payload, entries) {
+    if (!state.connected || entries.length === 0) return;
     const bindingId = String(payload?.binding_id || "");
     const value = clamp01(payload?.value);
-    for (const entry of targets) {
+    for (const entry of entries) {
       const target = entry.target;
-      const key = targetKey(target.kind, target.id);
+      const key = targets.targetKey(target.kind, target.id);
       const priorState = stateByKey.get(key);
-      const nextBri = value <= 0 ? savedBriForKey(key, priorState?.bri || 254) : volumeToHueBri(value);
+      const nextBri = value <= 0 ? targets.savedBriForKey(key, priorState?.bri || 254) : volumeToHueBri(value);
       const forceWrite = value <= 0 ? Boolean(priorState?.on) : !priorState?.on || Math.abs(clampHueBri(priorState?.bri) - nextBri) > 2;
-      if (value <= 0) {
-        const bri = nextBri;
-        updateOptimisticState(target, { on: false, bri });
-        rememberIntentForTargetAndMembers(target, { on: false });
-      } else {
-        const bri = nextBri;
-        updateOptimisticState(target, { on: true, bri });
-        rememberIntentForTargetAndMembers(target, { on: true, bri });
-      }
+      const on = value > 0;
+      updateOptimisticState(target, { on, bri: nextBri });
+      rememberIntentForTargetAndMembers(target, on ? { on, bri: nextBri } : { on });
       queueVolumeWrite(target, value, { force: forceWrite });
     }
     if (bindingId) {
       await ctx.feedback.set(bindingId, value, "Volume");
     }
-    for (const entry of targets) {
+    for (const entry of entries) {
       await syncAffectedFeedback(entry.target, bindingId);
     }
   }
   function captureTargetState(raw) {
-    const target = normalizeIntegrationTarget(raw);
-    const current = target && stateByKey.get(targetKey(target.kind, target.id));
+    const target = targets.normalizeIntegrationTarget(raw);
+    const current = target && stateByKey.get(targets.targetKey(target.kind, target.id));
     return state.connected && current ? { on: current.on, bri: current.bri } : null;
   }
   async function restoreTargetState(raw, saved) {
-    const target = normalizeIntegrationTarget(raw);
-    if (!state.connected || !target || !stateByKey.has(targetKey(target.kind, target.id)) || typeof saved.on !== "boolean" || !Number.isFinite(saved.bri)) return false;
+    const target = targets.normalizeIntegrationTarget(raw);
+    if (!state.connected || !target || !stateByKey.has(targets.targetKey(target.kind, target.id)) || typeof saved.on !== "boolean" || !Number.isFinite(saved.bri)) return false;
     const bri = clampHueBri(saved.bri);
     updateOptimisticState(target, { on: saved.on, bri });
     rememberIntentForTargetAndMembers(target, { on: saved.on, bri });
@@ -1005,15 +973,10 @@ function createActions({
 // src-tauri/builtin_plugins/hue/src/pairing.js
 function createPairing({
   closePairPanel,
-  effectiveBridgeIp,
+  discovery,
   invokeWithTimeout,
   openPairPanel,
-  persistProfilePatch,
   refreshHueState,
-  renderBridgeList,
-  renderDiscoveryState,
-  renderPairActionButton,
-  renderPairedUiState,
   setPairPanelMessage,
   state,
   writeScheduler
@@ -1033,7 +996,7 @@ function createPairing({
   async function connectOnce() {
     if (state.disposed) return false;
     if (state.connecting) return false;
-    const ip = effectiveBridgeIp();
+    const ip = discovery.effectiveBridgeIp();
     if (!ip) {
       markDisconnected("Set bridge IP first");
       return false;
@@ -1047,7 +1010,7 @@ function createPairing({
     try {
       if (state.bridgeIp !== ip) {
         state.bridgeIp = ip;
-        await persistProfilePatch({ bridge_ip: ip });
+        await discovery.persistProfilePatch({ bridge_ip: ip });
       }
       await refreshHueState({ silent: true });
       if (state.disposed) return false;
@@ -1071,8 +1034,8 @@ function createPairing({
     const silent = opts && typeof opts === "object" ? Boolean(opts.silent) : false;
     if (state.discovering) return;
     state.discovering = true;
-    renderDiscoveryState();
-    renderBridgeList();
+    discovery.renderDiscoveryState();
+    discovery.renderBridgeList();
     try {
       const candidateIps = Array.from(
         new Set(
@@ -1100,7 +1063,7 @@ function createPairing({
         cloudResultCount: unique.length,
         candidateIps
       });
-      const current = effectiveBridgeIp();
+      const current = discovery.effectiveBridgeIp();
       if (current && unique.includes(current)) {
         state.selectedBridgeIp = current;
       } else if (!current && unique.length > 0) {
@@ -1108,7 +1071,7 @@ function createPairing({
         if (ui.bridgeIpInput) ui.bridgeIpInput.value = state.selectedBridgeIp;
       }
       if (!silent) {
-        const detail = state.connected ? `Connected (${effectiveBridgeIp()})` : unique.length > 0 ? "Bridge scan complete" : "No bridges found";
+        const detail = state.connected ? `Connected (${discovery.effectiveBridgeIp()})` : unique.length > 0 ? "Bridge scan complete" : "No bridges found";
         setStatus(state.connected, detail, { disconnectedByUser: state.disconnectedByUser });
       }
     } catch (err) {
@@ -1125,15 +1088,15 @@ function createPairing({
       if (!silent) {
         setStatus(
           state.connected,
-          state.connected ? `Connected (${effectiveBridgeIp()})` : "Bridge scan failed",
+          state.connected ? `Connected (${discovery.effectiveBridgeIp()})` : "Bridge scan failed",
           { disconnectedByUser: state.disconnectedByUser }
         );
       }
     } finally {
       state.discovering = false;
       if (state.disposed) return;
-      renderDiscoveryState();
-      renderBridgeList();
+      discovery.renderDiscoveryState();
+      discovery.renderBridgeList();
     }
   }
   function requirePairingSession(token) {
@@ -1185,7 +1148,7 @@ function createPairing({
   async function startPairing() {
     if (state.disposed) return;
     if (state.pairing) return;
-    const ip = effectiveBridgeIp();
+    const ip = discovery.effectiveBridgeIp();
     if (!ip) {
       setStatus(false, "Set bridge IP first", { disconnectedByUser: state.disconnectedByUser });
       return;
@@ -1193,7 +1156,7 @@ function createPairing({
     state.pairing = true;
     const token = { cancelled: false };
     state.pairingCancelToken = token;
-    renderPairActionButton();
+    discovery.renderPairActionButton();
     openPairPanel("Press the physical button on your Hue Bridge.");
     setStatus(false, "Waiting for bridge button...", {
       connecting: true,
@@ -1202,12 +1165,12 @@ function createPairing({
     try {
       state.bridgeIp = ip;
       state.selectedBridgeIp = ip;
-      await persistProfilePatch({ bridge_ip: ip });
+      await discovery.persistProfilePatch({ bridge_ip: ip });
       requirePairingSession(token);
       const pairedUsername = await pairBridge(token, ip);
       requirePairingSession(token);
       state.bridgeIp = ip;
-      await persistProfilePatch({ bridge_ip: ip, username: pairedUsername });
+      await discovery.persistProfilePatch({ bridge_ip: ip, username: pairedUsername });
       requirePairingSession(token);
       setPairPanelMessage("Pairing complete.");
       setStatus(false, "Bridge paired", { disconnectedByUser: state.disconnectedByUser });
@@ -1230,8 +1193,8 @@ function createPairing({
         state.pairing = false;
         state.pairingCancelToken = null;
         if (!state.disposed) {
-          renderPairActionButton();
-          renderPairedUiState();
+          discovery.renderPairActionButton();
+          discovery.renderPairedUiState();
         }
       }
     }
@@ -1241,9 +1204,9 @@ function createPairing({
     state.disconnectedByUser = true;
     state.manualConnectRequested = false;
     markDisconnected("Unpaired");
-    await persistProfilePatch({ username: "" });
-    renderPairActionButton();
-    renderPairedUiState();
+    await discovery.persistProfilePatch({ username: "" });
+    discovery.renderPairActionButton();
+    discovery.renderPairedUiState();
   }
   function cancelPairing() {
     if (!state.pairingCancelToken) return;
@@ -1256,25 +1219,19 @@ function createPairing({
 // src-tauri/builtin_plugins/hue/src/feedback.js
 function createFeedback({
   ctx,
-  freshLocalIntent,
+  targets,
   groupLightIdsByKey,
   hueGet,
   lastLocalWriteAt,
-  mergeIncomingStateWithLocalIntent,
-  normalizeIntegrationTarget,
-  parseGroupState,
-  parseLightState,
-  rememberNonzeroBri,
   state,
-  stateByKey,
-  targetKey
+  stateByKey
 }) {
   function setBindings(nextBindings) {
     state.bindings = Array.isArray(nextBindings) ? nextBindings : [];
   }
   function firstHueTargetForBinding(binding) {
     for (const rawTarget of hueBindingTargets(binding)) {
-      const target = normalizeIntegrationTarget(rawTarget);
+      const target = targets.normalizeIntegrationTarget(rawTarget);
       if (target) return target;
     }
     return null;
@@ -1296,9 +1253,9 @@ function createFeedback({
       if (!bindingId) continue;
       const t = firstHueTargetForBinding(b);
       if (!t) continue;
-      const key = targetKey(t.kind, t.id);
+      const key = targets.targetKey(t.kind, t.id);
       if (allowQuietSkip) {
-        const intent = freshLocalIntent(key, now);
+        const intent = targets.freshLocalIntent(key, now);
         const lastWrite = lastLocalWriteAt.get(key) || 0;
         if (intent) {
           continue;
@@ -1325,20 +1282,20 @@ function createFeedback({
     const nextState = /* @__PURE__ */ new Map();
     if (lightsJson && typeof lightsJson === "object") {
       for (const [id, light] of Object.entries(lightsJson)) {
-        const parsed = parseLightState(light);
-        const key = targetKey("light", id);
-        rememberNonzeroBri(key, parsed.bri);
-        nextState.set(key, mergeIncomingStateWithLocalIntent(key, { ...parsed, id: String(id) }));
+        const parsed = targets.parseLightState(light);
+        const key = targets.targetKey("light", id);
+        targets.rememberNonzeroBri(key, parsed.bri);
+        nextState.set(key, targets.mergeIncomingStateWithLocalIntent(key, { ...parsed, id: String(id) }));
       }
     }
     if (groupsJson && typeof groupsJson === "object") {
       for (const [id, group] of Object.entries(groupsJson)) {
         if (!isSelectableHueGroup(group)) continue;
-        const parsed = parseGroupState(group);
-        const key = targetKey("group", id);
-        rememberNonzeroBri(key, parsed.bri);
+        const parsed = targets.parseGroupState(group);
+        const key = targets.targetKey("group", id);
+        targets.rememberNonzeroBri(key, parsed.bri);
         groupLightIdsByKey.set(key, parsed.light_ids || []);
-        nextState.set(key, mergeIncomingStateWithLocalIntent(key, { ...parsed, id: String(id) }));
+        nextState.set(key, targets.mergeIncomingStateWithLocalIntent(key, { ...parsed, id: String(id) }));
       }
     }
     stateByKey.clear();
@@ -1380,18 +1337,11 @@ function createDiscovery({ ctx, resetReconnectBackoff, state }) {
   function renderBridgeList() {
     if (!ui.bridgeList) return;
     ui.bridgeList.innerHTML = "";
-    if (state.discovering) {
-      const loading = document.createElement("div");
-      loading.className = "plugins-store-empty";
-      loading.textContent = "Scanning local network...";
-      ui.bridgeList.appendChild(loading);
-      return;
-    }
-    if (state.discoveredBridges.length === 0) {
-      const empty = document.createElement("div");
-      empty.className = "plugins-store-empty";
-      empty.textContent = "No bridge discovered yet.";
-      ui.bridgeList.appendChild(empty);
+    if (state.discovering || state.discoveredBridges.length === 0) {
+      const message = document.createElement("div");
+      message.className = "plugins-store-empty";
+      message.textContent = state.discovering ? "Scanning local network..." : "No bridge discovered yet.";
+      ui.bridgeList.appendChild(message);
       return;
     }
     const current = effectiveBridgeIp();
@@ -1422,17 +1372,8 @@ function createDiscovery({ ctx, resetReconnectBackoff, state }) {
     if (!ui.pairActionBtn) return;
     const isPaired = Boolean(state.username);
     ui.pairActionBtn.disabled = state.pairing;
-    ui.pairActionBtn.classList.remove("danger");
-    if (state.pairing) {
-      ui.pairActionBtn.textContent = "Pairing...";
-      return;
-    }
-    if (isPaired) {
-      ui.pairActionBtn.textContent = "Unpair";
-      ui.pairActionBtn.classList.add("danger");
-    } else {
-      ui.pairActionBtn.textContent = "Start pairing";
-    }
+    ui.pairActionBtn.classList.toggle("danger", !state.pairing && isPaired);
+    ui.pairActionBtn.textContent = state.pairing ? "Pairing..." : isPaired ? "Unpair" : "Start pairing";
   }
   function renderBridgeInputMode() {
     const isPaired = Boolean(state.username);
@@ -1619,12 +1560,7 @@ function createTargetState({
 
 // src-tauri/builtin_plugins/hue/src/index.js
 async function activate(ctx) {
-  let iconDataUrl = null;
-  try {
-    iconDataUrl = await ctx.assets?.readDataUrl?.("HueLogo.svg", "image/svg+xml");
-  } catch {
-    iconDataUrl = null;
-  }
+  const iconDataUrl = await readPluginIcon(ctx, "HueLogo.svg", "image/svg+xml");
   ui.invalidateBindingsUI = ctx.app?.invalidateBindingsUI;
   const state = {
     bridgeIp: "",
@@ -1707,43 +1643,21 @@ async function activate(ctx) {
       new Promise((_, reject) => setTimeout(() => reject(new Error("Request timed out")), timeoutMs))
     ]);
   }
-  async function hueGet(path) {
+  async function bridgeRequest(command, args) {
     const ip = String(state.bridgeIp || "").trim();
-    const user = String(state.username || "").trim();
-    if (!ip || !user) {
-      throw new Error("Missing bridge IP or app key");
-    }
-    const json = await invokeWithTimeout("hue_api_get", {
-      bridgeIp: ip,
-      username: user,
-      path,
-      bridge_ip: ip
-    });
-    const hueErr = hueErrorFromResult(json);
-    if (hueErr) {
-      throw new Error(hueErr.description);
-    }
+    const username = String(state.username || "").trim();
+    if (!ip || !username) throw new Error("Missing bridge IP or app key");
+    const json = await invokeWithTimeout(command, { bridgeIp: ip, bridge_ip: ip, username, ...args });
+    const error = hueErrorFromResult(json);
+    if (error) throw new Error(error.description);
     return json;
   }
-  async function huePut(kind, id, body) {
-    const ip = String(state.bridgeIp || "").trim();
-    const user = String(state.username || "").trim();
-    if (!ip || !user) {
-      throw new Error("Missing bridge IP or app key");
-    }
-    const route = kind === "group" ? `/groups/${id}/action` : `/lights/${id}/state`;
-    const json = await invokeWithTimeout("hue_api_put", {
-      bridgeIp: ip,
-      username: user,
-      path: route,
-      body: body || {},
-      bridge_ip: ip
-    });
-    const hueErr = hueErrorFromResult(json);
-    if (hueErr) {
-      throw new Error(hueErr.description);
-    }
-    return json;
+  function hueGet(path) {
+    return bridgeRequest("hue_api_get", { path });
+  }
+  function huePut(kind, id, body) {
+    const path = kind === "group" ? "/groups/" + id + "/action" : "/lights/" + id + "/state";
+    return bridgeRequest("hue_api_put", { path, body: body || {} });
   }
   function schedulePostWriteRefresh() {
     if (state.disposed) return;
@@ -1756,9 +1670,9 @@ async function activate(ctx) {
       } catch {
       }
       if (state.disposed || !state.connected || state.connecting) return;
-      refreshHueState({ silent: true }).catch(() => {
+      feedback.refreshHueState({ silent: true }).catch(() => {
         if (state.disposed) return;
-        markDisconnected("Disconnected");
+        pairing.markDisconnected("Disconnected");
       });
     }, LOCAL_WRITE_QUIET_MS + POST_WRITE_REFRESH_DEBOUNCE_MS);
   }
@@ -1773,7 +1687,7 @@ async function activate(ctx) {
       if (state.disposed) return;
       state.transientWriteFailures += 1;
       if (state.transientWriteFailures >= MAX_TRANSIENT_WRITE_FAILURES) {
-        markDisconnected("Disconnected");
+        pairing.markDisconnected("Disconnected");
         return;
       }
       if (!failedWrite?.hasNewerPending && failedWrite?.kind && failedWrite?.id) {
@@ -1805,81 +1719,46 @@ async function activate(ctx) {
     state.discoveredBridges = [];
     closePairPanel();
   }
-  const {
-    targetKey,
-    rememberNonzeroBri,
-    savedBriForKey,
-    rememberLocalIntent,
-    freshLocalIntent,
-    mergeIncomingStateWithLocalIntent,
-    normalizeIntegrationTarget,
-    parseLightState,
-    parseGroupState
-  } = createTargetState({
+  const targets = createTargetState({
     iconDataUrl,
     lastLocalWriteAt,
     lastNonzeroBriByKey,
     localIntentByKey,
     stateByKey
   });
-  const {
-    persistProfilePatch,
-    effectiveBridgeIp,
-    renderDiscoveryState,
-    renderBridgeList,
-    renderPairActionButton,
-    renderBridgeInputMode,
-    setBridgeInputMode,
-    renderPairedUiState,
-    applyProfileSettings
-  } = createDiscovery({
+  const discovery = createDiscovery({
     ctx,
     resetReconnectBackoff,
     state
   });
-  const { setBindings, syncFeedbackForKey, refreshHueState } = createFeedback({
+  const feedback = createFeedback({
     ctx,
-    freshLocalIntent,
+    targets,
     groupLightIdsByKey,
     hueGet,
     lastLocalWriteAt,
-    mergeIncomingStateWithLocalIntent,
-    normalizeIntegrationTarget,
-    parseGroupState,
-    parseLightState,
-    rememberNonzeroBri,
     state,
-    stateByKey,
-    targetKey
+    stateByKey
   });
-  const { markDisconnected, connectOnce, discoverBridges, startPairing, unpairBridge, cancelPairing } = createPairing({
+  const pairing = createPairing({
     closePairPanel,
-    effectiveBridgeIp,
+    discovery,
     invokeWithTimeout,
     openPairPanel,
-    persistProfilePatch,
-    refreshHueState,
-    renderBridgeList,
-    renderDiscoveryState,
-    renderPairActionButton,
-    renderPairedUiState,
+    refreshHueState: feedback.refreshHueState,
     setPairPanelMessage,
     state,
     writeScheduler
   });
-  const { normalizeBatchTargets, handleHueToggle, handleHuePowerAction, handleHueVolumeTargets, captureTargetState, restoreTargetState } = createActions({
+  const actions = createActions({
     ctx,
     groupLightIdsByKey,
     lastQueuedVolumeByKey,
-    normalizeIntegrationTarget,
+    targets,
     queueHueWrite,
-    rememberLocalIntent,
-    rememberNonzeroBri,
-    savedBriForKey,
     state,
     stateByKey,
-    syncFeedbackForKey,
-    targetKey
+    syncFeedbackForKey: feedback.syncFeedbackForKey
   });
   ctx.lifecycle?.onDispose?.(disposeHueRuntime);
   function incrementGroupGeneration(key) {
@@ -1894,7 +1773,7 @@ async function activate(ctx) {
     const targetKind = String(kind || "");
     const targetId = String(id || "");
     if (!targetKind || !targetId) return;
-    const key = targetKey(targetKind, targetId);
+    const key = targets.targetKey(targetKind, targetId);
     const fanoutGroup = Boolean(options?.fanoutGroup);
     if (targetKind === "group" && fanoutGroup && body?.on === true && typeof body?.bri === "number") {
       const lightIds = groupLightIdsByKey.get(key) || [];
@@ -1917,25 +1796,18 @@ async function activate(ctx) {
     }
     writeScheduler.enqueue(targetKind, targetId, body);
   }
-  try {
-    applyProfileSettings(ctx.profile?.get?.());
-    ctx.profile?.onChanged?.((ev) => {
-      if (state.disposed) return;
-      applyProfileSettings(ev?.settings || ev);
-    });
-  } catch {
-  }
-  setBindings(ctx.bindings?.getAll?.() || []);
+  watchProfileSettings(ctx, state, discovery.applyProfileSettings);
+  feedback.setBindings(ctx.bindings?.getAll?.() || []);
   ctx.bindings?.onChanged?.((next) => {
     if (state.disposed) return;
-    setBindings(next);
+    feedback.setBindings(next);
   });
   (async () => {
     while (!state.disposed) {
       let delay = IDLE_POLL_INTERVAL_MS;
       if (!state.connected && !state.connecting && !state.pairing && !state.disconnectedByUser && (state.autoConnect || state.manualConnectRequested)) {
-        if (effectiveBridgeIp() && state.username) {
-          const connectedNow = await connectOnce();
+        if (discovery.effectiveBridgeIp() && state.username) {
+          const connectedNow = await pairing.connectOnce();
           if (connectedNow) {
             resetReconnectBackoff();
           } else {
@@ -1945,12 +1817,12 @@ async function activate(ctx) {
         }
       } else if (state.connected && !state.connecting) {
         try {
-          await refreshHueState({ silent: true });
+          await feedback.refreshHueState({ silent: true });
           resetReconnectBackoff();
           delay = POLL_INTERVAL_MS;
         } catch {
           if (state.disposed) return;
-          markDisconnected("Disconnected");
+          pairing.markDisconnected("Disconnected");
           growReconnectBackoff();
           delay = state.reconnectDelayMs;
         }
@@ -1960,42 +1832,24 @@ async function activate(ctx) {
       await sleep(delay);
     }
   })();
-  const { registerPluginIntegration } = createIntegration({
-    captureTargetState,
-    restoreTargetState,
+  registerPluginIntegration({
+    actions,
     ctx,
-    handleHuePowerAction,
-    handleHueToggle,
-    handleHueVolumeTargets,
     iconDataUrl,
-    markDisconnected,
-    normalizeBatchTargets,
-    normalizeIntegrationTarget,
+    markDisconnected: pairing.markDisconnected,
+    targets,
     state,
-    stateByKey,
-    targetKey
+    stateByKey
   });
-  registerPluginIntegration();
-  const { registerConnectionTab } = createConnectionTab({
-    applyProfileSettings,
-    cancelPairing,
+  registerConnectionTab({
+    discovery,
+    pairing,
     closePairPanel,
     ctx,
-    discoverBridges,
     ensurePairPanel,
     iconDataUrl,
-    persistProfilePatch,
-    renderBridgeInputMode,
-    renderBridgeList,
-    renderDiscoveryState,
-    renderPairActionButton,
-    renderPairedUiState,
-    setBridgeInputMode,
-    startPairing,
-    state,
-    unpairBridge
+    state
   });
-  registerConnectionTab();
 }
 export {
   activate,
