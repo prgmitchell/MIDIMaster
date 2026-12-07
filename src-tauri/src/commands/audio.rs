@@ -16,11 +16,29 @@ audio_command!(list_playback_devices() -> Vec<PlaybackDeviceInfo>, ());
 audio_command!(list_recording_devices() -> Vec<PlaybackDeviceInfo>, ());
 
 audio_command!(set_master_volume(volume: f32) -> (), (volume));
-audio_command!(set_session_volume(session_id: String, volume: f32) -> (), (&session_id, volume));
-audio_command!(set_application_volume(name: String, volume: f32) -> (), (&name, volume));
-audio_command!(set_device_volume(device_id: String, volume: f32) -> (), (&device_id, volume));
+audio_command!(
+    set_session_volume(session_id: String, volume: f32) -> (),
+    (&session_id, volume)
+);
+audio_command!(
+    set_application_volume(name: String, volume: f32) -> (),
+    (&name, volume)
+);
+audio_command!(
+    set_device_volume(device_id: String, volume: f32) -> (),
+    (&device_id, volume)
+);
 
 audio_command!(set_master_mute(muted: bool) -> (), (muted));
-audio_command!(set_session_mute(session_id: String, muted: bool) -> (), (&session_id, muted));
-audio_command!(set_application_mute(name: String, muted: bool) -> (), (&name, muted));
-audio_command!(set_device_mute(device_id: String, muted: bool) -> (), (&device_id, muted));
+audio_command!(
+    set_session_mute(session_id: String, muted: bool) -> (),
+    (&session_id, muted)
+);
+audio_command!(
+    set_application_mute(name: String, muted: bool) -> (),
+    (&name, muted)
+);
+audio_command!(
+    set_device_mute(device_id: String, muted: bool) -> (),
+    (&device_id, muted)
+);
