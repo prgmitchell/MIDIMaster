@@ -6,7 +6,7 @@ impl MidiManager {
         routes: &[MidiDeviceRoute],
         on_event: Arc<dyn Fn(MidiEvent) + Send + Sync + 'static>,
         force_reconnect: bool,
-    ) -> Result<()> {
+    ) -> Result<HashMap<String, String>> {
         let mut next_routes = Vec::new();
         let mut seen_inputs = std::collections::HashSet::new();
         for route in routes {
@@ -30,7 +30,14 @@ impl MidiManager {
             });
         }
 
-        preflight_midi_routes(&next_routes)?;
+        let mut failures = HashMap::new();
+        next_routes.retain(|route| match preflight_midi_route(route) {
+            Ok(()) => true,
+            Err(error) => {
+                failures.insert(route.input_device_id.clone(), error.to_string());
+                false
+            }
+        });
 
         // A reused index can now designate a different physical port. Never
         // relabel an old handle and keep using it for the new identity.
@@ -68,15 +75,24 @@ impl MidiManager {
             .map(|route| route.input_device_id.clone())
             .collect::<std::collections::HashSet<_>>();
 
-        for route in &next_routes {
-            self.ensure_output_connected(
-                &route.output_device_id,
-                route.output_device_name.as_deref(),
-            )?;
-        }
-
         let input_inventory_generation = inventory_generation("input");
         for route in next_routes {
+            if let Err(error) = self.ensure_output_connected(
+                &route.output_device_id,
+                route.output_device_name.as_deref(),
+            ) {
+                run_logger::warn(
+                    "midi",
+                    "output_connect_failed",
+                    &format!(
+                        "input_device_id={} output_device_id={} error={error}",
+                        route.input_device_id, route.output_device_id
+                    ),
+                );
+                self.stop_route(&route.input_device_id);
+                failures.insert(route.input_device_id, error.to_string());
+                continue;
+            }
             let expected_input_device_name = route.input_device_name.clone().or_else(|| {
                 self.input_routes
                     .get(&route.input_device_id)
@@ -170,7 +186,8 @@ impl MidiManager {
                             err
                         ),
                     );
-                    return Err(err);
+                    failures.insert(route.input_device_id, err.to_string());
+                    continue;
                 }
             };
             self.feedback_revision = self.feedback_revision.wrapping_add(1);
@@ -222,7 +239,7 @@ impl MidiManager {
             }
         }
 
-        Ok(())
+        Ok(failures)
     }
 
     pub(super) fn prepare_route_recovery(&mut self, routes: &[PreparedMidiRoute], force: bool) {

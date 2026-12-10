@@ -169,6 +169,7 @@ export function createConnect({
   }
 
   async function disconnect() {
+    connection.waitingForStartupDevice = false;
     stopSessionRefresh();
     stopAutoRefresh();
     cancelLearnPanel();
@@ -229,6 +230,37 @@ export function createConnect({
     return { inputs: [], outputs: [] };
   }
 
+  async function autoSelectStartupDevice({ inputs, outputs }) {
+    const input = inputs.length === 1 ? inputs[0] : null;
+    const hardwareOutputs = outputs.filter(
+      (device) => !String(device.name || "").toLowerCase().includes("microsoft gs wavetable"),
+    );
+    const output = input && (hardwareOutputs.find((device) => device.name === input.name)
+      || hardwareOutputs[0]);
+    if (!output) {
+      connection.waitingForStartupDevice = inputs.length <= 1;
+      if (elements.midiStatus) elements.midiStatus.textContent = t("bindings.selectDevicesSentence");
+      renderDeviceDropdowns();
+      return { connected: false, reason: "missing_saved" };
+    }
+
+    connection.waitingForStartupDevice = false;
+    const preference = connection.currentProfilePreference;
+    try {
+      const result = await startWithResolvedDevice(input, output, { auto: true });
+      if (!result.connected && connection.currentProfilePreference === preference) {
+        connection.waitingForStartupDevice = true;
+      }
+      if (result.connected && elements.midiStatus) elements.midiStatus.textContent = t("midi.autoConnected");
+      return { ...result, autoSelected: result.connected };
+    } catch (error) {
+      if (connection.currentProfilePreference === preference) connection.waitingForStartupDevice = true;
+      if (elements.midiStatus) elements.midiStatus.textContent = t("midi.connectFailed", { message: error });
+      renderDeviceDropdowns();
+      return { connected: false, reason: "auto_select_connect_failed" };
+    }
+  }
+
   async function attemptAutoConnect(deviceData) {
     const saved = typeof getSavedMidiDeviceIds === "function" ? getSavedMidiDeviceIds() : {};
     const savedInputId = saved?.inputId || "";
@@ -249,44 +281,7 @@ export function createConnect({
     const savedRoutes = connection.currentProfilePreference.routes;
 
     if (savedRoutes.length === 0) {
-      // First-run heuristic:
-      // - if exactly one input exists, assume it
-      // - prefer output with identical name; otherwise prefer a non-GS output
-      if (inputs.length === 1 && outputs.length > 0) {
-        const inputMatch = inputs[0];
-        const outputMatch =
-          outputs.find((o) => o?.name === inputMatch?.name) ||
-          outputs.find(
-            (o) =>
-              !String(o?.name || "")
-                .toLowerCase()
-                .includes("microsoft gs wavetable"),
-          ) ||
-          outputs[0];
-
-        if (inputMatch && outputMatch) {
-          try {
-            if (elements.midiSelect) elements.midiSelect.value = inputMatch.id;
-            if (elements.midiOutputSelect) elements.midiOutputSelect.value = outputMatch.id;
-            await startWithResolvedDevice(inputMatch, outputMatch, {
-              inputName: inputMatch?.name || "",
-              outputName: outputMatch?.name || "",
-              auto: true,
-            });
-            if (elements.midiStatus) elements.midiStatus.textContent = t("midi.autoConnected");
-            return { connected: true, autoSelected: true };
-          } catch (error) {
-            if (elements.midiStatus)
-              elements.midiStatus.textContent = t("midi.connectFailed", { message: error });
-            renderDeviceDropdowns();
-            return { connected: false, reason: "auto_select_connect_failed" };
-          }
-        }
-      }
-
-      if (elements.midiStatus) elements.midiStatus.textContent = t("bindings.selectDevicesSentence");
-      renderDeviceDropdowns();
-      return { connected: false, reason: "missing_saved" };
+      return autoSelectStartupDevice({ inputs, outputs });
     }
 
     let resolvedRoutes = resolveDesiredRouteSet(
@@ -337,8 +332,7 @@ export function createConnect({
       const first = routes.find((route) => route.enabled !== false) || routes[0] || {};
       if (elements.midiSelect) elements.midiSelect.value = first.inputDeviceId || "";
       if (elements.midiOutputSelect) elements.midiOutputSelect.value = first.outputDeviceId || "";
-      await applyRoutes(routes, { source: "auto", auto: true });
-      return { connected: true };
+      return await applyRoutes(routes, { source: "auto", auto: true });
     } catch (error) {
       setConnectedState("", "", "", "");
       if (elements.midiStatus) {
@@ -350,6 +344,7 @@ export function createConnect({
   }
 
   async function syncToProfileDevice(profilePreference) {
+    connection.waitingForStartupDevice = false;
     const pref = normalizeMidiPreference(profilePreference);
     discardRouteDrafts();
     if (routeView.routesPopoverEl && !routeView.routesPopoverEl.classList.contains("hidden")) {
@@ -421,8 +416,8 @@ export function createConnect({
 
     try {
       const routes = routesFromResolvedPreferences(resolvedRoutes);
-      await applyRoutes(routes, { source: "profile", auto: true, fromProfile: true });
-      return { handled: true, connected: true };
+      const result = await applyRoutes(routes, { source: "profile", auto: true, fromProfile: true });
+      return { ...result, handled: true };
     } catch (error) {
       if (elements.midiStatus) elements.midiStatus.textContent = t("midi.connectFailed", { message: error });
       renderDeviceDropdowns();
@@ -437,6 +432,7 @@ export function createConnect({
     startLearnBinding,
     loadMidiDevicesWithRetry,
     attemptAutoConnect,
+    autoSelectStartupDevice,
     syncToProfileDevice,
   };
 }

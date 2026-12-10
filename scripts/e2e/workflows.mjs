@@ -15,6 +15,45 @@ async function configure(app, id) {
 
 export const workflows = [
   [
+    "a late control surface connects after startup and respects an explicitly empty route selection",
+    async (app) => {
+      const result = await app.eval(`(async () => {
+        const { createMidiFeature } = await import("./features/midi/midi.js");
+        const input = { id: "midi:0", name: "X-TOUCH" };
+        const synth = { id: "midi:0", name: "Microsoft GS Wavetable Synth" };
+        const output = { id: "midi:1", name: input.name };
+        let outputs = [synth];
+        const opened = [];
+        const feature = createMidiFeature({
+          invoke: async (command) => {
+            if (command === "list_midi_devices") return [input];
+            if (command === "list_midi_output_devices") return outputs;
+            if (command === "get_midi_route_health") return [];
+            throw new Error(command);
+          },
+          reconcileMidiRoutes: async ({ routes }) => {
+            opened.push(routes.map(route => route.output_device_id));
+            return { connectedRoutes: routes, complete: true };
+          },
+        });
+        try {
+          await feature.attemptAutoConnect({ inputs: [input], outputs });
+          await feature.checkAvailabilityNow();
+          const beforeReady = opened.length;
+          outputs = [synth, output];
+          await feature.checkAvailabilityNow();
+          await feature.checkAvailabilityNow();
+          await feature.syncToProfileDevice({ routes: [], configured: true });
+          await feature.checkAvailabilityNow();
+          return { beforeReady, opened };
+        } finally {
+          feature.dispose();
+        }
+      })()`);
+      assert.deepEqual(result, { beforeReady: 0, opened: [["midi:1"], []] });
+    },
+  ],
+  [
     "volume faders show the OSD after idle without taking focus",
     async (app) => {
       const settings = fromOsdSettings(await app.invoke("get_osd_settings"));

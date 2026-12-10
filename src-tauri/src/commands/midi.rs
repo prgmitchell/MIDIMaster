@@ -239,14 +239,11 @@ pub fn start_midi_device_routes(
     }
     midi.allow_single_route_fallback =
         original.as_ref().is_some_and(allows_single_device_fallback) && desired.len() <= 1;
-    let apply_error = midi
-        .set_device_routes(
-            &permitted,
-            midi_event_callback(app.clone()),
-            force.unwrap_or(false),
-        )
-        .err()
-        .map(|e| e.to_string());
+    let apply_result = midi.set_device_routes(
+        &permitted,
+        midi_event_callback(app.clone()),
+        force.unwrap_or(false),
+    );
     let opened = midi.active_route_details();
     let requested_opened = opened
         .iter()
@@ -303,21 +300,28 @@ pub fn start_midi_device_routes(
         .iter()
         .filter(|r| r.enabled)
         .filter(|r| !connected_routes.iter().any(|c| same_connection(c, r)))
-        .cloned()
-        .map(|route| MidiRouteApplyFailure {
-            route,
-            reason: apply_error.clone().unwrap_or_else(|| {
-                "MIDI route unavailable or awaiting an unambiguous device group".into()
-            }),
+        .map(|route| {
+            let reason = match &apply_result {
+                Ok(failures) => route.input_id().and_then(|id| failures.get(id)).cloned(),
+                Err(error) => Some(error.to_string()),
+            };
+            MidiRouteApplyFailure {
+                route: route.clone(),
+                reason: reason.unwrap_or_else(|| {
+                    "MIDI route unavailable or awaiting an unambiguous device group".into()
+                }),
+            }
         })
         .collect::<Vec<_>>();
-    let complete = apply_error.is_none() && failed_routes.is_empty();
+    let complete = apply_result.is_ok() && failed_routes.is_empty();
     if let Ok(mut queue) = state.midi_event_queue.lock() {
         queue.discard_devices(&affected);
     }
+    // A retry for a busy port must not clear state on already connected routes.
+    let connections_changed = force.unwrap_or(false) || before != connected_routes;
     drop(midi);
     drop(profile_guard);
-    if let Some(profile) = candidate.as_ref() {
+    if let Some(profile) = candidate.as_ref().filter(|_| connections_changed) {
         if let Ok(mut values) = state.binding_state.lock() {
             values.clear();
         }

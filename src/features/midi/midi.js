@@ -103,6 +103,7 @@ export function createMidiFeature({
 
   const connection = {
     suspendProfileAutoReconnect: false,
+    waitingForStartupDevice: false,
     applyInFlight: false,
     queuedApply: null,
     connectedInputId: "",
@@ -239,6 +240,7 @@ export function createMidiFeature({
       MIDI_AVAILABILITY_CONNECTED_INTERVAL_MS,
       MIDI_AVAILABILITY_DISCONNECTED_INTERVAL_MS,
       elements,
+      autoSelectStartupDevice: (snapshot) => midiActions.autoSelectStartupDevice(snapshot),
       canReconcileMidi: () => canReconcileMidi() && !learning.session?.active,
       refreshMidiDevices: (...args) => midiActions.refreshMidiDevices(...args),
       renderDeviceDropdowns: popover.renderDeviceDropdowns,

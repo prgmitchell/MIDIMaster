@@ -80,6 +80,7 @@ export function createConnection({
 
   let applyTail = Promise.resolve();
   function applyRoutes(routes, options = {}) {
+    if (options.source === "manual") connection.waitingForStartupDevice = false;
     const pending = applyTail.then(() => applyRoutesNow(routes, options));
     applyTail = pending.catch(() => {});
     return pending;

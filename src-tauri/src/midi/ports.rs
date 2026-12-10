@@ -115,24 +115,19 @@ pub(super) fn device_name_mismatch(expected_name: Option<&str>, actual_name: Opt
     }
 }
 
-pub(super) fn preflight_midi_routes(routes: &[PreparedMidiRoute]) -> Result<()> {
-    if routes.is_empty() {
-        return Ok(());
-    }
+pub(super) fn preflight_midi_route(route: &PreparedMidiRoute) -> Result<()> {
     let midi_in = MidiInput::new("MIDIMaster preflight")?;
     let midi_out = MidiOutput::new("MIDIMaster preflight")?;
-    for route in routes {
-        resolve_input_port(
-            &midi_in,
-            &route.input_device_id,
-            route.input_device_name.as_deref(),
-        )?;
-        resolve_output_port(
-            &midi_out,
-            &route.output_device_id,
-            route.output_device_name.as_deref(),
-        )?;
-    }
+    resolve_input_port(
+        &midi_in,
+        &route.input_device_id,
+        route.input_device_name.as_deref(),
+    )?;
+    resolve_output_port(
+        &midi_out,
+        &route.output_device_id,
+        route.output_device_name.as_deref(),
+    )?;
     Ok(())
 }
 

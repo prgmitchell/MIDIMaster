@@ -197,22 +197,17 @@ export function createStartup({
     applyCurrentOsdAppearance();
 
     const profileHasMidiPreference = hasMidiPreference(profileState.midiPreference);
-    let usedLegacyFallback = false;
 
     try {
       if (profileHasMidiPreference) {
         await features.midi?.syncToProfileDevice?.(profileState.midiPreference);
       } else {
-        usedLegacyFallback = true;
         await features.midi.attemptAutoConnect(deviceData);
       }
     } finally {
       features.midi?.completeInitialDeviceLoad?.();
     }
 
-    if (usedLegacyFallback && savedDevice && midiStatus) {
-      midiStatus.textContent = t("midi.selectAvailableReconnect");
-    }
     const midiReady = performanceAudit.mark("midi-ready", {
       connectedRouteCount: viewState.activeMidiRouteCount,
     });

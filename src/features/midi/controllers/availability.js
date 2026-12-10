@@ -11,6 +11,7 @@ export function createAvailability({
   MIDI_AVAILABILITY_CONNECTED_INTERVAL_MS,
   MIDI_AVAILABILITY_DISCONNECTED_INTERVAL_MS,
   applyRoutes,
+  autoSelectStartupDevice,
   connection,
   elements,
   desiredRoutes,
@@ -45,7 +46,16 @@ export function createAvailability({
       const pref = normalizeMidiPreference(connection.currentProfilePreference);
       const prefAvailable = hasPreference(pref);
       const currentlyConnected = connection.connectedRoutes.length > 0;
-      if (!prefAvailable && !currentlyConnected) return;
+      if (!prefAvailable && !currentlyConnected) {
+        if (!connection.waitingForStartupDevice || pref.configured || connection.suspendProfileAutoReconnect) return;
+        const preference = connection.currentProfilePreference;
+        const snapshot = await enumerateMidiDevices({ force: true, reason: "startup_auto_select" });
+        if (connection.waitingForStartupDevice && connection.currentProfilePreference === preference
+            && !discovery.disposed && canReconcileMidi() && !connection.suspendProfileAutoReconnect) {
+          await autoSelectStartupDevice(snapshot);
+        }
+        return;
+      }
 
       const deviceSnapshot = await enumerateMidiDevices({ force: true, reason: "availability" });
       const devices = deviceSnapshot.inputs;
