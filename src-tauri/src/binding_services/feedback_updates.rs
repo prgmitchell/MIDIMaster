@@ -10,27 +10,15 @@ pub fn update_midi_feedback(
 ) -> Result<(), String> {
     let state = state.inner();
     // Retain the immutable snapshot, then release the profile lock before MIDI I/O.
-    let profile = state
-        .active_profile
-        .lock()
-        .map_err(|_| "Lock poisoned")?
-        .clone();
-    let Some(profile) = profile else {
+    let Some(profile) = state.active_snapshot()? else {
         return Ok(());
     };
     let matched_bindings = profile.bindings.iter().filter(|binding| {
-        let binding_targets = binding.normalized_targets_ref();
-        if let Some(ref id) = binding_id {
-            binding.id == *id
-        } else if let Some(ref act) = action {
-            if binding.action != *act {
-                false
-            } else {
-                binding_targets.contains(&target)
-            }
-        } else {
-            binding_targets.contains(&target)
+        if let Some(id) = &binding_id {
+            return binding.id == *id;
         }
+        action.as_ref().is_none_or(|act| binding.action == *act)
+            && binding.normalized_targets_ref().contains(&target)
     });
 
     for binding in matched_bindings {
@@ -44,30 +32,11 @@ pub fn update_midi_feedback(
         let feedback_value = button_light_value.unwrap_or(value);
 
         let is_note = matches!(binding.control.msg_type, model::MidiMessageType::Note);
-        if feedback::binding_user_active(state, &key, is_note) {
+        if feedback::binding_user_active(state, &key) {
             run_logger::debug(
                 "bindings_cmd",
                 "feedback_skipped_user_active",
                 &format!("binding_id={} is_note={}", binding.id, is_note),
-            );
-            continue;
-        }
-
-        if binding.is_button_binding() {
-            feedback::send_button_light_feedback_to_binding(
-                state,
-                binding,
-                FeedbackSendOptions {
-                    value: feedback_value,
-                    silent: false,
-                    force_hardware_feedback: false,
-                    context: &format!("target_feedback:{}", binding.id),
-                },
-            );
-            run_logger::debug(
-                "bindings_cmd",
-                "button_light_feedback_sent",
-                &format!("binding_id={} value={}", binding.id, feedback_value),
             );
             continue;
         }
@@ -84,7 +53,11 @@ pub fn update_midi_feedback(
         );
         run_logger::debug(
             "bindings_cmd",
-            "feedback_sent",
+            if binding.is_button_binding() {
+                "button_light_feedback_sent"
+            } else {
+                "feedback_sent"
+            },
             &format!("binding_id={} value={}", binding.id, feedback_value),
         );
     }
@@ -105,12 +78,7 @@ pub fn set_binding_feedback(
 ) -> Result<(), String> {
     // A feedback burst can touch many bindings. Share their published snapshot
     // instead of copying every binding (including macros and target metadata).
-    let profile = state
-        .active_profile
-        .lock()
-        .map_err(|_| "Lock poisoned")?
-        .clone();
-    let Some(profile) = profile else {
+    let Some(profile) = state.active_snapshot()? else {
         return Ok(());
     };
     let profile_bindings = &profile.bindings;
@@ -120,9 +88,8 @@ pub fn set_binding_feedback(
         None => return Ok(()),
     };
     let primary_target = binding.primary_target_ref();
-    let affected_targets = binding.normalized_targets_ref();
-    let effective_action = action.clone().unwrap_or_else(|| binding.action.clone());
-    let action_matches_binding = action.is_none() || effective_action == binding.action;
+    let effective_action = action.unwrap_or_else(|| binding.action.clone());
+    let action_matches_binding = effective_action == binding.action;
     let input_active = input_value.map(|value| value > 0.0);
     let state_active = if binding.uses_stateful_toggle_feedback()
         || matches!(
@@ -135,12 +102,7 @@ pub fn set_binding_feedback(
     };
     let button_light_value = state.button_light_feedback_value(binding, input_active, state_active);
     let feedback_value = button_light_value.unwrap_or(value);
-    if binding.uses_stateful_toggle_feedback()
-        || matches!(
-            effective_action,
-            model::BindingAction::ToggleMute | model::BindingAction::ToggleEffect
-        )
-    {
+    if state_active.is_some() {
         state.set_binding_action_value(&BindingKey::from_binding(binding), value);
     }
     if matches!(effective_action, model::BindingAction::Volume) {
@@ -169,36 +131,35 @@ pub fn set_binding_feedback(
         );
     }
 
-    // ToggleMute fan-out:
-    // - keep existing primary behavior above
-    // - also update aux mute controls on affected target owners
-    // - and update all ToggleMute bindings on affected targets
-    if matches!(effective_action, model::BindingAction::ToggleMute) {
-        let mut emitted_controls: HashSet<BindingKey> = HashSet::new();
+    let mute = match effective_action {
+        model::BindingAction::ToggleMute => true,
+        model::BindingAction::Volume => false,
+        _ => return Ok(()),
+    };
 
-        if action_matches_binding && binding.feedback_enabled {
-            let emitted_key = resolved_binding_feedback_control_key(binding);
-            emitted_controls.insert(emitted_key);
+    // A mute modifier can belong to a fader. Visit it before filtering by action.
+    // Keep profile order and send at most one update per hardware address.
+    let mut emitted = HashSet::new();
+    if action_matches_binding && binding.feedback_enabled {
+        emitted.insert(feedback::binding_feedback_control_key(binding));
+    }
+    for candidate in profile_bindings {
+        if !mute && candidate.action != effective_action {
+            continue;
         }
-
-        for candidate in profile_bindings {
-            let candidate_targets = candidate.normalized_targets_ref();
-            let is_affected = candidate_targets
-                .iter()
-                .any(|t| affected_targets.iter().any(|affected| affected == t));
-            if !is_affected {
-                continue;
-            }
-
-            for (_, mute_control, _) in candidate
-                .modifier_controls()
-                .filter(|(kind, _, _)| *kind == model::FaderModifierKind::Mute)
-            {
-                let aux_key = BindingKey::from_aux(mute_control);
-                if emitted_controls.insert(aux_key.clone()) {
+        if !feedback::targets_overlap(candidate, binding) {
+            continue;
+        }
+        if mute {
+            for (kind, control, _) in candidate.modifier_controls() {
+                if kind != model::FaderModifierKind::Mute {
+                    continue;
+                }
+                let key = BindingKey::from_aux(control);
+                if emitted.insert(key.clone()) {
                     feedback::send_feedback_to_control(
                         state,
-                        &aux_key,
+                        &key,
                         FeedbackSendOptions {
                             value,
                             silent,
@@ -208,55 +169,35 @@ pub fn set_binding_feedback(
                     );
                 }
             }
+            if candidate.action != effective_action {
+                continue;
+            }
+        }
 
-            if matches!(candidate.action, model::BindingAction::ToggleMute) {
-                let primary_key = BindingKey::from_binding(candidate);
-                state.set_binding_action_value(&primary_key, value);
-                let candidate_button_light_value =
-                    state.button_light_feedback_value(candidate, None, Some(value > 0.5));
-                let emitted_key = resolved_binding_feedback_control_key(candidate);
-                if candidate.feedback_enabled && emitted_controls.insert(emitted_key) {
-                    let candidate_value = candidate_button_light_value.unwrap_or(value);
-                    send_resolved_binding_feedback(
-                        state,
-                        candidate,
-                        candidate_value,
-                        silent,
-                        force_hardware_feedback,
-                        &format!("toggle_binding:{}", candidate.id),
-                    );
-                }
-            }
-        }
-    }
-    if matches!(effective_action, model::BindingAction::Volume) {
-        let mut emitted_controls: HashSet<BindingKey> = HashSet::new();
-        if action_matches_binding && binding.feedback_enabled {
-            let emitted_key = resolved_binding_feedback_control_key(binding);
-            emitted_controls.insert(emitted_key);
-        }
-        for candidate in profile_bindings {
-            if !matches!(candidate.action, model::BindingAction::Volume) {
-                continue;
-            }
-            if !feedback::targets_overlap(candidate, binding) {
-                continue;
-            }
+        let (light, context) = if mute {
+            state.set_binding_action_value(&BindingKey::from_binding(candidate), value);
+            (
+                state.button_light_feedback_value(candidate, None, Some(value > 0.5)),
+                "toggle_binding",
+            )
+        } else {
             state.sync_relative_volume_binding_state(candidate, value);
-            let candidate_button_light_value =
-                state.button_light_feedback_value(candidate, input_active, None);
-            let emitted_key = resolved_binding_feedback_control_key(candidate);
-            if candidate.feedback_enabled && emitted_controls.insert(emitted_key) {
-                let candidate_value = candidate_button_light_value.unwrap_or(value);
-                send_resolved_binding_feedback(
-                    state,
-                    candidate,
-                    candidate_value,
-                    silent,
-                    force_hardware_feedback,
-                    &format!("volume_binding:{}", candidate.id),
-                );
-            }
+            (
+                state.button_light_feedback_value(candidate, input_active, None),
+                "volume_binding",
+            )
+        };
+        if candidate.feedback_enabled
+            && emitted.insert(feedback::binding_feedback_control_key(candidate))
+        {
+            send_resolved_binding_feedback(
+                state,
+                candidate,
+                light.unwrap_or(value),
+                silent,
+                force_hardware_feedback,
+                &format!("{}:{}", context, candidate.id),
+            );
         }
     }
 
@@ -267,58 +208,36 @@ pub fn set_binding_feedback(
         .map(|settings| settings.enabled)
         .unwrap_or(true);
 
-    match effective_action {
-        model::BindingAction::ToggleMute => {
-            let muted = value > 0.5;
-            let focus_session = if matches!(&primary_target, model::BindingTarget::Focus) {
-                state.audio.focused_session().ok().flatten()
-            } else {
-                None
-            };
-            let payload = crate::binding_events::binding_event_payload(
-                binding,
-                primary_target,
-                serde_json::json!({
-                  "target": primary_target.clone(),
-                  "muted": muted,
-                  "action": "toggle_mute",
-                  "focus_session": focus_session,
-                  "silent": silent
-                }),
-            );
-            let _ = app.emit("mute_update", payload.clone());
-            if settings_enabled {
-                crate::AppState::emit_osd_update(&app, state, &payload, silent);
-            }
-        }
-        model::BindingAction::Volume => {
-            let focus_session = if matches!(&primary_target, model::BindingTarget::Focus) {
-                state.audio.focused_session().ok().flatten()
-            } else {
-                None
-            };
-            let mut payload = crate::binding_events::binding_event_payload(
-                binding,
-                primary_target,
-                serde_json::json!({
-                  "target": primary_target.clone(),
-                  "volume": value,
-                  "focus_session": focus_session,
-                  "silent": silent
-                }),
-            );
-            binding_actions::add_momentary_integration_input_value(
-                &mut payload,
-                binding,
-                &effective_action,
-                input_value,
-            );
-            let _ = app.emit("volume_update", payload.clone());
-            if settings_enabled {
-                crate::AppState::emit_osd_update(&app, state, &payload, silent);
-            }
-        }
-        _ => {}
+    let focus_session = if matches!(primary_target, model::BindingTarget::Focus) {
+        state.audio.focused_session().ok().flatten()
+    } else {
+        None
+    };
+    let mut data = serde_json::json!({
+        "target": primary_target,
+        "focus_session": focus_session,
+        "silent": silent,
+    });
+    let event = if mute {
+        data["muted"] = (value > 0.5).into();
+        data["action"] = "toggle_mute".into();
+        "mute_update"
+    } else {
+        data["volume"] = value.into();
+        "volume_update"
+    };
+    let mut payload = crate::binding_events::binding_event_payload(binding, primary_target, data);
+    if !mute {
+        binding_actions::add_momentary_integration_input_value(
+            &mut payload,
+            binding,
+            &effective_action,
+            input_value,
+        );
+    }
+    let _ = app.emit(event, &payload);
+    if settings_enabled {
+        crate::AppState::emit_osd_update(&app, state, &payload, silent);
     }
 
     Ok(())
@@ -338,11 +257,7 @@ pub fn set_integration_connection_state(
     if !state.set_integration_connection_state(integration_id, connected) {
         return Ok(());
     }
-    let profile = state
-        .active_profile
-        .lock()
-        .map_err(|_| "Lock poisoned".to_string())?
-        .clone();
+    let profile = state.active_snapshot()?;
     if let Some(profile) = profile {
         state.sync_feedback_values(&profile);
         state.send_idle_button_light_feedback_values(&profile);

@@ -127,36 +127,20 @@ pub(super) fn handle_aux_or_unmatched(
                     .and_then(|target| state.current_target_mute_state(target))
                     .unwrap_or(fallback_muted);
                 let midi_arc = state.midi.clone();
-                let device_id = aux_mapping.device_id.clone();
-                let channel = aux_mapping.channel;
-                let controller = aux_mapping.controller;
-                let msg_type = aux_mapping.msg_type.clone();
+                let control = BindingKey::from_aux(&aux_mapping);
                 tauri::async_runtime::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                     if let Ok(mut midi) = midi_arc.lock() {
                         let _ = midi.with_forced_feedback(true, |midi| {
-                            midi.send_feedback(
-                                &device_id,
-                                channel,
-                                controller,
-                                if muted_now { 1.0 } else { 0.0 },
-                                msg_type,
-                            )
+                            midi.send_feedback(&control, if muted_now { 1.0 } else { 0.0 })
                         });
                     }
                 });
             } else if role == "assign" {
                 let current_owner = state
-                    .active_profile
-                    .lock()
+                    .active_binding(&owner.id)
                     .ok()
-                    .and_then(|profile| profile.as_ref().map(|snapshot| snapshot.profile().clone()))
-                    .and_then(|profile| {
-                        profile
-                            .bindings
-                            .into_iter()
-                            .find(|binding| binding.id == owner.id)
-                    })
+                    .flatten()
                     .unwrap_or_else(|| owner.clone());
                 feedback::send_assign_button_feedback(
                     state,

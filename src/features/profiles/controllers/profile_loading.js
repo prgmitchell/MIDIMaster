@@ -1,3 +1,4 @@
+import { normalizeBinding } from "../../../core/binding_model.js";
 import {
   normalizeMidiPreference as toClientMidiDevicePreference,
 } from "../../../core/midi_preferences.js";
@@ -10,12 +11,10 @@ export function createProfileLoading({
   emptyProfile,
   listProfilesWithDefault,
   closeProfileDropdown,
-  defaults,
   flushProfileSave,
   getActiveProfileName,
   getPluginHost,
   invoke,
-  normalizeBinding,
   normalizeProfileName,
   onProfileLoaded,
   refreshProfiles,
@@ -49,21 +48,20 @@ export function createProfileLoading({
       startPlugins = true,
       syncMidi = true,
     } = options && typeof options === "object" ? options : {};
-    const n = String(name || "").trim();
+    const n = normalizeProfileName(name);
     if (!n) return;
     await flushProfileSave();
-    if (options.checkpoint !== false) await targetState?.beforeSwitch();
+    // The target state controller captures the checkpoint, so load_profile must skip it.
+    if (options.checkpoint !== false) await targetState.beforeSwitch();
     let profile;
     try {
-      profile = await invoke("load_profile", { name: n, captureCurrent: !targetState && options.checkpoint !== false });
+      profile = await invoke("load_profile", { name: n, captureCurrent: false });
     } catch (error) {
-      targetState?.resume();
+      targetState.resume();
       throw error;
     }
 
-    if (typeof setActiveProfileName === "function") {
-      setActiveProfileName(profile.name);
-    }
+    setActiveProfileName(profile.name);
     try {
       localStorage.setItem("activeProfileName", profile.name);
     } catch {}
@@ -71,62 +69,38 @@ export function createProfileLoading({
       await invoke("set_active_profile_preference", { profileName: profile.name }).catch(() => {});
     }
 
-    const pps =
-      profile.plugin_settings && typeof profile.plugin_settings === "object" ? profile.plugin_settings : {};
-    if (typeof setProfilePluginSettings === "function") {
-      setProfilePluginSettings(pps);
-    }
+    const pluginSettings = profile.plugin_settings && typeof profile.plugin_settings === "object"
+      ? profile.plugin_settings : {};
+    setProfilePluginSettings(pluginSettings);
     const midiPref = toClientMidiDevicePreference({
       ...(profile.midi_device_preference || {}),
       midi_device_preference_set: profile.midi_device_preference_set,
     });
-    if (typeof setActiveProfileMidiPreference === "function") {
-      setActiveProfileMidiPreference(midiPref);
-    }
-
-    const nextBindings = (profile.bindings || []).map((binding, index) => {
-      const normalized = typeof normalizeBinding === "function" ? normalizeBinding(binding) : { ...binding };
-      normalized.name =
-        normalized.name?.trim() ||
-        (typeof bindingFallbackName === "function"
-          ? bindingFallbackName(normalized, index)
-          : normalized.name || "Binding");
+    setActiveProfileMidiPreference(midiPref);
+    setBindings((profile.bindings || []).map((binding, index) => {
+      const normalized = normalizeBinding(binding);
+      normalized.name = normalized.name?.trim() || bindingFallbackName(normalized, index);
       return normalized;
-    });
-    if (typeof setBindings === "function") {
-      setBindings(nextBindings);
-    }
+    }));
 
-    const host = typeof getPluginHost === "function" ? getPluginHost() : null;
-    if (host) {
-      try {
-        host.setProfileState({ name: profile.name, plugin_settings: pps });
-      } catch {}
-    }
-    if (startPlugins && typeof startPluginHostIfNeeded === "function") {
-      await startPluginHostIfNeeded().catch(() => {});
-    }
-    await targetState?.loaded(profile);
+    try {
+      getPluginHost()?.setProfileState({ name: profile.name, plugin_settings: pluginSettings });
+    } catch {}
+    if (startPlugins) await startPluginHostIfNeeded().catch(() => {});
+    await targetState.loaded(profile);
 
     if (profile.osd_settings) {
       const nextOsd = fromOsdSettings(profile.osd_settings, {
         ...DEFAULT_OSD_SETTINGS,
-        ...defaults,
         enabled: false,
       });
-      if (typeof setOsdSettings === "function") {
-        setOsdSettings(nextOsd);
-      }
-      if (applyOsd && typeof applyOsdSettings === "function") {
-        await applyOsdSettings(nextOsd);
-      }
+      setOsdSettings(nextOsd);
+      if (applyOsd) await applyOsdSettings(nextOsd);
     }
 
-    if (render && typeof renderBindings === "function") {
-      renderBindings();
-    }
+    if (render) renderBindings();
     setProfileSelection(profile.name);
-    if (syncMidi && typeof onProfileLoaded === "function") {
+    if (syncMidi) {
       await onProfileLoaded({
         name: profile.name,
         midiDevicePreference: midiPref,
@@ -137,24 +111,17 @@ export function createProfileLoading({
   }
 
   async function deleteProfileByName(name) {
-    const n = String(name || "").trim();
+    const n = normalizeProfileName(name);
     if (!n || n === "Default") return;
     await flushProfileSave();
     await invoke("delete_profile", { name: n });
 
-    const current = typeof getActiveProfileName === "function" ? getActiveProfileName() || "" : "";
-    if (n === current) {
+    if (n === getActiveProfileName()) {
       const profiles = await listProfilesWithDefault();
-      const fallbackName =
-        profiles.find((p) => p && p.name === "Default")?.name || profiles[0]?.name || "Default";
-
-      await loadProfileByName(fallbackName);
-      await refreshProfiles(fallbackName);
-      return;
+      const fallback = profiles.find((profile) => profile.name === "Default") || profiles[0];
+      await loadProfileByName(fallback?.name || "Default");
     }
-    await refreshProfiles(
-      typeof getActiveProfileName === "function" ? getActiveProfileName() || "Default" : "Default",
-    );
+    await refreshProfiles(getActiveProfileName() || "Default");
   }
 
   async function createProfileByName(rawName) {

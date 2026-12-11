@@ -60,15 +60,9 @@ body.dark-mode {
   object-fit: contain;
 }
 
-.app-logo--dark,
-.app-logo--light,
 .app-logo--theme {
   filter: var(--app-logo-filter, hue-rotate(0deg) saturate(100%) brightness(100%)) drop-shadow(0 0 8px var(--app-logo-glow));
   transition: filter var(--motion-normal) ease;
-}
-
-.app-logo--light {
-  display: none;
 }
 
 .app-name {
@@ -245,7 +239,6 @@ button:disabled {
 .target-button,
 .select-button,
 .midi-device-status,
-.midi-device-dropdown .target-button,
 .settings-select-dropdown .target-button,
 .settings-monitor-dropdown .target-button {
   min-height: var(--control-h);
@@ -257,7 +250,6 @@ button:disabled {
   border-radius: var(--radius-control);
 }
 
-.midi-device-dropdown,
 .midi-device-status {
   width: 214px;
 }
@@ -301,7 +293,6 @@ button:disabled {
   min-width: 0;
 }
 
-.midi-output-route-shell .midi-device-dropdown,
 .midi-output-route-shell .midi-device-status {
   flex: 1 1 0;
   width: auto;

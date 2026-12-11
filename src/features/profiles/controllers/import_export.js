@@ -18,16 +18,14 @@ export function createImportExport({
     if (!profileName) return;
 
     try {
-      await flushProfileSave?.();
-      if (profileName === getActiveProfileName?.()) await targetState?.checkpoint();
+      await flushProfileSave();
+      if (profileName === getActiveProfileName()) await targetState.checkpoint();
       const savedPath = await invoke("export_current_profile", { profileName });
-      if (savedPath && typeof showAlert === "function") {
+      if (savedPath) {
         showAlert(t("profiles.exportedTitle"), t("profiles.exportedMessage", { path: savedPath }));
       }
     } catch (error) {
-      if (typeof showAlert === "function") {
-        showAlert(t("profiles.exportFailedTitle"), String(error));
-      }
+      showAlert(t("profiles.exportFailedTitle"), String(error));
     }
   }
 
@@ -45,22 +43,15 @@ export function createImportExport({
       );
 
       if (existingNames.has(baseName)) {
-        let choice = "replace";
-        if (typeof showChoices === "function") {
-          choice = await showChoices({
-            title: t("profiles.alreadyExistsTitle"),
-            message: t("profiles.alreadyExistsMessage", { name: baseName }),
-            options: [
-              { id: "replace", label: t("profiles.replace"), variant: "primary" },
-              { id: "keep_both", label: t("profiles.keepBoth"), variant: "secondary" },
-              { id: "cancel", label: t("common.cancel"), variant: "secondary" },
-            ],
-          });
-        } else if (typeof window !== "undefined" && typeof window.confirm === "function") {
-          const replace = window.confirm(t("profiles.replaceConfirm", { name: baseName }));
-          choice = replace ? "replace" : "keep_both";
-        }
-
+        const choice = await showChoices({
+          title: t("profiles.alreadyExistsTitle"),
+          message: t("profiles.alreadyExistsMessage", { name: baseName }),
+          options: [
+            { id: "replace", label: t("profiles.replace"), variant: "primary" },
+            { id: "keep_both", label: t("profiles.keepBoth"), variant: "secondary" },
+            { id: "cancel", label: t("common.cancel"), variant: "secondary" },
+          ],
+        });
         if (choice === "cancel" || choice === "close") return;
         if (choice === "keep_both") {
           nextName = buildImportedProfileName(baseName, existingNames);
@@ -72,25 +63,20 @@ export function createImportExport({
         name: nextName,
       };
 
-      await flushProfileSave?.();
-      await targetState?.beforeSwitch();
+      await flushProfileSave();
+      await targetState.beforeSwitch();
       await invoke("save_profile", { profile: profileToSave, activate: false });
       await loadProfileByName(nextName, { checkpoint: false });
       await refreshProfiles(nextName);
       closeProfileDropdown();
 
-      if (typeof showAlert === "function") {
-        if (nextName !== baseName) {
-          showAlert(t("profiles.importedTitle"), t("profiles.importedAsMessage", { name: nextName }));
-        } else {
-          showAlert(t("profiles.importedTitle"), t("profiles.importedMessage", { name: nextName }));
-        }
-      }
+      const message = nextName === baseName
+        ? t("profiles.importedMessage", { name: nextName })
+        : t("profiles.importedAsMessage", { name: nextName });
+      showAlert(t("profiles.importedTitle"), message);
     } catch (error) {
-      targetState?.resume();
-      if (typeof showAlert === "function") {
-        showAlert(t("profiles.importFailedTitle"), String(error));
-      }
+      targetState.resume();
+      showAlert(t("profiles.importFailedTitle"), String(error));
     }
   }
 

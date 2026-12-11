@@ -18,8 +18,8 @@ export function createEditSession({
   getBindings,
   getBindingById,
   getConfigBinding,
-  getDrag,
-  getEditingId,
+  isBindingDragActive,
+  selection,
   listState,
   loadSoundboardOutputDevices,
   loadSoundboardVirtualAudioStatus,
@@ -27,8 +27,6 @@ export function createEditSession({
   macroState,
   renderBindings,
   renderConfigModal,
-  setEditingId,
-  setPendingFocusId,
   soundboardState,
   startConfigPreviewTimer,
 }) {
@@ -116,8 +114,8 @@ export function createEditSession({
       return;
     }
     listState.suppressPendingFocusClearUntil = Date.now() + 250;
-    setEditingId(bindingId);
-    setPendingFocusId(bindingId);
+    selection.editingId = bindingId;
+    selection.pendingFocusId = bindingId;
     renderBindings();
   }
 
@@ -128,7 +126,7 @@ export function createEditSession({
   ) {
     if (!nameInput) return;
     const applyFocus = () => {
-      if (bindingId !== getEditingId()) return;
+      if (bindingId !== selection.editingId) return;
       if (!nameInput.isConnected) return;
       if (typeof window.focus === "function") {
         window.focus();
@@ -146,11 +144,7 @@ export function createEditSession({
   }
 
   function isInlineNameEditingActive() {
-    return Boolean(getEditingId());
-  }
-
-  function isBindingDragActive() {
-    return Boolean(getDrag());
+    return Boolean(selection.editingId);
   }
 
   function requestSafeRerender(_reason = "") {

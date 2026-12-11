@@ -357,13 +357,7 @@ pub(crate) fn spawn_feedback_refresh_loop(
                                     output_key,
                                     value,
                                 ) {
-                                    let _ = midi.send_feedback(
-                                        &control.device_id,
-                                        control.channel,
-                                        control.controller,
-                                        value,
-                                        control.msg_type,
-                                    );
+                                    let _ = midi.send_feedback(&control, value);
                                 }
                             }
                         }

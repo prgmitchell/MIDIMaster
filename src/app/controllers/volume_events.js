@@ -17,11 +17,7 @@ export function createVolumeEvents({
     }
 
     const buttonInputValue = typeof payload.input_value === "number" ? payload.input_value : null;
-    const feedbackBinding = payload.binding_id
-      ? (profileState.bindingLookupIndex?.findById
-        ? profileState.bindingLookupIndex.findById(payload.binding_id)
-        : profileState.bindings.find((binding) => binding && String(binding.id) === String(payload.binding_id)))
-      : null;
+    const feedbackBinding = payload.binding_id ? profileState.bindingLookupIndex.findById(payload.binding_id) : null;
     const feedbackButtonBehavior = feedbackBinding ? buttonVisualBehavior(feedbackBinding) : null;
 
     if (payload.binding_id && feedbackButtonBehavior) {

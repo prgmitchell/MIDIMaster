@@ -8,14 +8,12 @@ export function createListControls({
   bindingsCard,
   elements,
   getBindingById,
-  getEditingId,
+  selection,
   invoke,
   listState,
   normalizeBindingTypeFilter,
   renderBindings,
   renderedBindings,
-  setEditingId,
-  setPendingFocusId,
   t,
 }) {
   function bindingObjectIdentity(binding) {
@@ -33,7 +31,7 @@ export function createListControls({
       bindingObjectIdentity(binding),
       index,
       String(document.documentElement?.lang || ""),
-      binding.id === getEditingId(),
+      binding.id === selection.editingId,
       bindingSnapshotKey(binding),
     ].join("|");
   }
@@ -252,8 +250,8 @@ export function createListControls({
   async function openBindingTargetPicker(bindingId) {
     const targetId = String(bindingId || "");
     if (!targetId) return false;
-    setEditingId(null);
-    setPendingFocusId(null);
+    selection.editingId = null;
+    selection.pendingFocusId = null;
     ensureBindingVisibleForPicker(targetId);
 
     const openRenderedPicker = async () => {

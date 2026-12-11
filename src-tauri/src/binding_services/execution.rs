@@ -13,16 +13,8 @@ pub async fn apply_binding_action(
     source_sequence: Option<u64>,
 ) -> Result<(), String> {
     let state = state.inner();
-    let binding = {
-        let profile_guard = state.active_profile.lock().map_err(|_| "Lock poisoned")?;
-        let profile = match profile_guard.as_ref() {
-            Some(p) => p,
-            None => return Ok(()),
-        };
-        match profile.bindings.iter().find(|b| b.id == binding_id) {
-            Some(b) => b.clone(),
-            None => return Ok(()),
-        }
+    let Some(binding) = state.active_binding(&binding_id)? else {
+        return Ok(());
     };
 
     let effective_action = action.unwrap_or_else(|| binding.action.clone());
@@ -66,28 +58,14 @@ pub async fn apply_binding_action(
             return Err("Soundboard actions require a button binding".to_string());
         }
         binding_actions::play_soundboard_action(state, &app, &binding, silent)?;
-        return set_binding_feedback(
-            app,
-            state,
-            binding.id.clone(),
-            value,
-            Some(effective_action),
-            silent,
-            None,
-            None,
-        );
-    }
-
-    if !action_can_run_from_command(&effective_action) {
+    } else if !action_can_run_from_command(&effective_action) {
         run_logger::warn(
             "bindings_cmd",
             "apply_binding_action_unsupported",
             &format!("binding_id={} action={:?}", binding.id, effective_action),
         );
         return Ok(());
-    }
-
-    if binding_actions::apply_special_button_action(
+    } else if binding_actions::apply_special_button_action(
         &app,
         &binding,
         &effective_action,
@@ -97,45 +75,33 @@ pub async fn apply_binding_action(
         if matches!(effective_action, model::BindingAction::SwitchProfile) {
             return Ok(());
         }
-        return set_binding_feedback(
-            app,
+    } else {
+        let outcome = binding_actions::execute_target_action(
+            &app,
             state,
-            binding.id.clone(),
+            &binding,
+            &effective_action,
             value,
-            Some(effective_action),
-            silent,
-            None,
-            None,
-        );
-    }
-
-    let outcome = binding_actions::execute_target_action(
-        &app,
-        state,
-        &binding,
-        &effective_action,
-        value,
-        binding_actions::ActionExecutionContext {
-            integrations_only: false,
-            source: source.as_deref(),
-            source_sequence,
-            log_target: "bindings_cmd",
-            midi_input: None,
-        },
-    )?;
-    if !outcome.applied() {
-        run_logger::warn(
-            "bindings_cmd",
-            "apply_binding_action_no_target_applied",
-            &format!("binding_id={} action={:?}", binding.id, effective_action),
-        );
-        return Ok(());
+            binding_actions::ActionExecutionContext {
+                source: source.as_deref(),
+                source_sequence,
+                ..binding_actions::ActionExecutionContext::local("bindings_cmd")
+            },
+        )?;
+        if !outcome.applied() {
+            run_logger::warn(
+                "bindings_cmd",
+                "apply_binding_action_no_target_applied",
+                &format!("binding_id={} action={:?}", binding.id, effective_action),
+            );
+            return Ok(());
+        }
     }
 
     set_binding_feedback(
         app,
         state,
-        binding.id.clone(),
+        binding.id,
         value,
         Some(effective_action),
         silent,

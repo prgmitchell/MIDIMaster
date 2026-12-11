@@ -1,6 +1,6 @@
 import { createUiLifetime } from "../../app/ui_lifetime.js";
 import { createConnect } from "./controllers/connect.js";
-import { createLearning } from "./controllers/learning.js";
+import { renderLearnPanel } from "../ui/learn_panel.js";
 import { createAvailability } from "./controllers/availability.js";
 import { createConnection } from "./controllers/connection.js";
 import { createInventory } from "./controllers/inventory.js";
@@ -128,7 +128,23 @@ export function createMidiFeature({
   };
 
   const routePolicy = createMidiRoutePolicy();
-  const sessionRefreshScheduler = createSessionRefreshScheduler();
+  const { start: startSessionRefresh, stop: stopSessionRefresh } = createSessionRefreshScheduler();
+
+  function openLearnPanel(message) {
+    renderLearnPanel(elements, t, { message: message || undefined });
+    elements.learnPanel?.classList.remove("hidden");
+  }
+
+  function closeLearnPanel() {
+    elements.learnPanel?.classList.add("hidden");
+    renderLearnPanel(elements, t);
+  }
+
+  function cancelLearnPanel() {
+    learning.session?.cancel();
+    learning.session = null;
+    closeLearnPanel();
+  }
 
   function bindUi() {
     if (uiBound) return;
@@ -138,12 +154,10 @@ export function createMidiFeature({
     popover.renderDeviceDropdowns();
     lifetime.listen(elements.learnPanel, "click", (event) => {
       if (event.target === elements.learnPanel) {
-        learnPanel.cancelLearnPanel();
+        cancelLearnPanel();
       }
     });
-    if (elements.learnPanelClose) {
-      lifetime.listen(elements.learnPanelClose, "click", learnPanel.cancelLearnPanel);
-    }
+    lifetime.listen(elements.learnPanelClose, "click", cancelLearnPanel);
 
     lifetime.listen(elements.bindingAddFooterButton, "click", () => {
       midiActions.startLearnBinding();
@@ -225,8 +239,8 @@ export function createMidiFeature({
     refreshSessions,
     renderDeviceDropdowns: popover.renderDeviceDropdowns,
     routeWithResolvedNames: devices.routeWithResolvedNames,
-    startSessionRefresh: (...args) => learnPanel.startSessionRefresh(...args),
-    stopSessionRefresh: (...args) => learnPanel.stopSessionRefresh(...args),
+    startSessionRefresh,
+    stopSessionRefresh,
     t,
   });
 
@@ -245,21 +259,16 @@ export function createMidiFeature({
       refreshMidiDevices: (...args) => midiActions.refreshMidiDevices(...args),
       renderDeviceDropdowns: popover.renderDeviceDropdowns,
       routeWithResolvedNames: devices.routeWithResolvedNames,
-      stopSessionRefresh: (...args) => learnPanel.stopSessionRefresh(...args),
-      t,
-    });
-
-  const learnPanel =
-    createLearning({
-      elements,
-      learning,
-      sessionRefreshScheduler,
+      stopSessionRefresh,
       t,
     });
 
   const midiActions = createConnect({
     ...routeConnection,
-    ...learnPanel,
+    openLearnPanel,
+    closeLearnPanel,
+    cancelLearnPanel,
+    stopSessionRefresh,
     ...routes,
     ...popover,
     ...availability,
@@ -275,11 +284,11 @@ export function createMidiFeature({
   function dispose() {
     discovery.disposed = true;
     lifetime.dispose();
-    learnPanel.stopSessionRefresh();
+    stopSessionRefresh();
     availability.stopAutoRefresh();
     clearTimeout(discovery.availabilityTimer);
     discovery.availabilityTimer = null;
-    learnPanel.cancelLearnPanel();
+    cancelLearnPanel();
     popover.closeRoutesPopover();
   }
 
@@ -289,12 +298,12 @@ export function createMidiFeature({
     refreshMidiDevices: midiActions.refreshMidiDevices,
     loadMidiDevicesWithRetry: midiActions.loadMidiDevicesWithRetry,
     attemptAutoConnect: midiActions.attemptAutoConnect,
-    startSessionRefresh: () => learnPanel.startSessionRefresh(refreshSessions || (async () => {}), elements.mainScreen),
-    stopSessionRefresh: learnPanel.stopSessionRefresh,
+    startSessionRefresh: () => startSessionRefresh(refreshSessions || (async () => {}), elements.mainScreen),
+    stopSessionRefresh,
     startLearnBinding: midiActions.startLearnBinding,
-    openLearnPanel: learnPanel.openLearnPanel,
-    closeLearnPanel: learnPanel.closeLearnPanel,
-    cancelLearnPanel: learnPanel.cancelLearnPanel,
+    openLearnPanel,
+    closeLearnPanel,
+    cancelLearnPanel,
     connectSelected: midiActions.connectSelected,
     disconnect: midiActions.disconnect,
     syncToProfileDevice: midiActions.syncToProfileDevice,

@@ -12,25 +12,10 @@ function repositionOpenDropdowns() {
   });
 }
 
-export function createSelectDropdownShell({
-  selectEl,
-  rootClass = "",
-  title = "Select",
-  preferUp = false,
-}) {
-  if (!selectEl) return null;
-
-  selectEl.classList.add("hidden");
-
-  const root = document.createElement("div");
-  root.className = `target-dropdown ${rootClass}`.trim();
-
+export function createDropdownButton() {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "target-button";
-  button.title = title;
-  button.setAttribute("aria-haspopup", "listbox");
-  button.setAttribute("aria-expanded", "false");
 
   const display = document.createElement("span");
   display.className = "target-display";
@@ -42,17 +27,40 @@ export function createSelectDropdownShell({
   button.appendChild(display);
   button.appendChild(caret);
 
+  return { button, display };
+}
+
+export function createDropdownShell({ rootClass, title, floating, disabled = false, listbox = false }) {
+  const root = document.createElement("div");
+  root.className = ("target-dropdown " + rootClass).trim();
+  const { button, display } = createDropdownButton();
+  if (title !== undefined) button.title = title;
+  button.disabled = disabled;
+  button.setAttribute("aria-haspopup", "listbox");
+  button.setAttribute("aria-expanded", "false");
+
   const menu = document.createElement("div");
   menu.className = "target-menu hidden";
+  if (listbox) menu.setAttribute("role", "listbox");
   root.__positionDropdownMenu = () => {
-    if (!root.classList.contains("settings-select-dropdown") || menu.classList.contains("hidden")) return;
-    positionFloatingDropdownMenu({ menu, trigger: button, preferUp });
+    if (floating && !menu.classList.contains("hidden")) {
+      positionFloatingDropdownMenu({ menu, trigger: button, ...floating });
+    }
   };
-  wireDropdownToggle({ root, menu, trigger: button });
+  if (!disabled) wireDropdownToggle({ root, menu, trigger: button });
+  root.append(button, menu);
+  return { root, menu, display, button };
+}
 
-  root.appendChild(button);
-  root.appendChild(menu);
-  selectEl.insertAdjacentElement("afterend", root);
+export function createSelectDropdownShell({ selectEl, rootClass = "", title = "Select", preferUp = false }) {
+  if (!selectEl) return null;
+  selectEl.classList.add("hidden");
+  const entry = createDropdownShell({
+    rootClass,
+    title,
+    floating: rootClass.split(/\s+/).includes("settings-select-dropdown") ? { preferUp } : null,
+  });
+  selectEl.insertAdjacentElement("afterend", entry.root);
   // A global callback per shell retains detached plugin panes indefinitely.
   // Delegate to connected, open menus so remounting does not grow listeners.
   if (!viewportListenersInstalled) {
@@ -61,7 +69,7 @@ export function createSelectDropdownShell({
     viewportListenersInstalled = true;
   }
 
-  return { root, menu, display, button };
+  return entry;
 }
 
 export function renderNativeSelectDropdown({

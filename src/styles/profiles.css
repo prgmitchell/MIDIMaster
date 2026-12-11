@@ -117,7 +117,6 @@ body[data-theme] .binding-headers {
 }
 
 body[data-theme] .profile-select .select-button,
-body[data-theme] .topbar .midi-device-dropdown .target-button,
 body[data-theme] .topbar .midi-device-status {
   height: var(--control-h);
   min-height: var(--control-h);
@@ -132,8 +131,7 @@ body[data-theme] .profile-select .select-button {
   min-width: 0;
 }
 
-body[data-theme] .profile-select .select-button .caret,
-body[data-theme] .topbar .midi-device-dropdown .target-button .caret {
+body[data-theme] .profile-select .select-button .caret {
   color: var(--text-secondary);
   font-size: 12px;
   line-height: 1;
@@ -155,8 +153,7 @@ body[data-theme] .profile-menu-tools {
   border: 1px solid var(--control-border);
 }
 
-body[data-theme] .profile-menu-create-row,
-body[data-theme] .profile-menu-action-row {
+body[data-theme] .profile-menu-create-row {
   display: grid;
   gap: 8px;
 }
@@ -365,4 +362,3 @@ body[data-theme] .binding-action.delete:hover {
   background: var(--danger-soft);
   color: var(--danger);
 }
-

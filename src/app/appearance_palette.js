@@ -118,32 +118,36 @@ export function shadowForScheme(scheme) {
   return scheme === "light" ? "0 16px 32px rgba(31, 45, 61, 0.14)" : "0 18px 34px rgba(0, 0, 0, 0.46)";
 }
 
+const tintWeights = {
+  appBg: 0.18,
+  sidebarBg: 0.2,
+  topbarBg: 0.2,
+  surface: 0.18,
+  surfaceRaised: 0.12,
+  surfaceMuted: 0.24,
+  surfaceSubtle: 0.14,
+  controlBg: 0.13,
+  controlBgHover: 0.18,
+  chipBg: 0.18,
+  sliderTrack: 0.14,
+};
+
+const surfaces = ["surface", "surfaceRaised", "surfaceMuted", "surfaceSubtle", "controlBg", "controlBgHover", "chipBg"];
+const borders = ["controlBorder", "controlBorderStrong", "chipBorder"];
+
+function mixColors(palette, keys, target, amount) {
+  for (const key of keys) {
+    if (HEX_COLOR_RE.test(palette[key])) palette[key] = mixHex(palette[key], target, amount);
+  }
+}
+
 export function applyTemperature(palette, temperature) {
   const shift = (clampNumber(temperature, 0, 100, 50) - 50) / 50;
-  if (Math.abs(shift) < 0.01) return { ...palette };
-  const target = shift > 0 ? "#5c3018" : "#063d5d";
-  const amount = Math.abs(shift) * 0.24;
-  const surfaceKeys = [
-    "appBg",
-    "sidebarBg",
-    "topbarBg",
-    "surface",
-    "surfaceRaised",
-    "surfaceMuted",
-    "surfaceSubtle",
-    "controlBg",
-    "controlBgHover",
-    "controlBorder",
-    "controlBorderStrong",
-    "chipBg",
-    "sliderTrack",
-  ];
   const next = { ...palette };
-  surfaceKeys.forEach((key) => {
-    if (HEX_COLOR_RE.test(next[key])) {
-      next[key] = mixHex(next[key], target, amount);
-    }
-  });
+  if (Math.abs(shift) < 0.01) return next;
+  const target = shift > 0 ? "#5c3018" : "#063d5d";
+  const keys = [...Object.keys(tintWeights), "controlBorder", "controlBorderStrong"];
+  mixColors(next, keys, target, Math.abs(shift) * 0.24);
   return next;
 }
 
@@ -151,83 +155,26 @@ export function applyThemeTint(palette, tintColor, scheme, intensity = 100) {
   const tint = normalizeHexColor(tintColor, "");
   if (!tint) return { ...palette };
   const multiplier = (scheme === "light" ? 0.48 : 1) * (clampNumber(intensity, 0, 100, 100) / 100);
-  const tintWeights = {
-    appBg: 0.18,
-    sidebarBg: 0.2,
-    topbarBg: 0.2,
-    surface: 0.18,
-    surfaceRaised: 0.12,
-    surfaceMuted: 0.24,
-    surfaceSubtle: 0.14,
-    controlBg: 0.13,
-    controlBgHover: 0.18,
-    chipBg: 0.18,
-    sliderTrack: 0.14,
-  };
   const next = { ...palette, themeTint: tint };
-  Object.entries(tintWeights).forEach(([key, amount]) => {
-    if (HEX_COLOR_RE.test(next[key])) {
-      next[key] = mixHex(next[key], tint, amount * multiplier);
-    }
-  });
+  for (const [key, amount] of Object.entries(tintWeights)) {
+    if (HEX_COLOR_RE.test(next[key])) next[key] = mixHex(next[key], tint, amount * multiplier);
+  }
   return next;
 }
 
 export function applySurfaceContrast(palette, scheme, contrast = 50) {
   const shift = (clampNumber(contrast, 0, 100, 50) - 50) / 50;
-  if (Math.abs(shift) < 0.01) return { ...palette };
   const next = { ...palette };
+  if (Math.abs(shift) < 0.01) return next;
   if (shift < 0) {
-    const amount = Math.abs(shift);
-    const surfaceKeys = [
-      "surface",
-      "surfaceRaised",
-      "surfaceMuted",
-      "surfaceSubtle",
-      "controlBg",
-      "controlBgHover",
-      "chipBg",
-      "sliderTrack",
-    ];
-    surfaceKeys.forEach((key) => {
-      if (HEX_COLOR_RE.test(next[key])) {
-        next[key] = mixHex(next[key], next.appBg, amount * 0.5);
-      }
-    });
-    ["controlBorder", "controlBorderStrong", "chipBorder"].forEach((key) => {
-      if (HEX_COLOR_RE.test(next[key])) {
-        next[key] = mixHex(next[key], next.appBg, amount * 0.62);
-      }
-    });
-    return next;
+    mixColors(next, [...surfaces, "sliderTrack"], next.appBg, -shift * 0.5);
+    mixColors(next, borders, next.appBg, -shift * 0.62);
+  } else {
+    const light = scheme === "light";
+    mixColors(next, ["appBg"], light ? "#dfe8f2" : "#04070a", shift * 0.1);
+    mixColors(next, ["sidebarBg", "topbarBg", ...surfaces], "#ffffff", shift * (light ? 0.1 : 0.08));
+    mixColors(next, [...borders, "sliderTrack"], light ? "#172230" : "#ffffff", shift * (light ? 0.22 : 0.26));
   }
-
-  const amount = shift;
-  const pageTarget = scheme === "light" ? "#dfe8f2" : "#04070a";
-  const borderTarget = scheme === "light" ? "#172230" : "#ffffff";
-  if (HEX_COLOR_RE.test(next.appBg)) {
-    next.appBg = mixHex(next.appBg, pageTarget, amount * 0.1);
-  }
-  [
-    "sidebarBg",
-    "topbarBg",
-    "surface",
-    "surfaceRaised",
-    "surfaceMuted",
-    "surfaceSubtle",
-    "controlBg",
-    "controlBgHover",
-    "chipBg",
-  ].forEach((key) => {
-    if (HEX_COLOR_RE.test(next[key])) {
-      next[key] = mixHex(next[key], "#ffffff", amount * (scheme === "light" ? 0.1 : 0.08));
-    }
-  });
-  ["controlBorder", "controlBorderStrong", "chipBorder", "sliderTrack"].forEach((key) => {
-    if (HEX_COLOR_RE.test(next[key])) {
-      next[key] = mixHex(next[key], borderTarget, amount * (scheme === "light" ? 0.22 : 0.26));
-    }
-  });
   return next;
 }
 

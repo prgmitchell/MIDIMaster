@@ -1,4 +1,4 @@
-use crate::bindings::{BindingKey, BindingState};
+use crate::bindings::BindingKey;
 use crate::model::{self, Binding};
 use crate::run_logger;
 use crate::AppState;
@@ -25,20 +25,13 @@ pub struct FeedbackSendOptions<'a> {
     pub context: &'a str,
 }
 
-pub fn binding_state_user_active(state: &BindingState, is_note: bool) -> bool {
-    if is_note {
-        return state.last_value > 0.0;
-    }
-    state.last_update.elapsed().as_millis() < 500
-}
-
-pub fn binding_user_active(state: &AppState, key: &BindingKey, is_note: bool) -> bool {
-    if let Ok(states) = state.binding_state.lock() {
-        if let Some(st) = states.get(key) {
-            return binding_state_user_active(st, is_note);
-        }
-    }
-    false
+pub fn binding_user_active(state: &AppState, key: &BindingKey) -> bool {
+    let is_note = matches!(key.msg_type, model::MidiMessageType::Note);
+    state.binding_state.lock().is_ok_and(|states| {
+        states
+            .get(key)
+            .is_some_and(|binding| binding.user_active(is_note))
+    })
 }
 
 pub fn update_feedback_cache_if_changed(state: &AppState, key: &BindingKey, value: f32) -> bool {
@@ -183,26 +176,8 @@ pub fn reconcile_assign_feedback_outputs(
             feedback_values.remove(&control);
         }
         if let Ok(mut midi) = state.midi.lock() {
-            let _ = midi.send_feedback(
-                &control.device_id,
-                control.channel,
-                control.controller,
-                0.0,
-                control.msg_type,
-            );
+            let _ = midi.send_feedback(&control, 0.0);
         }
-    }
-}
-
-fn primary_button_light_suppression_control(
-    binding: &Binding,
-    output_key: &BindingKey,
-) -> Option<BindingKey> {
-    let primary_control = BindingKey::from_binding(binding);
-    if primary_control == *output_key {
-        None
-    } else {
-        Some(primary_control)
     }
 }
 
@@ -211,45 +186,7 @@ pub fn send_feedback_to_control(
     control: &BindingKey,
     options: FeedbackSendOptions<'_>,
 ) {
-    let is_note = matches!(control.msg_type, model::MidiMessageType::Note);
-    let user_active = binding_user_active(state, control, is_note);
-
-    if user_active && options.silent && !options.force_hardware_feedback {
-        run_logger::debug(
-            "feedback",
-            "silent_ignored_user_active",
-            &format!("context={} key={:?}", options.context, control),
-        );
-        return;
-    }
-
-    if !update_feedback_cache_if_changed(state, control, options.value)
-        && !options.force_hardware_feedback
-    {
-        run_logger::debug(
-            "feedback",
-            "skipped_unchanged",
-            &format!(
-                "context={} key={:?} value={}",
-                options.context, control, options.value
-            ),
-        );
-        return;
-    }
-
-    if !user_active || options.force_hardware_feedback {
-        if let Ok(mut midi) = state.midi.lock() {
-            midi.with_forced_feedback(options.force_hardware_feedback, |midi| {
-                let _ = midi.send_feedback(
-                    &control.device_id,
-                    control.channel,
-                    control.controller,
-                    options.value,
-                    control.msg_type.clone(),
-                );
-            });
-        }
-    }
+    send_feedback(state, control, control, Output::Control, options);
 }
 
 pub fn send_button_light_feedback_to_binding(
@@ -257,64 +194,14 @@ pub fn send_button_light_feedback_to_binding(
     binding: &Binding,
     options: FeedbackSendOptions<'_>,
 ) {
-    if !binding.feedback_enabled {
-        return;
-    }
-    let logical_key = BindingKey::from_binding(binding);
-    let output_control = button_light_feedback_control_key(binding);
-    let is_note = matches!(binding.control.msg_type, model::MidiMessageType::Note);
-    let user_active = binding_user_active(state, &logical_key, is_note);
-
-    if user_active && options.silent && !options.force_hardware_feedback {
-        run_logger::debug(
-            "feedback",
-            "button_light_silent_ignored_user_active",
-            &format!("context={} key={:?}", options.context, logical_key),
+    if binding.feedback_enabled {
+        send_feedback(
+            state,
+            &BindingKey::from_binding(binding),
+            &button_light_feedback_control_key(binding),
+            Output::ButtonLight,
+            options,
         );
-        return;
-    }
-
-    if output_control != logical_key {
-        set_feedback_cache_value(state, &logical_key, options.value);
-    }
-
-    if !update_feedback_cache_if_changed(state, &output_control, options.value)
-        && !options.force_hardware_feedback
-    {
-        run_logger::debug(
-            "feedback",
-            "button_light_skipped_unchanged",
-            &format!(
-                "context={} logical_key={:?} output_key={:?} value={}",
-                options.context, logical_key, output_control, options.value
-            ),
-        );
-        return;
-    }
-
-    if !user_active || options.force_hardware_feedback {
-        if let Ok(mut midi) = state.midi.lock() {
-            midi.with_forced_feedback(options.force_hardware_feedback, |midi| {
-                let _ = midi.send_feedback(
-                    &output_control.device_id,
-                    output_control.channel,
-                    output_control.controller,
-                    options.value,
-                    output_control.msg_type.clone(),
-                );
-                if let Some(primary_control) =
-                    primary_button_light_suppression_control(binding, &output_control)
-                {
-                    let _ = midi.send_feedback(
-                        &primary_control.device_id,
-                        primary_control.channel,
-                        primary_control.controller,
-                        0.0,
-                        primary_control.msg_type,
-                    );
-                }
-            });
-        }
     }
 }
 
@@ -323,50 +210,94 @@ pub fn send_feedback_to_binding(
     binding: &Binding,
     options: FeedbackSendOptions<'_>,
 ) {
+    if binding.is_button_binding() {
+        return send_button_light_feedback_to_binding(state, binding, options);
+    }
+    let logical = BindingKey::from_binding(binding);
     if !binding.has_value_feedback() {
         if binding.has_any_led_feedback() {
-            set_feedback_cache_value(state, &BindingKey::from_binding(binding), options.value);
+            set_feedback_cache_value(state, &logical, options.value);
         }
         return;
     }
-    let logical_key = BindingKey::from_binding(binding);
-    let output_control = binding_feedback_control_key(binding);
-    let is_note = matches!(binding.control.msg_type, model::MidiMessageType::Note);
-    let user_active = binding_user_active(state, &logical_key, is_note);
+    send_feedback(
+        state,
+        &logical,
+        &binding_feedback_control_key(binding),
+        Output::Fader(binding),
+        options,
+    );
+}
 
-    if user_active && options.silent && !options.force_hardware_feedback {
+enum Output<'a> {
+    Control,
+    ButtonLight,
+    Fader(&'a Binding),
+}
+
+// Check activity on the input, but deduplicate writes at the hardware address.
+// Non-silent changes still update the cache while the user moves a control.
+fn send_feedback(
+    state: &AppState,
+    logical: &BindingKey,
+    hardware: &BindingKey,
+    output: Output<'_>,
+    options: FeedbackSendOptions<'_>,
+) {
+    let FeedbackSendOptions {
+        value,
+        silent,
+        force_hardware_feedback: force,
+        context,
+    } = options;
+    let active = binding_user_active(state, logical);
+    let light = matches!(output, Output::ButtonLight);
+    if active && silent && !force {
+        let event = if light {
+            "button_light_silent_ignored_user_active"
+        } else {
+            "silent_ignored_user_active"
+        };
         run_logger::debug(
             "feedback",
-            "silent_ignored_user_active",
-            &format!("context={} key={:?}", options.context, logical_key),
+            event,
+            &format!("context={context} key={logical:?}"),
         );
         return;
     }
-
-    if output_control != logical_key {
-        set_feedback_cache_value(state, &logical_key, options.value);
+    if logical != hardware {
+        set_feedback_cache_value(state, logical, value);
     }
-
-    if !update_feedback_cache_if_changed(state, &output_control, options.value)
-        && !options.force_hardware_feedback
-    {
-        run_logger::debug(
-            "feedback",
-            "skipped_unchanged",
-            &format!(
-                "context={} logical_key={:?} output_key={:?} value={}",
-                options.context, logical_key, output_control, options.value
+    if !update_feedback_cache_if_changed(state, hardware, value) && !force {
+        let event = if light {
+            "button_light_skipped_unchanged"
+        } else {
+            "skipped_unchanged"
+        };
+        let details = match output {
+            Output::Control => format!("context={context} key={logical:?} value={value}"),
+            _ => format!(
+                "context={context} logical_key={logical:?} output_key={hardware:?} value={value}"
             ),
-        );
+        };
+        run_logger::debug("feedback", event, &details);
         return;
     }
-
-    if !user_active || options.force_hardware_feedback {
-        if let Ok(mut midi) = state.midi.lock() {
-            midi.with_forced_feedback(options.force_hardware_feedback, |midi| {
-                let _ = midi.send_binding_feedback(binding, options.value);
-            });
-        }
+    if active && !force {
+        return;
+    }
+    if let Ok(mut midi) = state.midi.lock() {
+        midi.with_forced_feedback(force, |midi| match output {
+            Output::Fader(binding) => {
+                let _ = midi.send_binding_feedback(binding, value);
+            }
+            Output::Control | Output::ButtonLight => {
+                let _ = midi.send_feedback(hardware, value);
+                if light && logical != hardware {
+                    let _ = midi.send_feedback(logical, 0.0);
+                }
+            }
+        });
     }
 }
 

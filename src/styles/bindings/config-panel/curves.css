@@ -371,7 +371,3 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
-.binding-config-custom-editor {
-  display: none;
-}

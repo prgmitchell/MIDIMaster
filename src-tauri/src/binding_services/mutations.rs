@@ -139,7 +139,7 @@ fn reconcile_edited_bindings(
     let active_controls: HashSet<_> = profile
         .bindings
         .iter()
-        .map(resolved_binding_feedback_control_key)
+        .map(feedback::binding_feedback_control_key)
         .collect();
     state.cancel_activity_button_light_holds();
     for previous in before {
@@ -163,7 +163,7 @@ fn reconcile_edited_bindings(
             }
             // Ordinary faders also need their motor returned to zero on removal.
             if !binding_has_clearable_feedback_output(previous)
-                && !active_controls.contains(&resolved_binding_feedback_control_key(previous))
+                && !active_controls.contains(&feedback::binding_feedback_control_key(previous))
             {
                 clear_binding_feedback_output(state, previous, true);
             }

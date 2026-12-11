@@ -15,22 +15,6 @@ export function createRouteState({
   routePolicy,
   t,
 }) {
-  function setConnectedState(inputId, outputId, inputName = "", outputName = "") {
-    setConnectedRoutes(
-      inputId && outputId
-        ? [
-            {
-              inputDeviceId: inputId,
-              outputDeviceId: outputId,
-              inputDeviceName: inputName,
-              outputDeviceName: outputName,
-              enabled: true,
-            },
-          ]
-        : [],
-    );
-  }
-
   function setConnectedRoutes(routes) {
     connection.connectedRoutes = normalizeMidiRoutes({ routes }).filter((route) => route.enabled !== false);
     const first = connection.connectedRoutes[0] || {};
@@ -45,12 +29,12 @@ export function createRouteState({
   }
 
   function currentRoutesForSave() {
-    const profileRoutes = normalizeMidiPreference(connection.currentProfilePreference).routes;
+    const profileRoutes = desiredRoutes();
     return routeEditor.current(profileRoutes.length ? profileRoutes : connection.connectedRoutes);
   }
 
   function desiredRoutes() {
-    return normalizeMidiPreference(connection.currentProfilePreference).routes;
+    return getDesiredMidiPreference().routes;
   }
 
   function preserveUnavailableRouteDrafts(aliveRoutes, missingRoutes) {
@@ -71,59 +55,38 @@ export function createRouteState({
   }
 
   function markSelectedPairUnavailable(inputId, outputId, inputName, outputName) {
-    const nextInputId = String(inputId || "").trim();
-    const nextOutputId = String(outputId || "").trim();
-    if (nextInputId && elements.midiSelect) {
-      ensureOption(
-        elements.midiSelect,
-        nextInputId,
-        unavailableDeviceLabel(inputName, nextInputId, "Input"),
-        true,
-      );
-      elements.midiSelect.value = nextInputId;
-    }
-    if (nextOutputId && elements.midiOutputSelect) {
-      ensureOption(
-        elements.midiOutputSelect,
-        nextOutputId,
-        unavailableDeviceLabel(outputName, nextOutputId, "Output"),
-        true,
-      );
-      elements.midiOutputSelect.value = nextOutputId;
+    for (const [select, id, name, kind] of [
+      [elements.midiSelect, inputId, inputName, "Input"],
+      [elements.midiOutputSelect, outputId, outputName, "Output"],
+    ]) {
+      const value = String(id || "").trim();
+      if (!select || !value) continue;
+      ensureUnavailableOption(select, value, name, kind);
+      select.value = value;
     }
     renderDeviceDropdowns();
   }
 
-  function ensureOption(selectEl, value, label, unavailable = false) {
-    if (!selectEl || !value) return;
-    const existing = Array.from(selectEl.options || []).find((opt) => opt.value === value);
-    if (existing) {
-      if (label) existing.textContent = label;
-      if (unavailable) existing.dataset.unavailable = "true";
-      return;
+  function ensureUnavailableOption(select, id, name, kind) {
+    if (!select || !id) return;
+    let option = Array.from(select.options).find((item) => item.value === id);
+    if (!option) {
+      option = document.createElement("option");
+      option.value = id;
+      select.appendChild(option);
     }
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = label || value;
-    if (unavailable) option.dataset.unavailable = "true";
-    selectEl.appendChild(option);
-  }
-
-  function clearUnavailableOptions(selectEl, keepValue = "") {
-    if (!selectEl) return;
-    const keep = String(keepValue || "").trim();
-    Array.from(selectEl.options || []).forEach((opt) => {
-      if (opt.dataset?.unavailable === "true" && String(opt.value || "") !== keep) {
-        opt.remove();
-      }
-    });
+    option.textContent = unavailableDeviceLabel(name, id, kind) || id;
+    option.dataset.unavailable = "true";
   }
 
   function clearUnavailableDeviceSelections() {
-    const keepInput = elements.midiSelect ? elements.midiSelect.value : "";
-    const keepOutput = elements.midiOutputSelect ? elements.midiOutputSelect.value : "";
-    clearUnavailableOptions(elements.midiSelect, keepInput);
-    clearUnavailableOptions(elements.midiOutputSelect, keepOutput);
+    for (const select of [elements.midiSelect, elements.midiOutputSelect]) {
+      if (!select) continue;
+      const keep = String(select.value || "").trim();
+      for (const option of Array.from(select.options)) {
+        if (option.dataset.unavailable === "true" && option.value !== keep) option.remove();
+      }
+    }
   }
 
   function routesForUnavailableOptions() {
@@ -145,34 +108,18 @@ export function createRouteState({
   }
 
   function ensureUnavailableRouteOptions(inputDevices, outputDevices) {
-    routesForUnavailableOptions().forEach((route) => {
-      if (
-        route.inputDeviceId &&
-        !findDeviceBySavedIdentity(inputDevices, route.inputDeviceId, route.inputDeviceName)
-      ) {
-        ensureOption(
-          elements.midiSelect,
-          route.inputDeviceId,
-          unavailableDeviceLabel(route.inputDeviceName, route.inputDeviceId, "Input"),
-          true,
-        );
+    for (const route of routesForUnavailableOptions()) {
+      const { inputDeviceId, inputDeviceName, outputDeviceId, outputDeviceName } = route;
+      if (inputDeviceId && !findDeviceBySavedIdentity(inputDevices, inputDeviceId, inputDeviceName)) {
+        ensureUnavailableOption(elements.midiSelect, inputDeviceId, inputDeviceName, "Input");
       }
-      if (
-        route.outputDeviceId &&
-        !findDeviceBySavedIdentity(outputDevices, route.outputDeviceId, route.outputDeviceName)
-      ) {
-        ensureOption(
-          elements.midiOutputSelect,
-          route.outputDeviceId,
-          unavailableDeviceLabel(route.outputDeviceName, route.outputDeviceId, "Output"),
-          true,
-        );
+      if (outputDeviceId && !findDeviceBySavedIdentity(outputDevices, outputDeviceId, outputDeviceName)) {
+        ensureUnavailableOption(elements.midiOutputSelect, outputDeviceId, outputDeviceName, "Output");
       }
-    });
+    }
   }
 
   return {
-    setConnectedState,
     setConnectedRoutes,
     getDesiredMidiPreference,
     currentRoutesForSave,

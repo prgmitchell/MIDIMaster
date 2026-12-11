@@ -6,78 +6,11 @@
   gap: 10px;
 }
 
-.plugins-manager-header .connection-name {
-  font-weight: 550;
-}
-
-.plugins-manager-add {
-  height: 30px;
-  padding: 0 12px;
-  cursor: pointer;
-  user-select: none;
-}
-
-.plugins-manager-add-plus {
-  display: inline-block;
-  font-size: 16px;
-  font-weight: 800;
-  line-height: 1;
-  transform: translateY(-0.5px);
-}
-
-.plugins-manager-add:hover {
-  color: #2b2d42;
-}
-
-.plugins-manager-add:active {
-  transform: translateY(1px);
-}
-
-.plugins-manager-add:focus-visible {
-  outline: 2px solid rgba(43, 45, 66, 0.25);
-  outline-offset: 2px;
-}
-
-.plugins-manager-status {
-  font-size: 12px;
-}
-
-.plugins-manager-status.hidden {
-  display: none;
-}
-
-.plugins-manager-status.success {
-  color: #1f7a3a;
-}
-
-.plugins-manager-status.error {
-  color: #b3392f;
-}
-
-.plugins-manager-loading {
-  font-size: 12px;
-  padding: 10px 0;
-}
-
 /* Plugin Store */
 .plugins-store {
   display: flex;
   flex-direction: column;
   gap: 10px;
-}
-
-.plugins-store-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.plugins-store-search {
-  flex: 1;
-  padding: 8px 10px;
-  border: 1px solid #ccd1e0;
-  border-radius: 10px;
-  font-size: 13px;
 }
 
 .plugins-store-status {
@@ -94,53 +27,6 @@
 
 .plugins-store-status.success {
   color: #1f7a3a;
-}
-
-.plugins-store-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.plugins-store-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  border: 1px solid #e2e5f2;
-  border-radius: 12px;
-  padding: 10px 12px;
-}
-
-.plugins-store-row-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.plugins-store-row-name {
-  font-weight: 650;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.plugins-store-row-meta {
-  font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.plugins-store-row-desc {
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-.plugins-store-row-actions {
-  display: flex;
-  align-items: center;
-  flex: 0 0 auto;
 }
 
 .plugins-store-empty {
@@ -197,26 +83,6 @@
   align-items: center;
   gap: 12px;
   flex: 0 0 auto;
-}
-
-.plugins-manager-uninstall {
-  width: 30px;
-  height: 30px;
-  min-width: 30px;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 16px;
-  font-weight: 800;
-  line-height: 1;
-  border-radius: 10px;
-
-  border: 1px solid #f2c2be;
-}
-
-.plugins-manager-uninstall:active {
-  transform: translateY(1px);
 }
 
 /* Toggle switch for plugin enabled state */
@@ -481,4 +347,3 @@
   max-width: 400px;
   margin: 0 0 16px;
 }
-

@@ -22,7 +22,6 @@ export function createAvailability({
   invoke,
   markSelectedPairUnavailable,
   onDisconnected,
-  onProfileDeviceSelected,
   preserveUnavailableRouteDrafts,
   refreshMidiDevices,
   renderDeviceDropdowns,

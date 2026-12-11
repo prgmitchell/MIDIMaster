@@ -31,9 +31,8 @@ export function createListRenderer(dependencies) {
     focusBindingNameInput,
     getBindings,
     getBindingTypeFilter,
-    getEditingId,
+    selection,
     getMuted,
-    getPendingFocusId,
     getSearchQuery,
     invoke,
     isBindingDragActive,
@@ -43,7 +42,6 @@ export function createListRenderer(dependencies) {
     renderedBindings,
     resolveRenderedBindingVolume,
     setActionIcon,
-    setEditingId,
     setMuteButtonState,
     setSliderVolume,
     sliderIntentSequenceByBinding,
@@ -70,6 +68,25 @@ export function createListRenderer(dependencies) {
     }
   }
 
+  async function confirmDelete(binding, broken = false) {
+    const confirmed = await confirmAction({
+      title: broken ? t("bindings.deleteBrokenTitle") : t("bindings.deleteBindingTitle"),
+      message: broken
+        ? t("bindings.deleteBrokenMessage")
+        : t("bindings.deleteBindingMessage", { name: binding.name || t("bindings.title") }),
+      confirmLabel: t("common.delete"),
+      cancelLabel: t("common.cancel"),
+      confirmVariant: "danger",
+    });
+    if (!confirmed) return;
+    try {
+      await bindingEdits.remove(binding);
+      renderBindings();
+    } catch (error) {
+      console.error(broken ? "Failed to remove broken binding:" : "Failed to remove binding:", error);
+    }
+  }
+
   function renderBindings(options = null) {
     if (isBindingDragActive()) {
       listState.pendingRerender = true;
@@ -79,7 +96,7 @@ export function createListRenderer(dependencies) {
     // Filtering/removing rows can clamp the scroll position in WebView2.
     const scrollPosition = captureElementScroll(elements.bindingsContainer);
 
-    const editingIdAtRenderStart = getEditingId();
+    const editingIdAtRenderStart = selection.editingId;
     const activeEl = document.activeElement;
     const activeIsNameInput = Boolean(activeEl && activeEl.classList?.contains("binding-name-input"));
     const activeBindingId = activeIsNameInput ? String(activeEl.dataset?.bindingId || "") : "";
@@ -273,25 +290,7 @@ export function createListRenderer(dependencies) {
 
         const deleteButton = item.querySelector(".binding-action.delete");
         setActionIcon(deleteButton, "delete", t("bindings.deleteBinding"));
-        deleteButton.addEventListener("click", async () => {
-          const confirmed = await confirmAction({
-            title: t("bindings.deleteBindingTitle"),
-            message: t("bindings.deleteBindingMessage", { name: binding.name || t("bindings.title") }),
-            confirmLabel: t("common.delete"),
-            cancelLabel: t("common.cancel"),
-            confirmVariant: "danger",
-          });
-          if (!confirmed) {
-            return;
-          }
-          try {
-            await bindingEdits.remove(binding);
-            renderBindings();
-          } catch (err) {
-            console.error("Failed to remove binding:", err);
-          }
-        });
-
+        deleteButton.addEventListener("click", () => confirmDelete(binding));
 
         const valueGroup = createRowValue(
           binding,
@@ -313,8 +312,8 @@ export function createListRenderer(dependencies) {
             const safeEnd = Math.max(safeStart, Math.min(selectionEnd, max));
             nameInput.setSelectionRange(safeStart, safeEnd);
           }
-        } else if (binding.id === getPendingFocusId() && nameInput) {
-          setEditingId(binding.id);
+        } else if (binding.id === selection.pendingFocusId && nameInput) {
+          selection.editingId = binding.id;
           focusBindingNameInput(nameInput, binding.id, { select: true });
         }
       } catch (err) {
@@ -327,24 +326,9 @@ export function createListRenderer(dependencies) {
         const delBtn = document.createElement("button");
         delBtn.textContent = "\ud83d\uddd1";
         delBtn.className = "icon-button danger";
-        delBtn.onclick = async (e) => {
-          e.stopPropagation();
-          const confirmed = await confirmAction({
-            title: t("bindings.deleteBrokenTitle"),
-            message: t("bindings.deleteBrokenMessage"),
-            confirmLabel: t("common.delete"),
-            cancelLabel: t("common.cancel"),
-            confirmVariant: "danger",
-          });
-          if (!confirmed) {
-            return;
-          }
-          try {
-            await bindingEdits.remove(binding);
-            renderBindings();
-          } catch (error) {
-            console.error("Failed to remove broken binding:", error);
-          }
+        delBtn.onclick = (event) => {
+          event.stopPropagation();
+          return confirmDelete(binding, true);
         };
         errorItem.appendChild(delBtn);
 
@@ -359,11 +343,9 @@ export function createListRenderer(dependencies) {
     if (renderedCount === 0) {
       const empty = document.createElement("div");
       empty.className = "bindings-empty";
-      empty.textContent = searchQuery
+      empty.textContent = searchQuery || typeFilter === "all"
         ? t("bindings.noSearchResults")
-        : typeFilter === "all"
-          ? t("bindings.noSearchResults")
-          : t("bindings.noFilterResults");
+        : t("bindings.noFilterResults");
       nextRows.push(empty);
     }
 

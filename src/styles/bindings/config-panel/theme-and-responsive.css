@@ -1,7 +1,6 @@
 body[data-theme] .binding-config-panel--button .binding-config-section,
 body[data-theme] .binding-config-panel--button .binding-config-preview-stage,
-body[data-theme] .binding-config-panel--button .binding-config-preview-summary--midi,
-body[data-theme] .binding-config-panel--button .binding-config-preview-summary--status {
+body[data-theme] .binding-config-panel--button .binding-config-preview-summary--midi {
   border-color: var(--control-border);
   background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 88%, var(--surface-raised)) 0%, var(--surface) 100%);
 }
@@ -10,11 +9,6 @@ body[data-theme] #binding-config-panel.binding-config-panel--button .binding-con
   border: 0;
   background: transparent;
   box-shadow: none;
-}
-
-body[data-theme] .binding-config-panel--button .binding-config-toggle-row {
-  border-color: transparent;
-  background: transparent;
 }
 
 body[data-theme] .binding-config-panel--button .binding-config-preview-button-face {
@@ -56,7 +50,6 @@ body[data-theme] .binding-config-panel--macro-page .binding-config-section--macr
 }
 
 body[data-theme] .binding-config-macro-name-field input,
-body[data-theme] .binding-config-macro-property-select,
 body[data-theme] .binding-config-macro-property-field input[type="number"],
 body[data-theme] .binding-config-macro-value-editor {
   border-color: var(--control-border);
@@ -164,10 +157,7 @@ body[data-theme] .binding-config-macro-row-title {
 body[data-theme] .binding-config-macro-row-summary,
 body[data-theme] .binding-config-macro-empty,
 body[data-theme] .binding-config-macro-empty-state,
-body[data-theme] .binding-config-macro-drag,
-body[data-theme] .binding-config-macro-number,
-body[data-theme] .binding-config-macro-summary-empty,
-body[data-theme] .binding-config-macro-summary-more {
+body[data-theme] .binding-config-macro-drag {
   color: var(--text-secondary);
 }
 
@@ -183,7 +173,6 @@ body[data-theme] .binding-config-macro-drag:focus-visible {
   background: var(--control-bg-hover);
 }
 
-body[data-theme] .binding-config-macro-number input,
 body[data-theme] .binding-config-macro-select {
   border-color: var(--control-border);
   background: var(--control-bg);
@@ -299,7 +288,6 @@ body[data-theme] .binding-config-midi-control {
   }
 
   .binding-config-button,
-  .binding-config-mode-trigger,
   .binding-config-mode-option,
   .binding-config-stack input[type="text"],
   .binding-config-curve-preset-button {
@@ -308,11 +296,6 @@ body[data-theme] .binding-config-midi-control {
 
   .binding-config-button {
     min-width: 78px;
-    padding: 0 12px;
-  }
-
-  .binding-config-label {
-    min-height: 36px;
     padding: 0 12px;
   }
 
@@ -372,10 +355,6 @@ body[data-theme] .binding-config-midi-control {
   .binding-config-curve-toolbar-label,
   .binding-config-curve-preset-root {
     grid-column: 1 / -1;
-  }
-
-  .binding-config-actions {
-    grid-template-columns: 1fr;
   }
 
   .binding-config-preview-stage {

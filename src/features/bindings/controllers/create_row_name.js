@@ -4,16 +4,13 @@ export function createRowNameController({
   fallbackNameFor,
   bindingEdits,
   flushPendingRerender,
-  getEditingId,
-  getPendingFocusId,
+  selection,
   nameDrafts,
-  setEditingId,
-  setPendingFocusId,
   t,
 }) {
   function createRowName(binding, index) {
     const fallbackName = fallbackNameFor(binding, index);
-    const isEditing = binding.id === getEditingId();
+    const isEditing = binding.id === selection.editingId;
     let nameInput = null;
     let nameField = null;
 
@@ -35,13 +32,13 @@ export function createRowNameController({
       });
       nameInput.addEventListener("input", () => {
         nameDrafts.set(binding.id, nameInput.value);
-        if (binding.id === getPendingFocusId()) {
-          setPendingFocusId(null);
+        if (binding.id === selection.pendingFocusId) {
+          selection.pendingFocusId = null;
         }
       });
       nameInput.addEventListener("keydown", (event) => {
-        if (binding.id === getPendingFocusId() && event.key.length === 1) {
-          setPendingFocusId(null);
+        if (binding.id === selection.pendingFocusId && event.key.length === 1) {
+          selection.pendingFocusId = null;
         }
         if (event.key === "Enter") {
           event.preventDefault();
@@ -51,27 +48,27 @@ export function createRowNameController({
         if (event.key === "Escape") {
           event.preventDefault();
           nameDrafts.delete(binding.id);
-          setEditingId(null);
-          setPendingFocusId(null);
+          selection.editingId = null;
+          selection.pendingFocusId = null;
           flushPendingRerender({ fallbackRender: true });
         }
       });
       nameInput.addEventListener("blur", async () => {
-        if (binding.id !== getEditingId()) {
+        if (binding.id !== selection.editingId) {
           return;
         }
         // While pending auto-focus is active for a newly created binding,
         // ignore transient blur events from background rerenders/feedback updates.
-        if (binding.id === getPendingFocusId()) {
+        if (binding.id === selection.pendingFocusId) {
           return;
         }
         // A rerender can briefly blur/recreate the input. Wait one tick and
         // only commit if we are no longer editing a binding-name input.
         await new Promise((resolve) => setTimeout(resolve, 0));
-        if (binding.id !== getEditingId()) {
+        if (binding.id !== selection.editingId) {
           return;
         }
-        if (binding.id === getPendingFocusId()) {
+        if (binding.id === selection.pendingFocusId) {
           return;
         }
         const activeEl = document.activeElement;
@@ -82,8 +79,8 @@ export function createRowNameController({
         const trimmedName = (draftValue ?? nameInput.value).trim();
         nameDrafts.delete(binding.id);
         const draft = { ...binding, name: trimmedName || fallbackName };
-        setEditingId(null);
-        setPendingFocusId(null);
+        selection.editingId = null;
+        selection.pendingFocusId = null;
         try {
           await bindingEdits.save(binding, draft);
         } catch (error) {

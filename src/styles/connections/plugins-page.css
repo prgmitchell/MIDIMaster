@@ -755,15 +755,8 @@ body[data-theme] .target-panel .target-option.selected .target-badge {
   color: var(--accent);
 }
 
-body[data-theme] .binding-config-row input[type="text"],
-body[data-theme] .binding-config-label,
-body[data-theme] .binding-config-mode-trigger,
 body[data-theme] .binding-config-mode-option,
-body[data-theme] .binding-config-row .midi-device-dropdown .target-button,
-body[data-theme] .binding-config-actions button,
 body[data-theme] .binding-config-button,
-body[data-theme] .binding-config-custom-editor,
-body[data-theme] .binding-config-custom-surface,
 body[data-theme] .binding-config-preview-summary-value,
 body[data-theme] .learn-panel-actions button,
 body[data-theme] .alert-panel-actions button,
@@ -773,11 +766,7 @@ body[data-theme] .alert-panel-actions .secondary {
   color: var(--text-primary);
 }
 
-body[data-theme] .binding-config-row input[type="text"]:focus,
-body[data-theme] .binding-config-mode-trigger:hover,
 body[data-theme] .binding-config-mode-option:hover,
-body[data-theme] .binding-config-row .midi-device-dropdown .target-button:hover,
-body[data-theme] .binding-config-actions button:hover,
 body[data-theme] .binding-config-button:hover,
 body[data-theme] .learn-panel-actions button:hover,
 body[data-theme] .alert-panel-actions button:hover,
@@ -813,17 +802,14 @@ body[data-theme] .alert-panel-actions .secondary {
   min-width: 128px;
 }
 
-body[data-theme] .binding-config-inline-badge,
 body[data-theme] .binding-config-mode-option.is-selected,
-body[data-theme] .binding-config-row .midi-device-dropdown .target-option.selected,
 body[data-theme] .binding-config-preview-tag {
   background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--accent);
 }
 
-body[data-theme] .binding-config-mode-menu,
-body[data-theme] .binding-config-row .midi-device-dropdown .target-menu {
+body[data-theme] .binding-config-mode-menu {
   background: var(--surface-raised);
   border-color: var(--control-border);
   box-shadow: var(--shadow-raised);
@@ -882,8 +868,7 @@ body[data-theme] .binding-config-preview-stage {
 }
 
 body[data-theme] .binding-config-preview-track,
-body[data-theme] .binding-config-preview-summary-value,
-body[data-theme] .binding-config-label {
+body[data-theme] .binding-config-preview-summary-value {
   background: var(--control-bg);
 }
 
@@ -910,20 +895,6 @@ body[data-theme] .binding-config-button--primary:hover {
   color: var(--accent);
 }
 
-body[data-theme] #binding-config-mute-learn,
-body[data-theme] #binding-config-assign-learn {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 44%, var(--control-border));
-  color: var(--accent-strong);
-}
-
-body[data-theme] #binding-config-mute-learn:hover,
-body[data-theme] #binding-config-assign-learn:hover {
-  background: color-mix(in srgb, var(--accent-soft) 70%, var(--surface-raised) 30%);
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
 body[data-theme] .binding-config-button--secondary {
   background: var(--control-bg);
   border-color: var(--control-border);
@@ -936,7 +907,6 @@ body[data-theme] .binding-config-button--secondary:hover {
 }
 
 body[data-theme] .binding-config-title,
-body[data-theme] .binding-config-custom-title,
 body[data-theme] .binding-config-preview-target-label,
 body[data-theme] .binding-config-preview-summary-value,
 body[data-theme] .binding-config-preview-value {
@@ -962,7 +932,6 @@ body[data-theme="light"] .binding-config-preview-target-icon {
 
 body[data-theme] .binding-name,
 body[data-theme] .binding-name-input,
-body[data-theme] .binding-control-cell,
 body[data-theme] .mode-dropdown .target-button,
 body[data-theme] .binding-row .target-button,
 body[data-theme] .dropdown-item,
@@ -1037,9 +1006,7 @@ body[data-theme] .osd-position-dot.selected {
 }
 
 body[data-theme] .bindings-empty,
-body[data-theme] .profile-page-empty,
-body[data-theme] .plugins-store-empty,
-body[data-theme] .plugins-manager-loading {
+body[data-theme] .plugins-store-empty {
   border-color: var(--control-border);
   color: var(--text-muted);
 }
@@ -1049,23 +1016,6 @@ body[data-theme] .binding-ghost {
   background: var(--surface-muted);
   border-color: var(--control-border-strong);
   box-shadow: var(--shadow-raised);
-}
-
-body[data-theme] .profile-page-row {
-  border-color: var(--control-border);
-}
-
-body[data-theme] .profile-page-row.active {
-  border-color: var(--accent);
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-
-body[data-theme] .profile-page-name {
-  color: var(--text-primary);
-}
-
-body[data-theme] .profile-page-meta {
-  color: var(--text-muted);
 }
 
 body[data-theme] .profile-select .dropdown,
@@ -1099,7 +1049,6 @@ body[data-theme] .profile-select .dropdown-item button.icon-action:hover {
 body[data-theme] .binding-add-button,
 body[data-theme] .binding-type-filter,
 body[data-theme] .binding-search-field,
-body[data-theme] .topbar .midi-device-dropdown .target-button,
 body[data-theme] .topbar .midi-device-status,
 body[data-theme] .profile-select .select-button {
   background: var(--control-bg);
@@ -1118,7 +1067,6 @@ body[data-theme] .binding-add-button:focus-visible {
 
 body[data-theme] .binding-add-button:hover,
 body[data-theme] .binding-search-field:focus-within,
-body[data-theme] .topbar .midi-device-dropdown .target-button:hover,
 body[data-theme] .profile-select .select-button:hover {
   background: var(--control-bg-hover);
   border-color: var(--control-border-strong);
@@ -1157,7 +1105,6 @@ body[data-theme] .topbar-field {
 }
 
 body[data-theme] .profile-select,
-body[data-theme] .topbar .midi-device-dropdown,
 body[data-theme] .topbar .midi-device-status {
   width: 100%;
   min-width: 0;

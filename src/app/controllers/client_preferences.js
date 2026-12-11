@@ -5,23 +5,19 @@ import { normalizeMidiRoutes } from "../../core/midi_preferences.js";
 export function createClientPreferences({
   clientPreferences,
   invoke,
-  midiInputNameStorageKey,
-  midiInputStorageKey,
-  midiOutputNameStorageKey,
-  midiOutputStorageKey,
   profileState,
   settingsStore,
   stripDeviceStateSuffix,
 }) {
   // Keep the same precedence and read order for legacy local and persisted MIDI preferences.
   const midiFields = [
-    { name: "inputId", storage: midiInputStorageKey, field: "persistedMidiInputId",
+    { name: "inputId", storage: "midiDeviceId", field: "persistedMidiInputId",
       snake: "midi_input_device_id", camel: "midiInputDeviceId" },
-    { name: "outputId", storage: midiOutputStorageKey, field: "persistedMidiOutputId",
+    { name: "outputId", storage: "midiOutputDeviceId", field: "persistedMidiOutputId",
       snake: "midi_output_device_id", camel: "midiOutputDeviceId" },
-    { name: "inputName", storage: midiInputNameStorageKey, field: "persistedMidiInputName",
+    { name: "inputName", storage: "midiDeviceName", field: "persistedMidiInputName",
       snake: "midi_input_device_name", camel: "midiInputDeviceName" },
-    { name: "outputName", storage: midiOutputNameStorageKey, field: "persistedMidiOutputName",
+    { name: "outputName", storage: "midiOutputDeviceName", field: "persistedMidiOutputName",
       snake: "midi_output_device_name", camel: "midiOutputDeviceName" },
   ];
 
@@ -43,17 +39,10 @@ export function createClientPreferences({
     const normalizedId = String(deviceId || "").trim();
     if (!normalizedId) return "";
 
-    const routes = [
+    const allRoutes = [
       ...(Array.isArray(profileState.midiPreference?.routes) ? profileState.midiPreference.routes : []),
       ...(Array.isArray(clientPreferences.persistedMidiRoutes) ? clientPreferences.persistedMidiRoutes : []),
-    ];
-    const legacyRoutes = [
-      {
-        inputDeviceId: profileState.midiPreference?.inputDeviceId,
-        inputDeviceName: profileState.midiPreference?.inputDeviceName,
-        outputDeviceId: profileState.midiPreference?.outputDeviceId,
-        outputDeviceName: profileState.midiPreference?.outputDeviceName,
-      },
+      profileState.midiPreference,
       {
         inputDeviceId: clientPreferences.persistedMidiInputId,
         inputDeviceName: clientPreferences.persistedMidiInputName,
@@ -62,7 +51,6 @@ export function createClientPreferences({
       },
     ];
 
-    const allRoutes = [...routes, ...legacyRoutes];
     for (const kind of ["input", "output"]) {
       const route = allRoutes.find((entry) =>
         String(entry?.[kind + "DeviceId"] || entry?.[kind + "_device_id"] || "").trim() === normalizedId,

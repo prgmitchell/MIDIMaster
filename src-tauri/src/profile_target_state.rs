@@ -241,12 +241,7 @@ pub(crate) fn observe_brightness(state: &AppState, target: &BindingTarget, value
 }
 
 pub(crate) fn checkpoint(state: &AppState) -> Result<(), String> {
-    let profile = state
-        .active_profile
-        .lock()
-        .map_err(|_| "Lock poisoned")?
-        .clone();
-    let Some(profile) = profile else {
+    let Some(profile) = state.active_snapshot()? else {
         return Ok(());
     };
     let runtime = state
@@ -272,11 +267,7 @@ pub(crate) fn update_integrations(
     if state.solo.is_active() {
         return Ok(());
     }
-    let profile = state
-        .active_profile
-        .lock()
-        .map_err(|_| "Lock poisoned")?
-        .clone();
+    let profile = state.active_snapshot()?;
     let Some(profile) = profile.filter(|profile| profile.name == name) else {
         return Ok(());
     };

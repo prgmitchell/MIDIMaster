@@ -15,7 +15,7 @@ export function createProfileMenu({
 }) {
   async function refreshProfiles(preferredName = "") {
     const profiles = await listProfilesWithDefault();
-    const selected = preferredName || (typeof getActiveProfileName === "function" && getActiveProfileName()) || "Default";
+    const selected = preferredName || getActiveProfileName() || "Default";
     const list = d.profileList;
     if (!list) return;
     const clone = (id) => document.getElementById(id).content.firstElementChild.cloneNode(true);

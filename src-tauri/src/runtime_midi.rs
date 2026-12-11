@@ -108,14 +108,8 @@ pub(crate) fn apply_midi_event(
         return Ok(());
     }
 
-    let profile = match state
-        .active_profile
-        .lock()
-        .map_err(|_| "Lock poisoned")?
-        .clone()
-    {
-        Some(profile) => profile,
-        None => return Ok(()),
+    let Some(profile) = state.active_snapshot()? else {
+        return Ok(());
     };
     let key = BindingKey::from_event(&event);
     let allow_stale_device_fallback = state
@@ -175,17 +169,9 @@ pub(crate) fn apply_midi_event(
 
     let volume = {
         let mut states = state.binding_state.lock().map_err(|_| "Lock poisoned")?;
-        let state = states.entry(key.clone()).or_insert_with(|| BindingState {
-            last_value: 0.0,
-            last_update: Instant::now(),
-            last_absolute_input: None,
-            absolute_input_direction: 0,
-            relative_auto_format: None,
-            relative_seen_midpoint: false,
-            relative_seen_sign_band: false,
-            relative_seen_high_negative: false,
-            relative_seen_low_negative_hint: false,
-        });
+        let state = states
+            .entry(key.clone())
+            .or_insert_with(|| BindingState::new(0.0, Instant::now()));
         apply_binding_midi_event(binding, &event, state)
     };
 

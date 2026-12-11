@@ -9,16 +9,8 @@ import { DEFAULT_OSD_SETTINGS, toPersistedOsdSettings } from "../../core/osd_set
 import { closeAllDropdowns } from "../ui/dropdown_badges.js";
 
 export function createProfilesFeature(services) {
-  const { invoke, i18n, dom, defaultOsdSettings, getOsdSettings,
-    getActiveProfileName, getCurrentMidiPreference, setInteractionBusy = () => {} } = services;
-  if (typeof invoke !== "function") {
-    throw new Error("createProfilesFeature: invoke is required");
-  }
-  const d = dom && typeof dom === "object" ? dom : {};
-  const t = (key, params = {}) =>
-    i18n && typeof i18n.t === "function" ? i18n.t(key, params) : String(key || "");
-  const defaults =
-    defaultOsdSettings && typeof defaultOsdSettings === "object" ? defaultOsdSettings : DEFAULT_OSD_SETTINGS;
+  const { invoke, i18n: { t }, dom: d, getOsdSettings, getActiveProfileName,
+    getCurrentMidiPreference, setInteractionBusy } = services;
 
   const viewState = {
     pendingDeleteName: null,
@@ -37,26 +29,18 @@ export function createProfilesFeature(services) {
     if (!existingNamesSet.has(firstCandidate)) {
       return firstCandidate;
     }
-    let i = 2;
-    while (i < 1000) {
-      const candidate = `${cleanBase} (Imported ${i})`;
-      if (!existingNamesSet.has(candidate)) {
-        return candidate;
-      }
-      i += 1;
+    for (let i = 2; i < 1000; i++) {
+      const candidate = cleanBase + " (Imported " + i + ")";
+      if (!existingNamesSet.has(candidate)) return candidate;
     }
     return `${cleanBase} (Imported ${Date.now()})`;
-  }
-
-  function buildPersistedOsdSettings(source) {
-    return toPersistedOsdSettings(source || {}, defaults);
   }
 
   function emptyProfile(name, midiPreference) {
     return {
       name,
       bindings: [],
-      osd_settings: buildPersistedOsdSettings(getOsdSettings?.() || defaults),
+      osd_settings: toPersistedOsdSettings(getOsdSettings() || DEFAULT_OSD_SETTINGS),
       plugin_settings: {},
       midi_device_preference: buildPersistedMidiPreference(midiPreference),
       midi_device_preference_set: true,
@@ -68,7 +52,7 @@ export function createProfilesFeature(services) {
     if (profiles.some((profile) => profile.name === "Default")) return profiles;
     try {
       await invoke("save_profile", {
-        profile: emptyProfile("Default", getCurrentMidiPreference?.()),
+        profile: emptyProfile("Default", getCurrentMidiPreference()),
         activate: false,
         createOnly: true,
       });
@@ -86,13 +70,8 @@ export function createProfilesFeature(services) {
     d.profileCurrent.textContent = name ? String(name) : t("profiles.selectProfile");
   }
 
-  function currentProfileSelection(fallback = "Default") {
-    return (
-      (typeof getActiveProfileName === "function" ? getActiveProfileName() || "" : "") ||
-      localStorage.getItem("activeProfileName") ||
-      fallback ||
-      "Default"
-    );
+  function currentProfileSelection() {
+    return getActiveProfileName() || localStorage.getItem("activeProfileName") || "Default";
   }
 
   function updateProfileMenuSelection(name) {
@@ -146,7 +125,7 @@ export function createProfilesFeature(services) {
   }
 
   const profile = {
-    ...services, t, d, viewState, defaults, targetState, emptyProfile, normalizeProfileName,
+    ...services, t, d, viewState, targetState, emptyProfile, normalizeProfileName,
     listProfilesWithDefault, closeProfileDropdown, setProfileSelection,
   };
   const persistence = createPersistence({

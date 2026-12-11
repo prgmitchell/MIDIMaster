@@ -193,11 +193,7 @@ fn stop_managed_resources(app: &AppHandle) {
     state.virtual_audio.stop();
     state.cancel_activity_button_light_holds();
 
-    let profile = state
-        .active_profile
-        .lock()
-        .ok()
-        .and_then(|profile| profile.clone());
+    let profile = state.active_snapshot().ok().flatten();
 
     match state.midi.lock() {
         Ok(mut midi) => {
@@ -208,11 +204,7 @@ fn stop_managed_resources(app: &AppHandle) {
                     &format!("binding_count={}", profile.bindings.len()),
                 );
                 for binding in &profile.bindings {
-                    if binding.is_button_binding() {
-                        let _ = midi.send_binding_light_feedback(binding, 0.0);
-                    } else {
-                        let _ = midi.send_binding_feedback_position(binding, 0.0);
-                    }
+                    let _ = midi.clear_binding_feedback(binding);
                 }
             }
             midi.stop();
@@ -246,11 +238,7 @@ fn stop_managed_resources_best_effort(app: &AppHandle) {
     if let Ok(mut midi) = state.midi.try_lock() {
         if let Some(profile) = profile {
             for binding in &profile.bindings {
-                if binding.is_button_binding() {
-                    let _ = midi.send_binding_light_feedback(binding, 0.0);
-                } else {
-                    let _ = midi.send_binding_feedback_position(binding, 0.0);
-                }
+                let _ = midi.clear_binding_feedback(binding);
             }
         }
         midi.stop();

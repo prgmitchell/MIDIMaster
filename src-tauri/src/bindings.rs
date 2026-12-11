@@ -26,6 +26,30 @@ pub struct BindingState {
     pub relative_seen_low_negative_hint: bool,
 }
 
+impl BindingState {
+    pub fn new(last_value: f32, last_update: Instant) -> Self {
+        Self {
+            last_value,
+            last_update,
+            last_absolute_input: None,
+            absolute_input_direction: 0,
+            relative_auto_format: None,
+            relative_seen_midpoint: false,
+            relative_seen_sign_band: false,
+            relative_seen_high_negative: false,
+            relative_seen_low_negative_hint: false,
+        }
+    }
+
+    pub fn user_active(&self, is_note: bool) -> bool {
+        if is_note {
+            self.last_value > 0.0
+        } else {
+            self.last_update.elapsed().as_millis() < 500
+        }
+    }
+}
+
 impl BindingKey {
     pub fn from_aux(mapping: &AuxiliaryControl) -> Self {
         Self {

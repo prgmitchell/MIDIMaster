@@ -1,3 +1,4 @@
+import { clampNumber } from "../../app/appearance_palette.js";
 import { createUiLifetime } from "../../app/ui_lifetime.js";
 import { bindAppearanceControls } from "./controllers/appearance_events.js";
 import { createPreferences } from "./controllers/preferences.js";
@@ -96,12 +97,6 @@ export function createSettingsFeature({
   });
   const { render: renderUpdateUi, checkForUpdates, ensureAutoUpdateCheck, installAvailableUpdate,
     bindEvents: bindUpdaterEvents, loadCurrentVersion: loadCurrentAppVersion } = updater;
-
-  function clampNumber(value, min, max, fallback) {
-    const number = Number(value);
-    if (!Number.isFinite(number)) return fallback;
-    return Math.min(max, Math.max(min, number));
-  }
 
   function sliderFillPercent(inputEl, value) {
     if (!inputEl) return 0;

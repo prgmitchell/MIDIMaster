@@ -17,7 +17,7 @@ export function createMidiConnectionStatusHandler({
     if (Number.isFinite(routeCount)) setActiveRouteCount?.(Math.max(0, routeCount));
 
     const first = routes[0] || {};
-    if (payload.state === "disconnected") {
+    if (payload.state === "disconnected" || payload.state === "connected") {
       if (routes.length > 0) {
         showMain?.(
           first.inputDeviceName || first.inputDeviceId,
@@ -25,7 +25,7 @@ export function createMidiConnectionStatusHandler({
           { routeCount: routes.length, routes },
         );
       } else {
-        statusElement.textContent = t("midi.disconnected");
+        statusElement.textContent = payload.state === "connected" ? t("midi.connected") : t("midi.disconnected");
       }
     } else if (payload.state === "reconnecting") {
       statusElement.textContent = t("midi.searchingDevices");
@@ -33,16 +33,6 @@ export function createMidiConnectionStatusHandler({
       statusElement.textContent = t("midi.connectFailed", {
         message: payload.reason || "MIDI connection failed",
       });
-    } else if (payload.state === "connected") {
-      if (routes.length > 0) {
-        showMain?.(
-          first.inputDeviceName || first.inputDeviceId,
-          first.outputDeviceName || first.outputDeviceId,
-          { routeCount: routes.length, routes },
-        );
-      } else {
-        statusElement.textContent = t("midi.connected");
-      }
     }
     if (payload.reason === "start_partial") {
       statusElement.textContent = t("midi.partialRetrying");

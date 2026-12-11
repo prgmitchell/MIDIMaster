@@ -20,7 +20,6 @@ export function createConfigModal({
   elements,
   editorState,
   ensureMacroConfigDom,
-  getBindings,
   getConfigBinding,
   hotkeyLearn,
   loadSoundboardAnalysis,
@@ -75,10 +74,6 @@ export function createConfigModal({
     macroState.selectedPath = null;
     if (elements.bindingConfigPanel)
       elements.bindingConfigPanel.classList.add("hidden");
-  }
-
-  function getBindingById(bindingId) {
-    return getBindings().find((binding) => binding.id === bindingId) || null;
   }
 
   function renderConfigModal() {
@@ -177,5 +172,5 @@ export function createConfigModal({
     updateAuxLearnUi();
   }
 
-  return { closeConfigModal, getBindingById, renderConfigModal };
+  return { closeConfigModal, renderConfigModal };
 }

@@ -45,9 +45,7 @@ export function createApplicationState() {
   };
 
   const viewState = {
-    pendingFocusBindingId: null,
-    editingBindingId: null,
-    dragState: null,
+    bindingSelection: { editingId: null, pendingFocusId: null },
     targetMenuListenerBound: false,
     activeMidiRouteCount: 0,
   };

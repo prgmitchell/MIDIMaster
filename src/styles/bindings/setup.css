@@ -92,37 +92,6 @@ body[data-theme] .target-icon--device {
   transition: box-shadow 350ms ease-out;
 }
 
-.binding-add-footer {
-  margin-top: 8px;
-  padding: 6px;
-  border: 1px solid #e3e6f0;
-  border-radius: 8px;
-  background: #eef1f8;
-}
-
-.binding-add-footer .binding-add-button {
-  width: 100%;
-  background: transparent;
-  color: #2b2d42;
-  border: none;
-  border-radius: 6px;
-  padding: 4px 10px;
-  font-size: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
-
-.binding-add-footer .binding-add-button:hover {
-  background: #e6eaf4;
-}
-
-.binding-add-footer .binding-add-button:focus-visible {
-  outline: none;
-  background: #e6eaf4;
-}
-
 .binding-item:hover {
   background: #eceef7;
 }
@@ -200,18 +169,6 @@ body.dragging-binding {
   border-color: #e4b7b7;
 }
 
-#setup-screen h2 {
-  font-size: 32px;
-  margin-bottom: 16px;
-  color: #2b2d42;
-}
-
-#setup-screen p {
-  font-size: 16px;
-  color: #6b6f80;
-  margin-bottom: 24px;
-}
-
 .alert-panel-content {
   width: fit-content;
   max-width: 92vw;
@@ -257,39 +214,6 @@ body.dragging-binding {
   border: 1px solid #ccd1e0;
 }
 
-#setup-screen {
-  max-width: 560px;
-  width: 100%;
-  margin: auto;
-  padding: 40px;
-}
-
-#setup-screen select {
-  flex: 1;
-  min-width: 0;
-  /* Allow shrinking */
-}
-
-#setup-screen .row {
-  display: flex;
-  gap: 12px;
-  margin-bottom: 20px;
-}
-
-#setup-screen button {
-  padding: 12px 24px;
-  font-size: 16px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-#setup-screen .status {
-  margin-top: 12px;
-  text-align: center;
-  color: #6b6f80;
-  font-size: 14px;
-}
-
 .status {
   font-size: 13px;
   color: #666;
@@ -310,21 +234,6 @@ body.dragging-binding {
 
 .profile-select .select-button {
   border: 1px solid #ccd1e0;
-}
-
-.midi-device-dropdown .target-button {
-  height: 38px;
-  min-height: 38px;
-}
-
-.binding-config-row .midi-device-dropdown {
-  width: 100%;
-}
-
-.binding-config-row .midi-device-dropdown .target-button {
-  height: 40px;
-  min-height: 40px;
-  border-radius: 10px;
 }
 
 .dropdown {
@@ -411,4 +320,3 @@ body.dragging-binding {
 .dropdown-item .delete:hover {
   background: #e3e6f0;
 }
-

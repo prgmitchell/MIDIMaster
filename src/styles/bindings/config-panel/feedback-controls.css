@@ -14,22 +14,6 @@
   font-size: 14px;
 }
 
-.binding-config-toggle-row {
-  min-height: 52px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  border: 1px solid rgba(120, 144, 184, 0.16);
-  background: rgba(11, 18, 28, 0.62);
-}
-
-.binding-config-toggle-row.is-disabled {
-  opacity: 0.62;
-}
-
 .binding-config-select-row {
   min-height: 52px;
   display: flex;
@@ -66,10 +50,6 @@
   color: #93a5c4;
   font-size: 12px;
   line-height: 1.35;
-}
-
-.binding-config-toggle {
-  flex: 0 0 auto;
 }
 
 .binding-config-light-select {
@@ -259,32 +239,6 @@
   min-width: 150px;
 }
 
-.binding-config-actions {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 8px;
-  align-items: center;
-}
-
-.binding-config-mode-root {
-  position: relative;
-  display: inline-flex;
-}
-
-.binding-config-mode-trigger {
-  min-width: 40px !important;
-  width: 40px;
-  height: 40px;
-  padding: 0 !important;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-  border-radius: 10px;
-  cursor: pointer;
-}
-
 .binding-config-mode-icon {
   width: 15px;
   height: 15px;
@@ -321,35 +275,4 @@
   text-align: left;
   padding: 0 10px;
   font-weight: 600;
-}
-
-.binding-config-label {
-  min-width: 0;
-  min-height: 40px;
-  box-sizing: border-box;
-  padding: 0 14px;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  overflow: hidden;
-  font-weight: 600;
-}
-
-.binding-config-label-main {
-  min-width: 0;
-  flex: 1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.binding-config-inline-badge {
-  flex: 0 0 auto;
-  padding: 3px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.4;
-  cursor: help;
 }

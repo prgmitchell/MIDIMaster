@@ -1,3 +1,4 @@
+import { createDropdownShell } from "../../ui/dropdown_select.js";
 import {
   macroActionRole,
   clonePlain,
@@ -5,11 +6,7 @@ import {
   macroActionIsLegacyTriggerPlaceholder,
   macroActionUsesValue,
 } from "../macro_draft.js";
-import {
-  renderLabelWithBadges,
-  positionFloatingDropdownMenu,
-  wireDropdownToggle,
-} from "../../ui/dropdown_badges.js";
+import { renderLabelWithBadges } from "../../ui/dropdown_badges.js";
 import { isMacroTarget } from "../shape_helpers.js";
 
 /** macro action properties workflow. */
@@ -86,26 +83,12 @@ export function createMacroActionProperties({
     if (!slot) return;
     slot.innerHTML = "";
 
-    const root = document.createElement("div");
-    root.className = "target-dropdown binding-config-macro-action-dropdown";
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "target-button";
-    button.disabled = disabled;
-    button.setAttribute("aria-haspopup", "listbox");
-    button.setAttribute("aria-expanded", "false");
-    const display = document.createElement("span");
-    display.className = "target-display";
-    const caret = document.createElement("span");
-    caret.className = "caret";
-    caret.textContent = "\u25be";
-    button.appendChild(display);
-    button.appendChild(caret);
-
-    const menu = document.createElement("div");
-    menu.className = "target-menu hidden";
-    menu.setAttribute("role", "listbox");
-
+    const { root, button, display, menu } = createDropdownShell({
+      rootClass: "binding-config-macro-action-dropdown",
+      disabled,
+      listbox: true,
+      floating: { minHeight: 120, maxHeight: 260 },
+    });
     renderMacroActionOptionLabel(display, selectedOption, placeholder);
 
     if (!disabled && options.length > 0) {
@@ -147,20 +130,6 @@ export function createMacroActionProperties({
       menu.appendChild(empty);
     }
 
-    root.__positionDropdownMenu = () => {
-      positionFloatingDropdownMenu({
-        menu,
-        trigger: button,
-        minHeight: 120,
-        maxHeight: 260,
-      });
-    };
-
-    if (!disabled) {
-      wireDropdownToggle({ root, menu, trigger: button });
-    }
-    root.appendChild(button);
-    root.appendChild(menu);
     slot.appendChild(root);
   }
 

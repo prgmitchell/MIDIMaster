@@ -1,3 +1,4 @@
+import { renderLearnPanel } from "../../features/ui/learn_panel.js";
 import {
   modifierForField,
   setControlMapping,
@@ -9,34 +10,18 @@ import { normalizeCustomCurvePoints } from "../../core/binding_model.js";
 /** binding creation workflow. */
 export function createBindingCreation({
   features,
-  viewState,
+  selection,
   showAlert,
   bindingEdits,
-  learnPanel,
-  learnPanelActions,
-  learnPanelCancel,
-  learnPanelClose,
-  learnPanelConfirm,
-  learnPanelMessage,
-  learnPanelSpinner,
-  learnPanelTitle,
+  elements,
   profileState,
 }) {
-  function resetCreateLearnPanelUi() {
-    if (!learnPanel) return;
-    if (learnPanelTitle)
-      learnPanelTitle.textContent = t("bindings.waitingMidiTitle");
-    if (learnPanelMessage)
-      learnPanelMessage.textContent = t("bindings.learnMessage");
-    if (learnPanelSpinner) learnPanelSpinner.classList.remove("hidden");
-    if (learnPanelActions) learnPanelActions.classList.add("hidden");
-    if (learnPanelConfirm) learnPanelConfirm.textContent = t("common.transfer");
-  }
-
+  const { learnPanel, learnPanelCancel, learnPanelClose, learnPanelConfirm } = elements;
   function hideCreateLearnPanel() {
     if (!learnPanel) return;
     learnPanel.classList.add("hidden");
-    resetCreateLearnPanelUi();
+    renderLearnPanel(elements, t, { message: t("bindings.learnMessage") });
+    if (learnPanelConfirm) learnPanelConfirm.textContent = t("common.transfer");
   }
 
   function normalizeLearnedControlMapping(learned) {
@@ -48,46 +33,25 @@ export function createBindingCreation({
     };
   }
 
-  function findCreateBindingConflict(mapping) {
-    return findControlConflict(profileState.bindings, mapping);
-  }
-
   async function promptCreateLearnTransfer(message) {
     if (!learnPanel) return false;
-    if (learnPanelTitle)
-      learnPanelTitle.textContent = t("bindings.transferMapping");
-    if (learnPanelMessage) learnPanelMessage.textContent = message || "";
-    if (learnPanelSpinner) learnPanelSpinner.classList.add("hidden");
-    if (learnPanelActions) learnPanelActions.classList.remove("hidden");
+    renderLearnPanel(elements, t, { message: message || "", transfer: true });
     if (learnPanelConfirm) learnPanelConfirm.textContent = "Transfer";
     learnPanel.classList.remove("hidden");
 
     return new Promise((resolve) => {
-      let settled = false;
-      const finish = (result) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        resolve(result);
+      const listeners = new AbortController();
+      const { signal } = listeners;
+      const finish = (confirmed) => {
+        listeners.abort();
+        resolve(confirmed);
       };
-      const onCancel = () => finish(false);
-      const onConfirm = () => finish(true);
-      const onOverlay = (event) => {
-        if (event.target === learnPanel) {
-          finish(false);
-        }
-      };
-      const cleanup = () => {
-        learnPanelCancel?.removeEventListener("click", onCancel);
-        learnPanelClose?.removeEventListener("click", onCancel);
-        learnPanelConfirm?.removeEventListener("click", onConfirm);
-        learnPanel?.removeEventListener("click", onOverlay);
-      };
-
-      learnPanelCancel?.addEventListener("click", onCancel);
-      learnPanelClose?.addEventListener("click", onCancel);
-      learnPanelConfirm?.addEventListener("click", onConfirm);
-      learnPanel?.addEventListener("click", onOverlay);
+      learnPanelCancel?.addEventListener("click", () => finish(false), { signal });
+      learnPanelClose?.addEventListener("click", () => finish(false), { signal });
+      learnPanelConfirm?.addEventListener("click", () => finish(true), { signal });
+      learnPanel.addEventListener("click", (event) => {
+        if (event.target === learnPanel) finish(false);
+      }, { signal });
     });
   }
 
@@ -136,7 +100,7 @@ export function createBindingCreation({
       const learnedMapping = normalizeLearnedControlMapping(learned);
       const previous = profileState.bindings;
       const next = [...previous];
-      const conflict = findCreateBindingConflict(learnedMapping);
+      const conflict = findControlConflict(previous, learnedMapping);
 
       if (conflict && conflict.field === "control") {
         hideCreateLearnPanel();
@@ -182,8 +146,8 @@ export function createBindingCreation({
       const binding = createBindingFromLearn(learned);
       next.push(binding);
       await bindingEdits.applyList(previous, next);
-      viewState.editingBindingId = null;
-      viewState.pendingFocusBindingId = null;
+      selection.editingId = null;
+      selection.pendingFocusId = null;
       features.bindings?.renderBindings();
       await features.bindings?.openBindingTargetPicker?.(binding.id);
       hideCreateLearnPanel();
@@ -193,13 +157,5 @@ export function createBindingCreation({
     }
   }
 
-  return {
-    addBindingFromLearn,
-    resetCreateLearnPanelUi,
-    hideCreateLearnPanel,
-    normalizeLearnedControlMapping,
-    findCreateBindingConflict,
-    promptCreateLearnTransfer,
-    createBindingFromLearn,
-  };
+  return { addBindingFromLearn };
 }

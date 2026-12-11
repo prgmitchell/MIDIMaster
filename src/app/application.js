@@ -26,7 +26,7 @@ import { normalizeFaderCurvePresets } from "../features/bindings/fader_curve_pre
 import { createTargetsFeature } from "../features/targets/targets.js";
 import { createMidiFeature } from "../features/midi/midi.js";
 import { createMidiConnectionStatusHandler } from "../features/midi/connection_status.js";
-import { getBindingTargets, normalizeBinding, setBindingTargets } from "../core/binding_model.js";
+import { getBindingTargets, setBindingTargets } from "../core/binding_model.js";
 import { createTargetCore } from "../core/target_core.js";
 import { createConnectionsPanelController } from "../app/connections_panel.js";
 import { createAlertsController } from "../app/alerts.js";
@@ -110,10 +110,15 @@ export function createApplication() {
     }
   }
 
+  const getBindings = () => profileState.bindings;
+  const getActiveProfileName = () => profileState.name;
+  const getProfilePluginSettings = () => profileState.pluginSettings;
+  const getOsdSettings = () => osdState.settings;
+  const setOsdSettings = (next) => { osdState.settings = next; };
   const profileWrites = createProfileWriteQueue();
   const bindingEdits = createBindingPersistence({
-    profileWrites, invoke, getBindings: () => profileState.bindings, setBindings,
-    getProfileName: () => profileState.name,
+    profileWrites, invoke, getBindings, setBindings,
+    getProfileName: getActiveProfileName,
   });
 
   function getPluginHost() {
@@ -135,8 +140,7 @@ export function createApplication() {
   const { resetAppDataButton } = dom.settings;
   const alertsController = createAlertsController(dom.alerts);
   const showAlert = (title, message = "") => alertsController.showAlert(message, title);
-  const showChoices = (options = {}) => alertsController.showChoices(options);
-  const showConfirm = (options = {}) => alertsController.showConfirm(options);
+  const { showChoices, showConfirm } = alertsController;
   const bindTauriApi = tauriBridge.bind;
 
   const masterIconData =
@@ -153,13 +157,9 @@ export function createApplication() {
     "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18'><rect width='18' height='18' rx='4' fill='%232b2d42'/><rect x='5' y='5' width='8' height='8' rx='1.2' fill='white'/></svg>";
   const themeStorageKey = "uiTheme";
   const appearanceStorageKey = "midimasterAppearance";
-  const midiInputStorageKey = "midiDeviceId";
   const BACKEND_ECHO_SUPPRESSION_MS = 220;
   const INTEGRATION_ACTIVE_ECHO_SUPPRESSION_MS = 1000;
   const FADER_TRIGGER_FLASH_MIN_MS = 120;
-  const midiOutputStorageKey = "midiOutputDeviceId";
-  const midiInputNameStorageKey = "midiDeviceName";
-  const midiOutputNameStorageKey = "midiOutputDeviceName";
 
   function loadStoredAppearance() {
     try {
@@ -194,8 +194,6 @@ export function createApplication() {
 
   const { targetsMatch, resolveTargetVolume, resolveTargetKey, resolveOsdTarget, getVolumeForTarget, getMuteForTarget } = targetCore;
   const defaultOsdSettings = DEFAULT_OSD_SETTINGS;
-
-  // Integration connectivity is plugin-owned.
 
   function applyOsdAppearanceAttributes(settings = {}) {
     const style = String(settings.style || defaultOsdSettings.style).trim() || defaultOsdSettings.style;
@@ -244,11 +242,6 @@ export function createApplication() {
   function knownMidiRouteCount() {
     const devices = profileState.bindings.flatMap((b) => [b.device_id, ...getFaderModifiers(b).map((item) => item.control?.device_id)]).filter(Boolean);
     return Math.max(viewState.activeMidiRouteCount || 0, normalizeMidiRoutes(profileState.midiPreference).length, new Set(devices).size);
-
-  }
-
-  function normalizeMidiMessageType(value) {
-    return String(value || "ControlChange");
   }
 
   async function preparePage(page) {
@@ -285,7 +278,7 @@ export function createApplication() {
 
   applyAppearanceToDocument(loadStoredAppearance(), { matchMediaSource: window });
 
-  const sessionRefresher = createSessionRefresher({
+  const { refreshSessions } = createSessionRefresher({
     invoke,
     getState: () => ({ ...audioState }),
     setState: (patch) => Object.assign(audioState, patch),
@@ -298,18 +291,11 @@ export function createApplication() {
     getLastVolumeUpdateAt: () => liveState.lastVolumeUpdateAt,
   });
 
-  async function refreshSessions(options = {}) {
-    return sessionRefresher.refreshSessions(options);
-  }
-
   const midiEventDispatch = createMidiEventDispatch({
     shouldPreserve: (payload) =>
       bindingDisplay.bindingIsButtonLike(midiDisplay.findBindingForEvent(payload), payload),
     applyEvent: (payload) => midiDisplay.applyMidiUiEvent(payload),
   });
-  const queueMidiUiEvent = (payload) => midiEventDispatch.queue(payload);
-  const queuePerfMidiDispatch = (payload) => midiEventDispatch.queuePerformance(payload);
-  const takePerfMidiDispatch = (payload) => midiEventDispatch.takePerformance(payload);
 
   function midiControlSignature(deviceId, control) {
     if (!control) return "";
@@ -317,7 +303,7 @@ export function createApplication() {
       String(deviceId || ""),
       Number(control.channel),
       Number(control.controller),
-      normalizeMidiMessageType(control.msg_type || control.msgType),
+      String(control.msg_type || control.msgType || "ControlChange"),
     ].join(":");
   }
 
@@ -372,10 +358,6 @@ export function createApplication() {
   const preferenceActions = createClientPreferences({
     clientPreferences,
     invoke,
-    midiInputNameStorageKey,
-    midiInputStorageKey,
-    midiOutputNameStorageKey,
-    midiOutputStorageKey,
     profileState,
     settingsStore,
     stripDeviceStateSuffix,
@@ -415,12 +397,12 @@ export function createApplication() {
     targetsMatch,
   });
 
-  const bindingCreation = createBindingCreation({
+  const { addBindingFromLearn } = createBindingCreation({
     features,
-    viewState,
+    selection: viewState.bindingSelection,
     showAlert,
     bindingEdits,
-    ...dom.midi,
+    elements: dom.midi,
     profileState,
   });
 
@@ -441,14 +423,24 @@ export function createApplication() {
     midiStatus,
     osdState,
     profileState, invoke, getPluginHost,
-    queueMidiUiEvent,
-    queuePerfMidiDispatch,
+    queueMidiUiEvent: midiEventDispatch.queue,
+    queuePerfMidiDispatch: midiEventDispatch.queuePerformance,
     refreshSessions,
     requestBindingsRerender,
     showAlert,
-    takePerfMidiDispatch,
+    takePerfMidiDispatch: midiEventDispatch.takePerformance,
     targetsMatch,
   });
+
+  const midiInventoryController = createMidiInventoryController({
+    invoke,
+    settingsStore,
+    syncSettingsUi: (patch) => features.settings?.syncAppSettingsUI?.(patch),
+    showChoices,
+    translate: t,
+    reportError: diagnosticError,
+  });
+  const { queueSubmit: queueMidiDeviceInventorySubmit, maybePromptConsent: maybePromptMidiDeviceInventoryConsent } = midiInventoryController;
 
   const startup = createStartup({
     ...preferenceActions,
@@ -464,11 +456,11 @@ export function createApplication() {
     invoke,
     loadStoredAppearance,
     mainScreen,
-    maybePromptMidiDeviceInventoryConsent: () => maybePromptMidiDeviceInventoryConsent(),
+    maybePromptMidiDeviceInventoryConsent,
     midiStatus,
     osdState,
     profileState,
-    queueMidiDeviceInventorySubmit: (reason) => queueMidiDeviceInventorySubmit(reason),
+    queueMidiDeviceInventorySubmit,
     recordPerformanceResult,
     refreshSessions,
     requestBindingsRerender,
@@ -484,11 +476,9 @@ export function createApplication() {
     invoke,
     listen,
     isOsdWindow: false,
-    getActiveProfileName: () => profileState.name,
-
-    getProfilePluginSettings: () => profileState.pluginSettings,
-
-    getBindings: () => profileState.bindings,
+    getActiveProfileName,
+    getProfilePluginSettings,
+    getBindings,
     getProfilesFeature: () => features.profiles,
     getBindingsFeature: () => features.bindings,
     getConnectionsPanel: () => connectionsPanel,
@@ -502,22 +492,22 @@ export function createApplication() {
     showConfirm,
   });
 
-  // Feature modules
-  diagnosticInfo("settings_factory_start");
-  features.settings = createSettingsFeature({
-    invoke,
+  function mountFeature(name, create, options) {
+    diagnosticInfo(name + "_factory_start");
+    const feature = create({ invoke, dom: dom[name], i18n: { t }, ...options });
+    features[name] = feature;
+    diagnosticInfo(name + "_factory_ok");
+    diagnosticInfo(name + "_bind_start");
+    feature.bindUi();
+    void feature.start?.();
+    diagnosticInfo(name + "_bind_ok");
+  }
+
+  mountFeature("settings", createSettingsFeature, {
     listen,
-    dom: dom.settings,
-    i18n: {
-      applyTranslations,
-      setLocale,
-      supportedLocales,
-      t,
-    },
-    getOsdSettings: () => osdState.settings,
-    setOsdSettings: (next) => {
-      osdState.settings = next;
-    },
+    i18n: { applyTranslations, setLocale, supportedLocales, t },
+    getOsdSettings,
+    setOsdSettings,
     getMonitorOptions: () => osdState.monitors,
     setMonitorOptions: (next) => {
       osdState.monitors = next;
@@ -530,38 +520,26 @@ export function createApplication() {
       queueMidiDeviceInventorySubmit("consent_changed");
     },
   });
-  diagnosticInfo("settings_factory_ok");
-  diagnosticInfo("settings_bind_start");
-  features.settings.bindUi();
-  diagnosticInfo("settings_bind_ok");
 
-  diagnosticInfo("profiles_factory_start");
-  features.profiles = createProfilesFeature({
-    invoke,
-    i18n: { t },
-    dom: dom.profiles,
-    defaultOsdSettings,
-    getActiveProfileName: () => profileState.name,
+  mountFeature("profiles", createProfilesFeature, {
+    getActiveProfileName,
     setActiveProfileName: (next) => {
       profileState.name = next;
     },
-    getProfilePluginSettings: () => profileState.pluginSettings,
+    getProfilePluginSettings,
     setProfilePluginSettings: (next) => {
       profileState.pluginSettings = next;
     },
-    getBindings: () => profileState.bindings,
+    getBindings,
     setBindings,
     profileWrites,
-    normalizeBinding,
     bindingFallbackName,
     renderBindings: (...args) => features.bindings?.renderBindings(...args),
     getPluginHost,
     startPluginHostIfNeeded,
-    getOsdSettings: () => osdState.settings,
-    setOsdSettings: (next) => {
-      osdState.settings = next;
-    },
-    applyOsdSettings: (...args) => features.settings?.applyOsdSettings(...args),
+    getOsdSettings,
+    setOsdSettings,
+    applyOsdSettings: features.settings.applyOsdSettings,
     getCurrentMidiPreference: () =>
       features.midi?.getDesiredMidiPreference?.() || profileState.midiPreference,
     setActiveProfileMidiPreference: (next) => {
@@ -585,49 +563,23 @@ export function createApplication() {
     showAlert,
     showChoices,
   });
-  diagnosticInfo("profiles_factory_ok");
-  diagnosticInfo("profiles_bind_start");
-  features.profiles.bindUi();
-  diagnosticInfo("profiles_bind_ok");
 
-  diagnosticInfo("targets_factory_start");
-  features.targets = createTargetsFeature({
-    invoke, i18n: { t }, dom: dom.targets, getPluginHost,
+  mountFeature("targets", createTargetsFeature, {
+    getPluginHost,
     ...audioInventory, ...targetIcons, ...targetCore,
   });
-  diagnosticInfo("targets_factory_ok");
-  diagnosticInfo("targets_bind_start");
-  features.targets.bindUi();
-  void features.targets.start();
-  diagnosticInfo("targets_bind_ok");
 
-  diagnosticInfo("bindings_factory_start");
-  features.bindings = createBindingsFeature({
-    invoke,
-    dom: dom.bindings,
-    getBindings: () => profileState.bindings,
+  mountFeature("bindings", createBindingsFeature, {
+    getBindings,
     bindingFallbackName,
-    controlLabel,
     getMidiDeviceLabel: (id) => features.midi?.getDeviceMappingLabel(id) || preferenceActions.midiDeviceLabelForBindingDevice(id),
-    buildTargetSelect: (...args) => features.targets?.buildTargetSelect(...args),
+    buildTargetSelect: features.targets.buildTargetSelect,
     getVolumeForTarget,
     getMuteForTarget,
-    i18n: { t },
     bindingEdits,
     getFaderCurvePresets: () => settingsStore.get().faderCurvePresets || [],
     saveFaderCurvePresets,
-    getEditingBindingId: () => viewState.editingBindingId,
-    setEditingBindingId: (next) => {
-      viewState.editingBindingId = next;
-    },
-    getPendingFocusBindingId: () => viewState.pendingFocusBindingId,
-    setPendingFocusBindingId: (next) => {
-      viewState.pendingFocusBindingId = next;
-    },
-    getDragState: () => viewState.dragState,
-    setDragState: (next) => {
-      viewState.dragState = next;
-    },
+    selection: viewState.bindingSelection,
     bindingInteractionTimes: liveState.bindingInteractionTimes,
     bindingLastValues: liveState.bindingLastValues,
     bindingMuteValues: liveState.bindingMuteValues,
@@ -637,29 +589,11 @@ export function createApplication() {
     showAlert,
     showConfirm,
   });
-  const midiInventoryController = createMidiInventoryController({
-    invoke,
-    settingsStore,
-    syncSettingsUi: (patch) => features.settings?.syncAppSettingsUI?.(patch),
-    showChoices,
-    translate: t,
-    reportError: diagnosticError,
-  });
-  const queueMidiDeviceInventorySubmit = (reason) => midiInventoryController.queueSubmit(reason);
-  const maybePromptMidiDeviceInventoryConsent = () => midiInventoryController.maybePromptConsent();
-  diagnosticInfo("bindings_factory_ok");
-  diagnosticInfo("bindings_bind_start");
-  features.bindings.bindUi();
-  diagnosticInfo("bindings_bind_ok");
 
-  diagnosticInfo("midi_factory_start");
-  features.midi = createMidiFeature({
-    invoke,
-    dom: dom.midi,
-    i18n: { t },
+  mountFeature("midi", createMidiFeature, {
     showMain,
     refreshSessions,
-    addBindingFromLearn: bindingCreation.addBindingFromLearn,
+    addBindingFromLearn,
     getSavedMidiDeviceIds: preferenceActions.getSavedMidiDeviceIds,
     onConnected: (connection = {}) => {
       viewState.activeMidiRouteCount = enabledMidiRouteCount(connection.routes || []);
@@ -668,7 +602,7 @@ export function createApplication() {
     onDisconnected: () => {
       viewState.activeMidiRouteCount = 0;
     },
-    reconcileMidiRoutes: (args) => features.profiles.reconcileMidiRoutes(args),
+    reconcileMidiRoutes: features.profiles.reconcileMidiRoutes,
     canReconcileMidi: () => !features.bindings?.hasMidiMappingDraft?.(),
     onDeviceInventoryChanged: () => {
       queueMidiDeviceInventorySubmit("device_inventory_changed");
@@ -678,37 +612,13 @@ export function createApplication() {
       queueMidiDeviceInventorySubmit("midi_routes_changed");
     },
   });
-  diagnosticInfo("midi_factory_ok");
-  diagnosticInfo("midi_bind_start");
-  features.midi.bindUi();
-  diagnosticInfo("midi_bind_ok");
 
   function bindingFallbackName(_binding, index) {
     return t("bindings.bindingFallback", { number: index + 1 });
   }
 
   function requestBindingsRerender(reason = "") {
-    if (features.bindings?.requestSafeRerender) {
-      features.bindings.requestSafeRerender(reason);
-      return;
-    }
-    features.bindings?.renderBindings();
-  }
-
-  function controlLabel(control) {
-    const msgType = normalizeMidiMessageType(control?.msg_type || control?.msgType);
-    const channel = control?.channel ?? "?";
-    const controller = control?.controller ?? "?";
-    if (msgType === "PitchBend" || controller === 224) {
-      return `Ch ${channel} Pitch Bend`;
-    }
-    if (msgType === "Note") {
-      return `Ch ${channel} Note ${controller}`;
-    }
-    if (msgType === "ProgramChange") {
-      return `Ch ${channel} Program ${controller}`;
-    }
-    return `Ch ${channel} CC ${controller}`;
+    features.bindings?.requestSafeRerender(reason);
   }
 
   function createTargetIcon(option) {
@@ -771,8 +681,6 @@ export function createApplication() {
 
   alertsController.bindUi();
 
-  // Connections panel opens via openConnectionsPanel()
-
   if (resetAppDataButton) {
     lifetime.listen(resetAppDataButton, "click", async () => {
       const confirmed = await alertsController.showConfirm({
@@ -795,17 +703,9 @@ export function createApplication() {
     });
   }
 
-  lifetime.listen(document, "pointermove", (event) => {
-    features.bindings?.updateBindingDrag(event);
-  });
-
-  lifetime.listen(document, "pointerup", () => {
-    features.bindings?.endBindingDrag();
-  });
-
-  lifetime.listen(document, "pointercancel", () => {
-    features.bindings?.cancelBindingDrag();
-  });
+  lifetime.listen(document, "pointermove", features.bindings.updateBindingDrag);
+  lifetime.listen(document, "pointerup", features.bindings.endBindingDrag);
+  lifetime.listen(document, "pointercancel", features.bindings.cancelBindingDrag);
 
   let disposal = null;
   function dispose() {

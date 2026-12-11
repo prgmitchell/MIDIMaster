@@ -164,35 +164,14 @@ export function createLiveValues({
     scheduleSliderActionFlush(bindingId);
   }
 
-  function isBindingTargetMenuOpen() {
-    return Boolean(document.querySelector(".target-dropdown.open"));
-  }
-
-  function isTargetPanelOpen() {
-    const panel = document.getElementById("target-panel");
-    return Boolean(panel && !panel.classList.contains("hidden"));
-  }
-
-  function isBindingNameEditing() {
-    return Boolean(document.querySelector(".binding-name-input:focus"));
-  }
-
-  function isBindingSelectEditing() {
-    const active = document.activeElement;
-    return Boolean(active && active.closest(".binding-item") && active.tagName === "SELECT");
-  }
-
-  function isBindingConfigOpen() {
-    return Boolean(elements.bindingConfigPanel && !elements.bindingConfigPanel.classList.contains("hidden"));
-  }
-
   function isBindingInteractionActive() {
-    return (
-      isBindingTargetMenuOpen() ||
-      isTargetPanelOpen() ||
-      isBindingNameEditing() ||
-      isBindingSelectEditing() ||
-      isBindingConfigOpen()
+    const active = document.activeElement;
+    const targetPanel = document.getElementById("target-panel");
+    return Boolean(
+      document.querySelector(".target-dropdown.open, .binding-name-input:focus") ||
+      (active?.tagName === "SELECT" && active.closest(".binding-item")) ||
+      (targetPanel && !targetPanel.classList.contains("hidden")) ||
+      (elements.bindingConfigPanel && !elements.bindingConfigPanel.classList.contains("hidden"))
     );
   }
 

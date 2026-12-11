@@ -170,6 +170,25 @@ impl AppState {
         Arc::new(ProfileSnapshot::new(profile))
     }
 
+    /// Release the lock before looking up targets or performing I/O.
+    pub(crate) fn active_snapshot(&self) -> Result<Option<Arc<ProfileSnapshot>>, String> {
+        Ok(self
+            .active_profile
+            .lock()
+            .map_err(|_| "Lock poisoned")?
+            .clone())
+    }
+
+    pub(crate) fn active_binding(&self, id: &str) -> Result<Option<model::Binding>, String> {
+        Ok(self.active_snapshot()?.and_then(|profile| {
+            profile
+                .bindings
+                .iter()
+                .find(|binding| binding.id == id)
+                .cloned()
+        }))
+    }
+
     pub(crate) fn set_integration_connection_state(
         &self,
         integration_id: &str,
@@ -386,30 +405,12 @@ impl AppState {
         let idle_update = now.checked_sub(Duration::from_secs(1)).unwrap_or(now);
 
         if let Ok(mut states) = self.binding_state.lock() {
-            match states.entry(key.clone()) {
-                std::collections::hash_map::Entry::Occupied(mut entry) => {
-                    let state = entry.get_mut();
-                    let user_active = match key.msg_type {
-                        model::MidiMessageType::Note => state.last_value > 0.0,
-                        _ => state.last_update.elapsed().as_millis() < 500,
-                    };
-                    if !user_active {
-                        state.last_value = normalized;
-                    }
-                }
-                std::collections::hash_map::Entry::Vacant(entry) => {
-                    entry.insert(BindingState {
-                        last_value: normalized,
-                        last_update: idle_update,
-                        last_absolute_input: None,
-                        absolute_input_direction: 0,
-                        relative_auto_format: None,
-                        relative_seen_midpoint: false,
-                        relative_seen_sign_band: false,
-                        relative_seen_high_negative: false,
-                        relative_seen_low_negative_hint: false,
-                    });
-                }
+            let is_note = matches!(key.msg_type, model::MidiMessageType::Note);
+            let state = states
+                .entry(key)
+                .or_insert_with(|| BindingState::new(normalized, idle_update));
+            if !state.user_active(is_note) {
+                state.last_value = normalized;
             }
         }
     }

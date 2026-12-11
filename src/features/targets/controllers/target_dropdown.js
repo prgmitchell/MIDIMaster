@@ -1,3 +1,4 @@
+import { createDropdownButton } from "../../ui/dropdown_select.js";
 import { createPicker } from "./picker.js";
 import { createSelection } from "./selection.js";
 import { createActionPolicy } from "./action_policy.js";
@@ -54,19 +55,7 @@ export function createTargetDropdown(services) {
         .filter((option) => !(targetOnly && option?.kind === "profile-switch-root"));
     }
 
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "target-button";
-
-    const display = document.createElement("span");
-    display.className = "target-display";
-
-    const caret = document.createElement("span");
-    caret.className = "caret";
-    caret.textContent = "\u25be";
-
-    button.appendChild(display);
-    button.appendChild(caret);
+    const { button, display } = createDropdownButton();
 
     function targetIdentity(target) {
       return canonicalTargetIdentity(target, targetKey);

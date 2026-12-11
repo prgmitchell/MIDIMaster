@@ -57,77 +57,27 @@ export const TEXT_RENDERING_MODES = {
   },
 };
 
+function preset(id, labelKey, accentColor, tintColor, previewColor) {
+  return {
+    id,
+    labelKey,
+    scheme: id === "system" || id === "light" ? id : "dark",
+    accentColor,
+    iconColor: accentColor,
+    tintColor,
+    base: id === "system" ? "dark" : id,
+    preview: [accentColor, previewColor],
+  };
+}
+
 export const BUILT_IN_PRESETS = {
-  system: {
-    id: "system",
-    labelKey: "settings.appearance.presetSystem",
-    scheme: "system",
-    accentColor: "#5aa7ff",
-    iconColor: "#5aa7ff",
-    tintColor: "#172334",
-    base: "dark",
-    preview: ["#5aa7ff", "#5bd28a"],
-  },
-  dark: {
-    id: "dark",
-    labelKey: "settings.appearance.presetDark",
-    scheme: "dark",
-    accentColor: "#5aa7ff",
-    iconColor: "#5aa7ff",
-    tintColor: "#172334",
-    base: "dark",
-    preview: ["#5aa7ff", "#7fbfff"],
-  },
-  light: {
-    id: "light",
-    labelKey: "settings.appearance.presetLight",
-    scheme: "light",
-    accentColor: "#2f78d4",
-    iconColor: "#2f78d4",
-    tintColor: "#e8f1fa",
-    base: "light",
-    preview: ["#2f78d4", "#55b7ec"],
-  },
-  midnight: {
-    id: "midnight",
-    labelKey: "settings.appearance.presetMidnight",
-    scheme: "dark",
-    accentColor: "#8b6dff",
-    iconColor: "#8b6dff",
-    tintColor: "#242044",
-    base: "midnight",
-    preview: ["#8b6dff", "#6f5cff"],
-  },
-  ocean: {
-    id: "ocean",
-    labelKey: "settings.appearance.presetOcean",
-    scheme: "dark",
-    accentColor: "#24c8d6",
-    iconColor: "#24c8d6",
-    tintColor: "#123642",
-    base: "ocean",
-    preview: ["#24c8d6", "#47a7ff"],
-  },
-  forest: {
-    id: "forest",
-    labelKey: "settings.appearance.presetForest",
-    scheme: "dark",
-    accentColor: "#69c95a",
-    iconColor: "#69c95a",
-    tintColor: "#1e3324",
-    base: "forest",
-    preview: ["#69c95a", "#9bd35a"],
-  },
-  sunset: {
-    id: "sunset",
-    labelKey: "settings.appearance.presetSunset",
-    scheme: "dark",
-    accentColor: "#f0a12d",
-    iconColor: "#f0a12d",
-    tintColor: "#3a241f",
-    base: "sunset",
-    preview: ["#f0a12d", "#f25c61"],
-  },
+  system: preset("system", "settings.appearance.presetSystem", "#5aa7ff", "#172334", "#5bd28a"),
+  dark: preset("dark", "settings.appearance.presetDark", "#5aa7ff", "#172334", "#7fbfff"),
+  light: preset("light", "settings.appearance.presetLight", "#2f78d4", "#e8f1fa", "#55b7ec"),
+  midnight: preset("midnight", "settings.appearance.presetMidnight", "#8b6dff", "#242044", "#6f5cff"),
+  ocean: preset("ocean", "settings.appearance.presetOcean", "#24c8d6", "#123642", "#47a7ff"),
+  forest: preset("forest", "settings.appearance.presetForest", "#69c95a", "#1e3324", "#9bd35a"),
+  sunset: preset("sunset", "settings.appearance.presetSunset", "#f0a12d", "#3a241f", "#f25c61"),
 };
 
 export const BASE_PALETTES = {

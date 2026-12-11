@@ -50,24 +50,8 @@ export function createBindingDisplay({ audioState, features, liveState }) {
     });
   }
 
-  function isBindingTargetMenuOpen() {
-    return Boolean(document.querySelector(".target-dropdown.open"));
-  }
-
-  function isBindingNameEditing() {
-    return Boolean(document.querySelector(".binding-name-input:focus"));
-  }
-
-  function isBindingSelectEditing() {
-    const active = document.activeElement;
-    return Boolean(active && active.closest(".binding-item") && active.tagName === "SELECT");
-  }
-
   function isBindingInteractionActive() {
-    return (
-      features.bindings?.isBindingInteractionActive?.() ??
-      (isBindingTargetMenuOpen() || isBindingNameEditing() || isBindingSelectEditing())
-    );
+    return features.bindings?.isBindingInteractionActive() ?? false;
   }
 
   function updateBindingValues() {
@@ -93,9 +77,6 @@ export function createBindingDisplay({ audioState, features, liveState }) {
     flashBindingTrigger,
     findBindingSlider,
     bindingIsButtonLike,
-    isBindingTargetMenuOpen,
-    isBindingNameEditing,
-    isBindingSelectEditing,
     isBindingInteractionActive,
     updateBindingValues,
     updateFocusedSessionState,

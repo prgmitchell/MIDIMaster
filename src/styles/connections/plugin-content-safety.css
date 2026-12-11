@@ -106,8 +106,7 @@ body[data-theme] #plugins-page .hue-summary-heading {
 }
 
 body[data-theme] #plugins-page .connection-description p,
-body[data-theme] #plugins-page .plugins-store-status,
-body[data-theme] #plugins-page .plugins-manager-status {
+body[data-theme] #plugins-page .plugins-store-status {
   color: var(--text-muted);
 }
 

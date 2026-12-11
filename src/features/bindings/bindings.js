@@ -8,7 +8,6 @@ import { createConfigEvents } from "./controllers/config_events.js";
 import { createListRenderer } from "./controllers/list_renderer.js";
 import { createEditSession } from "./controllers/edit_session.js";
 import { createMappingAssignment } from "./controllers/mapping_assignment.js";
-import { createAuxiliaryModes } from "./controllers/auxiliary_modes.js";
 import { createConfigModal } from "./controllers/config_modal.js";
 
 import { createConfigPreview } from "./controllers/config_preview.js";
@@ -32,34 +31,52 @@ import { createBindingDragController } from "./binding_drag.js";
 import { createHotkeyLearnController } from "./hotkey_learn.js";
 import { createBindingRenderModel } from "./render_model.js";
 
+function controlLabel(control) {
+  const msgType = control?.msg_type || control?.msgType;
+  const channel = control?.channel ?? "?";
+  const controller = control?.controller ?? "?";
+  if (msgType === "PitchBend" || controller === 224) {
+    return `Ch ${channel} Pitch Bend`;
+  }
+  if (msgType === "Note") {
+    return `Ch ${channel} Note ${controller}`;
+  }
+  if (msgType === "ProgramChange") {
+    return `Ch ${channel} Program ${controller}`;
+  }
+  return `Ch ${channel} CC ${controller}`;
+}
+
+function unsetTargetSelect() {
+  const select = document.createElement("select");
+  const option = document.createElement("option");
+  option.value = option.textContent = "Unset";
+  select.appendChild(option);
+  return select;
+}
+
 export function createBindingsFeature({
   invoke,
-  dom,
-  getBindings: readBindings,
-  bindingFallbackName,
-  controlLabel,
-  getMidiDeviceLabel,
-  buildTargetSelect,
-  getVolumeForTarget,
-  getMuteForTarget,
+  dom: elements,
+  getBindings = () => [],
+  bindingFallbackName: fallbackNameFor = (_binding, index) => "Binding " + (index + 1),
+  getMidiDeviceLabel: labelForMidiDevice = (id) => String(id || "").trim(),
+  buildTargetSelect: buildTarget = unsetTargetSelect,
+  getVolumeForTarget: getVol = () => null,
+  getMuteForTarget: getMuted = () => false,
   i18n,
   bindingEdits,
-  getFaderCurvePresets,
-  saveFaderCurvePresets,
-  getEditingBindingId,
-  setEditingBindingId,
-  getPendingFocusBindingId,
-  setPendingFocusBindingId,
-  getDragState,
-  setDragState,
+  getFaderCurvePresets: getCurvePresets = () => [],
+  saveFaderCurvePresets: saveCurvePresets = async (presets) => normalizeFaderCurvePresets(presets),
+  selection = { editingId: null, pendingFocusId: null },
   bindingInteractionTimes,
   bindingLastValues,
   bindingMuteValues,
-  getLiveMidiValueForControl,
-  createTargetIcon,
-  resolveOsdTarget,
-  showConfirm,
-  showAlert,
+  getLiveMidiValueForControl: getLiveMidiValue = () => null,
+  createTargetIcon: iconForTarget = () => document.createElement("span"),
+  resolveOsdTarget: resolveTargetDisplay = () => null,
+  showConfirm: confirmAction = async ({ message = "" } = {}) => window.confirm(message),
+  showAlert: alertAction = (title, message) => window.alert([title, message].filter(Boolean).join("\n\n")),
 }) {
   if (typeof invoke !== "function") {
     throw new Error("createBindingsFeature: invoke is required");
@@ -69,14 +86,12 @@ export function createBindingsFeature({
   const SLIDER_ACTION_FLUSH_MS = 16;
   const sliderIntentSequenceByBinding = {};
   const pendingSliderActionsByBinding = new Map();
-  const elements = dom && typeof dom === "object" ? dom : {};
   const t = (key, params = {}) =>
     i18n && typeof i18n.t === "function" ? i18n.t(key, params) : String(key || "");
-  if (!elements.bindingsContainer) {
+  if (!elements?.bindingsContainer) {
     throw new Error("createBindingsFeature: dom.bindingsContainer is required");
   }
 
-  const getBindings = typeof readBindings === "function" ? readBindings : () => [];
   const listState = {
     buttonLightDropdown: null,
     indicatorMsgTypeDropdown: null,
@@ -92,83 +107,8 @@ export function createBindingsFeature({
     suppressPendingFocusClearUntil: 0,
   };
 
-
-  const fallbackNameFor =
-    typeof bindingFallbackName === "function" ? bindingFallbackName : (_b, i) => `Binding ${i + 1}`;
-  const labelForControl =
-    typeof controlLabel === "function"
-      ? controlLabel
-      : (c) => {
-          const msgType = String(c?.msg_type || c?.msgType || "ControlChange");
-          const label =
-            msgType === "PitchBend"
-              ? "Pitch Bend"
-              : msgType === "Note"
-                ? "Note"
-                : msgType === "ProgramChange"
-                  ? "Program"
-                  : "CC";
-          return `Ch ${c?.channel ?? "?"} ${label} ${msgType === "PitchBend" ? "" : (c?.controller ?? "?")}`.trim();
-        };
-  const labelForMidiDevice =
-    typeof getMidiDeviceLabel === "function"
-      ? getMidiDeviceLabel
-      : (deviceId) => String(deviceId || "").trim();
-
-  const buildTarget =
-    typeof buildTargetSelect === "function"
-      ? buildTargetSelect
-      : () => {
-          const s = document.createElement("select");
-          const o = document.createElement("option");
-          o.value = "Unset";
-          o.textContent = "Unset";
-          s.appendChild(o);
-          return s;
-        };
-
-  const getVol = typeof getVolumeForTarget === "function" ? getVolumeForTarget : () => null;
-  const getMuted = typeof getMuteForTarget === "function" ? getMuteForTarget : () => false;
-  const getLiveMidiValue =
-    typeof getLiveMidiValueForControl === "function" ? getLiveMidiValueForControl : () => null;
-  const getCurvePresets = typeof getFaderCurvePresets === "function" ? getFaderCurvePresets : () => [];
-  const saveCurvePresets =
-    typeof saveFaderCurvePresets === "function"
-      ? saveFaderCurvePresets
-      : async (presets) => normalizeFaderCurvePresets(presets);
-  const iconForTarget =
-    typeof createTargetIcon === "function" ? createTargetIcon : () => document.createElement("span");
-  const resolveTargetDisplay = typeof resolveOsdTarget === "function" ? resolveOsdTarget : () => null;
-  const confirmAction =
-    typeof showConfirm === "function"
-      ? showConfirm
-      : async ({ message = "" } = {}) => {
-          if (typeof window !== "undefined" && typeof window.confirm === "function") {
-            return window.confirm(message);
-          }
-          return false;
-        };
-  const alertAction =
-    typeof showAlert === "function"
-      ? showAlert
-      : (title = "", message = "") => {
-          if (typeof window !== "undefined" && typeof window.alert === "function") {
-            window.alert([title, message].filter(Boolean).join("\n\n"));
-          }
-        };
-  const getEditingId = typeof getEditingBindingId === "function" ? getEditingBindingId : () => null;
-  const setEditingId = typeof setEditingBindingId === "function" ? setEditingBindingId : () => {};
-  const getPendingFocusId =
-    typeof getPendingFocusBindingId === "function" ? getPendingFocusBindingId : () => null;
-  const setPendingFocusId =
-    typeof setPendingFocusBindingId === "function" ? setPendingFocusBindingId : () => {};
-
-  const getDrag = typeof getDragState === "function" ? getDragState : () => null;
-  const setDrag = typeof setDragState === "function" ? setDragState : () => {};
   const bindingDragController = createBindingDragController({
     container: elements.bindingsContainer,
-    getDragState: getDrag,
-    setDragState: setDrag,
     getBindings,
     bindingEdits,
     renderBindings: () => renderBindings(),
@@ -179,6 +119,7 @@ export function createBindingsFeature({
     update: updateBindingDrag,
     end: endBindingDrag,
     cancel: cancelBindingDrag,
+    isBindingDragActive,
   } = bindingDragController;
   const getSearchQuery = () =>
     String(elements.bindingSearchInput?.value || "")
@@ -186,7 +127,7 @@ export function createBindingsFeature({
       .toLowerCase();
   const bindingRenderModel = createBindingRenderModel({
     fallbackNameFor,
-    labelForControl,
+    labelForControl: controlLabel,
     displayModeName,
     getTargets,
     isButtonBinding: effectiveIsButton,
@@ -201,9 +142,6 @@ export function createBindingsFeature({
   const bindingObjectIdentities = new WeakMap();
 
   function displayModeName(binding) {
-    if (effectiveIsButton(binding) && binding?.action === "ToggleMute") {
-      return muteBehaviorLabel(binding?.mute_behavior);
-    }
     if (effectiveIsButton(binding)) return muteBehaviorLabel(binding?.mute_behavior);
     return binding?.mode === "Relative" ? "Relative" : "Absolute";
   }
@@ -256,8 +194,6 @@ export function createBindingsFeature({
 
   const nameDrafts = new Map();
 
-  const defaultLearnPanelTitle = () => t("bindings.waitingMidiTitle");
-  const defaultLearnPanelMessage = () => t("bindings.learnMessage");
   const hotkeyLearn = createHotkeyLearnController({
     dom: elements,
     translate: t,
@@ -275,7 +211,7 @@ export function createBindingsFeature({
       document,
       "pointerdown",
       (event) => {
-        const pendingId = getPendingFocusId();
+        const pendingId = selection.pendingFocusId;
         if (!pendingId) return;
         if (Date.now() < listState.suppressPendingFocusClearUntil) {
           return;
@@ -284,7 +220,7 @@ export function createBindingsFeature({
         if (target && target.classList?.contains("binding-name-input")) {
           return;
         }
-        setPendingFocusId(null);
+        selection.pendingFocusId = null;
       },
       true,
     );
@@ -311,20 +247,19 @@ export function createBindingsFeature({
     midiLearn.updateAuxLearnUi();
   }
 
-  const editorView = { elements, editorState, listState, t };
+  const getConfigBinding = () => editorState.draft;
+  const getBindingById = (id) => getBindings().find((binding) => binding.id === id) || null;
+  const editorView = { elements, editorState, listState, t, lifetime, getConfigBinding, getBindingById };
   const listValues = { bindingLastValues, bindingMuteValues, bindingInteractionTimes, getMuted, getVol };
-  const listSelection = { getEditingId, setEditingId, getPendingFocusId, setPendingFocusId };
 
   const listControls = createListControls({
     ...editorView,
-    ...listSelection,
-    lifetime,
+    selection,
     alertAction,
     bindingMatchesTypeFilter,
     bindingObjectIdentities,
     bindingSnapshotKey: (...args) => editPreview.bindingSnapshotKey(...args),
     bindingsCard,
-    getBindingById: (...args) => modal.getBindingById(...args),
     invoke,
     normalizeBindingTypeFilter,
     renderBindings: (...args) => renderBindings(...args),
@@ -334,16 +269,14 @@ export function createBindingsFeature({
   const valueDisplay =
     createValueDisplay({
       ...listValues,
-      getBindingById: (...args) => modal.getBindingById(...args),
+      getBindingById,
       getLiveMidiValue,
       renderedBindings,
     });
 
   const feedback = createFeedbackEditor({
     ...editorView,
-    lifetime,
     invoke,
-    getConfigBinding: (...args) => midiLearn.getConfigBinding(...args),
     renderConfigPreview: (...args) => preview.renderConfigPreview(...args),
     updateAuxLearnUi: (...args) => midiLearn.updateAuxLearnUi(...args),
   });
@@ -352,8 +285,6 @@ export function createBindingsFeature({
     ...editorView,
     ...listValues,
     SLIDER_ACTION_FLUSH_MS,
-    getBindingById: (...args) => modal.getBindingById(...args),
-    getConfigBinding: (...args) => midiLearn.getConfigBinding(...args),
     invoke,
     pendingSliderActionsByBinding,
     renderPreviewTarget: (...args) => preview.renderPreviewTarget(...args),
@@ -363,36 +294,27 @@ export function createBindingsFeature({
 
   const learnPanel = createLearnPanel({
     ...editorView,
-    defaultLearnPanelMessage,
-    defaultLearnPanelTitle,
     updateAuxLearnUi: (...args) => midiLearn.updateAuxLearnUi(...args),
   });
 
   const macros = createMacroWorkspace({
+    ...editorView,
     buildTarget,
-    elements,
-    getConfigBinding: (...args) => midiLearn.getConfigBinding(...args),
-    lifetime,
     macroState,
     renderConfigModal: (...args) => modal.renderConfigModal(...args),
     renderConfigPreview: (...args) => preview.renderConfigPreview(...args),
     resolveTargetDisplay,
     startHotkeyLearn,
-    t,
   });
 
   const modifiers = createFaderModifiers({
     ...editorView,
-    getConfigBinding: (...args) => midiLearn.getConfigBinding(...args),
-    lifetime,
     startAuxLearn: (...args) => assignment.startAuxLearn(...args),
     renderMidiMappingSummary: (...args) => midiLearn.renderMidiMappingSummary(...args),
   });
 
   const outputs = createFaderOutputs({
     ...editorView,
-    getConfigBinding: (...args) => midiLearn.getConfigBinding(...args),
-    lifetime,
     startAuxLearn: (...args) => assignment.startAuxLearn(...args),
     syncFeedbackOutputUi: feedback.syncFeedbackOutputUi,
     labelForMidiDevice,
@@ -410,9 +332,9 @@ export function createBindingsFeature({
 
   const editPreview = createEditPreview({
     bindingEdits,
+    getConfigBinding,
     editorState,
     getBindings,
-    getConfigBinding: midiLearn.getConfigBinding,
     renderBindings: (...args) => renderBindings(...args),
     renderConfigPreview: (...args) => preview.renderConfigPreview(...args),
   });
@@ -423,7 +345,7 @@ export function createBindingsFeature({
     ...listValues,
     getLiveMidiValue,
     iconForTarget,
-    labelForControl,
+    labelForControl: controlLabel,
     parseDisplayTags: editPreview.parseDisplayTags,
     resolveTargetDisplay,
   });
@@ -432,20 +354,17 @@ export function createBindingsFeature({
     alertAction,
     confirmAction,
     curveState,
-    elements,
-    getConfigBinding: midiLearn.getConfigBinding,
+    ...editorView,
     getCurvePresets,
     renderConfigModal: (...args) => modal.renderConfigModal(...args),
     renderConfigPreview: preview.renderConfigPreview,
     saveCurvePresets,
     setActionIcon: liveValues.setActionIcon,
-    t,
   });
 
   const soundboard = createSoundboardWorkspace({
     ...editorView,
     alertAction,
-    getConfigBinding: midiLearn.getConfigBinding,
     invoke,
     soundboardState,
     updateSliderFill: liveValues.updateSliderFill,
@@ -460,29 +379,22 @@ export function createBindingsFeature({
     ...editorView,
     clearTransferPrompt: learnPanel.clearTransferPrompt,
     curveState,
-    getBindings,
     hotkeyLearn,
     macroState,
     renderConfigPreview: preview.renderConfigPreview,
     renderModifiers: modifiers.renderModifiers,
     renderOutputs: outputs.renderOutputs,
     soundboardState,
-    syncButtonLightUi: (...args) => modes.syncButtonLightUi(...args),
+    syncButtonLightUi: feedback.syncButtonLightUi,
     syncFeedbackOutputUi: feedback.syncFeedbackOutputUi,
-  });
-
-  const modes = createAuxiliaryModes({
-    ...feedback,
-    ...editorView,
   });
 
   const assignment = createMappingAssignment({
     ...learnPanel,
     ...modal,
     ...midiLearn,
-    t,
+    ...editorView,
     applyPrimaryControlPreview: editPreview.applyPrimaryControlPreview,
-    editorState,
     getBindings,
     invoke,
     normalizeIndicatorControl: feedback.normalizeIndicatorControl,
@@ -493,11 +405,10 @@ export function createBindingsFeature({
     ...modal,
     ...soundboard,
     ...editorView,
-    ...listSelection,
+    selection,
     bindingEdits,
     getBindings,
-    getConfigBinding: midiLearn.getConfigBinding,
-    getDrag,
+    isBindingDragActive,
     macroPathForFirstStep: macros.macroPathForFirstStep,
     macroState,
     renderBindings: (...args) => renderBindings(...args),
@@ -513,7 +424,7 @@ export function createBindingsFeature({
     ...soundboard,
     ...editorView,
     ...listValues,
-    ...listSelection,
+    selection,
     bindingMatchesTypeFilter,
     bindingSearchText,
     buildTarget,
@@ -539,13 +450,11 @@ export function createBindingsFeature({
     ...feedback,
     ...editorView,
     alertAction,
-    lifetime,
     clearTransferPrompt: learnPanel.clearTransferPrompt,
     curveState,
     hotkeyLearn,
     renderConfigPreview: preview.renderConfigPreview,
     saveConfigModal: session.saveConfigModal,
-    syncButtonLightUi: modes.syncButtonLightUi,
   });
 
   function dispose() {
@@ -578,7 +487,7 @@ export function createBindingsFeature({
     syncButtonVisualState: valueDisplay.syncButtonVisualState,
     setButtonVisualState: valueDisplay.setButtonVisualState,
     getRenderedBindingRefs: (bindingId) => renderedBindings.get(bindingId),
-    hasMidiMappingDraft: () => Boolean(editorState.bindingId || listState.editingId),
+    hasMidiMappingDraft: () => Boolean(editorState.bindingId),
     getRenderedBindingIndex: () => renderedBindings,
     queueBindingReveal: listControls.queueBindingReveal,
     openBindingTargetPicker: listControls.openBindingTargetPicker,

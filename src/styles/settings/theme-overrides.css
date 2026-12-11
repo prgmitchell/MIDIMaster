@@ -523,7 +523,6 @@ body[data-theme] #binding-config-panel .binding-config-button--danger:hover {
   color: var(--danger);
 }
 
-body[data-theme] #binding-config-panel .binding-config-label,
 body[data-theme] #binding-config-panel .binding-config-preview-summary-value,
 body[data-theme] #binding-config-panel .binding-config-preview-track,
 body[data-theme] #binding-config-panel .binding-config-stack input[type="text"] {
@@ -608,19 +607,15 @@ body[data-theme] #main-screen .bindings-card {
 }
 
 body[data-theme] .settings-card,
-body[data-theme] .settings-list-card,
 body[data-theme] .inline-panel,
 body[data-theme] .modal-content,
 body[data-theme] .plugins-manager-row,
-body[data-theme] .plugins-store-row,
-body[data-theme] #plugins-page .plugins-browser-card,
-body[data-theme] .profile-page-row {
+body[data-theme] #plugins-page .plugins-browser-card {
   background: var(--ambient-card-background);
   background-clip: padding-box;
 }
 
-body[data-theme] .settings-maintenance-section,
-body[data-theme] .settings-updates-section {
+body[data-theme] .settings-maintenance-section {
   background: transparent;
   border-color: transparent;
 }
@@ -630,9 +625,7 @@ body[data-theme] .settings-maintenance-card--danger {
 }
 
 body[data-theme] .bindings-empty,
-body[data-theme] .profile-page-empty,
 body[data-theme] .plugins-store-empty,
-body[data-theme] .plugins-manager-loading,
 body[data-theme] .settings-maintenance-inset,
 body[data-theme] .settings-update-summary {
   background: var(--ambient-panel-background-subtle);
@@ -732,7 +725,6 @@ body[data-theme] :where(
 
 body[data-theme] :where(
   .settings-card-section-heading,
-  .appearance-subcard-title,
   .settings-maintenance-title,
   .midi-routes-title
 ) {
@@ -741,7 +733,6 @@ body[data-theme] :where(
 
 body[data-theme] :where(
   .settings-field-help,
-  .settings-card-description,
   .settings-maintenance-description,
   .midi-routes-empty
 ) {

@@ -552,8 +552,7 @@
   box-shadow: none;
 }
 
-.binding-config-panel--button .binding-config-preview-value-block,
-.binding-config-panel--button .binding-config-preview-summary--status {
+.binding-config-panel--button .binding-config-preview-value-block {
   display: none;
 }
 
@@ -570,8 +569,7 @@
   gap: 8px;
 }
 
-.binding-config-panel--button .binding-config-preview-summary--midi,
-.binding-config-panel--button .binding-config-preview-summary--status {
+.binding-config-panel--button .binding-config-preview-summary--midi {
   padding: 12px;
   border-radius: 12px;
   border: 1px solid rgba(120, 144, 184, 0.18);
@@ -616,13 +614,6 @@
   border-radius: 10px;
   font-size: 16px;
   font-weight: 600;
-}
-
-.binding-config-panel--button .binding-config-toggle-row {
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
 }
 
 .binding-config-panel--button .binding-config-section--button-light {

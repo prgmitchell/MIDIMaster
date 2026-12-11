@@ -1,11 +1,10 @@
+import { createDropdownShell } from "../../ui/dropdown_select.js";
 import {
   stripUnavailableSuffix,
   unavailableDeviceLabel,
   hasDuplicateInputRoute,
 } from "../device_preferences.js";
 import {
-  positionFloatingDropdownMenu,
-  wireDropdownToggle,
   renderLabelWithBadges,
   closeOpenDropdowns,
 } from "../../ui/dropdown_badges.js";
@@ -108,33 +107,13 @@ export function createDeviceOptions({
       selectedAvailableOption ||
       (selectedId ? options.find((option) => option.id === selectedId && option.unavailable) : null) ||
       options[0];
-    const root = document.createElement("div");
-    root.className = "target-dropdown midi-route-dropdown settings-select-dropdown";
-
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "target-button";
-    button.title = placeholderText;
+    const { root, button, display, menu } = createDropdownShell({
+      rootClass: "midi-route-dropdown settings-select-dropdown",
+      title: placeholderText,
+      listbox: true,
+      floating: { minHeight: 120, maxHeight: 260 },
+    });
     button.disabled = routeView.routeEditorApplyInFlight;
-    button.setAttribute("aria-haspopup", "listbox");
-    button.setAttribute("aria-expanded", "false");
-
-    const display = document.createElement("span");
-    display.className = "target-display";
-    const caret = document.createElement("span");
-    caret.className = "caret";
-    caret.textContent = "\u25be";
-    button.appendChild(display);
-    button.appendChild(caret);
-
-    const menu = document.createElement("div");
-    menu.className = "target-menu hidden";
-    menu.setAttribute("role", "listbox");
-    root.__positionDropdownMenu = () => {
-      if (menu.classList.contains("hidden")) return;
-      positionFloatingDropdownMenu({ menu, trigger: button, minHeight: 120, maxHeight: 260 });
-    };
-    wireDropdownToggle({ root, menu, trigger: button });
 
     const badges = selectedOption.unavailable ? [{ text: t("targets.unavailable"), kind: "state" }] : [];
     if (sharedOutput) badges.push({ text: t("midi.sharedOutput") });
@@ -182,8 +161,6 @@ export function createDeviceOptions({
       menu.appendChild(optionButton);
     });
 
-    root.appendChild(button);
-    root.appendChild(menu);
     wrapper.appendChild(root);
     return wrapper;
   }

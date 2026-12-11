@@ -27,7 +27,7 @@ export function createMidiLearn({
     const buttonLearnButton = elements.bindingConfigButtonLearnButton;
     const transferLocked = Boolean(editorState.transferPrompt);
     const learningPrimary = editorState.learnField === "control";
-    const binding = getConfigBinding();
+    const binding = editorState.draft;
     const isButton = effectiveIsButton(binding);
     const feedbackDisabled = binding?.feedback_enabled === false;
     const buttonFeedbackDisabled = isButton && feedbackDisabled;
@@ -166,16 +166,11 @@ export function createMidiLearn({
     };
   }
 
-  function getConfigBinding() {
-    return editorState.draft;
-  }
-
   return {
     updateAuxLearnUi,
     stopAuxLearn,
     renderMidiMappingSummary,
     formatPreviewMidiValue,
     normalizeAuxControl,
-    getConfigBinding,
   };
 }

@@ -1,13 +1,3 @@
-/* Setup Screen Redesign */
-.setup-form {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  max-width: 480px;
-  /* Prevent it from getting too wide on large screens */
-  margin-bottom: 16px;
-}
-
 .form-group {
   display: flex;
   flex-direction: column;

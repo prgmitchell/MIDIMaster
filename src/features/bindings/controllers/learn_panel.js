@@ -1,12 +1,6 @@
-/** learn panel workflow. */
-export function createLearnPanel({
-  elements,
-  defaultLearnPanelMessage,
-  defaultLearnPanelTitle,
-  editorState,
-  t,
-  updateAuxLearnUi,
-}) {
+import { renderLearnPanel } from "../../ui/learn_panel.js";
+
+export function createLearnPanel({ elements, editorState, t, updateAuxLearnUi }) {
   function clearTransferPrompt() {
     editorState.transferPrompt = null;
   }
@@ -16,71 +10,36 @@ export function createLearnPanel({
     updateAuxLearnUi();
   }
 
-  function hasLearnPanelSupport() {
-    return Boolean(elements.learnPanel);
-  }
-
-  function resetLearnPanelUi() {
-    if (!hasLearnPanelSupport()) return;
-    if (elements.learnPanelTitle)
-      elements.learnPanelTitle.textContent = defaultLearnPanelTitle();
-    if (elements.learnPanelMessage)
-      elements.learnPanelMessage.textContent = defaultLearnPanelMessage();
-    if (elements.learnPanelSpinner)
-      elements.learnPanelSpinner.classList.remove("hidden");
-    if (elements.learnPanelActions)
-      elements.learnPanelActions.classList.add("hidden");
-    if (elements.learnPanelCancel)
-      elements.learnPanelCancel.textContent = t("common.cancel");
-    if (elements.learnPanelConfirm) {
-      elements.learnPanelConfirm.textContent = t("common.transfer");
-      elements.learnPanelConfirm.classList.remove("hidden");
+  function setActions(allowTransfer) {
+    const { learnPanelCancel, learnPanelConfirm } = elements;
+    if (learnPanelCancel) learnPanelCancel.textContent = t("common.cancel");
+    if (learnPanelConfirm) {
+      learnPanelConfirm.textContent = t("common.transfer");
+      learnPanelConfirm.classList.toggle("hidden", !allowTransfer);
     }
   }
 
-  function showLearnPanel() {
-    if (!hasLearnPanelSupport()) return;
-    elements.learnPanel.classList.remove("hidden");
+  function resetLearnPanelUi() {
+    if (!elements.learnPanel) return;
+    renderLearnPanel(elements, t, { message: t("bindings.learnMessage") });
+    setActions(true);
   }
 
   function hideLearnPanel() {
-    if (!hasLearnPanelSupport()) return;
-    elements.learnPanel.classList.add("hidden");
+    elements.learnPanel?.classList.add("hidden");
     resetLearnPanelUi();
   }
 
   function setLearnPanelWaiting() {
-    if (!hasLearnPanelSupport()) return;
-    if (elements.learnPanelTitle)
-      elements.learnPanelTitle.textContent = defaultLearnPanelTitle();
-    if (elements.learnPanelMessage)
-      elements.learnPanelMessage.textContent = defaultLearnPanelMessage();
-    if (elements.learnPanelSpinner)
-      elements.learnPanelSpinner.classList.remove("hidden");
-    if (elements.learnPanelActions)
-      elements.learnPanelActions.classList.add("hidden");
-    showLearnPanel();
+    renderLearnPanel(elements, t, { message: t("bindings.learnMessage") });
+    elements.learnPanel?.classList.remove("hidden");
   }
 
   function setLearnPanelTransfer(message, { allowTransfer = true } = {}) {
-    if (!hasLearnPanelSupport()) return;
-    if (elements.learnPanelTitle)
-      elements.learnPanelTitle.textContent = allowTransfer
-        ? t("bindings.transferMapping")
-        : defaultLearnPanelTitle();
-    if (elements.learnPanelMessage)
-      elements.learnPanelMessage.textContent = message || "";
-    if (elements.learnPanelSpinner)
-      elements.learnPanelSpinner.classList.add("hidden");
-    if (elements.learnPanelActions)
-      elements.learnPanelActions.classList.remove("hidden");
-    if (elements.learnPanelCancel)
-      elements.learnPanelCancel.textContent = t("common.cancel");
-    if (elements.learnPanelConfirm) {
-      elements.learnPanelConfirm.textContent = t("common.transfer");
-      elements.learnPanelConfirm.classList.toggle("hidden", !allowTransfer);
-    }
-    showLearnPanel();
+    if (!elements.learnPanel) return;
+    renderLearnPanel(elements, t, { message: message || "", transfer: true, allowTransfer });
+    setActions(allowTransfer);
+    elements.learnPanel.classList.remove("hidden");
   }
 
   return {

@@ -223,8 +223,27 @@ export function createFeedbackEditor({
     renderConfigPreview();
   }
 
+  function syncButtonLightUi(binding) {
+    const select = elements.bindingConfigButtonLightSelect;
+    if (!select) return;
+    select.value = buttonLightSelectValue(binding);
+    select.disabled = false;
+    select.title = t("bindings.toggleMuteLight");
+    const row = elements.bindingConfigButtonLightSelectRow || select.closest?.(".binding-config-select-row");
+    row?.classList.remove("is-disabled", "hidden");
+    const dropdown = listState.buttonLightDropdown;
+    if (dropdown) {
+      dropdown.button.disabled = false;
+      dropdown.button.title = t("bindings.toggleMuteLight");
+      dropdown.button.setAttribute("aria-disabled", "false");
+      dropdown.root.classList.remove("is-disabled");
+      renderButtonLightDropdown();
+    }
+    syncMapping(buttonFields, binding);
+  }
+
   return {
-    buttonLightSelectValue,
+    syncButtonLightUi,
     renderButtonLightDropdown,
     renderIndicatorDropdowns,
     normalizeIndicatorControl,

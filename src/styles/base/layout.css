@@ -1,28 +1,3 @@
-.settings-button {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
-  font-size: 18px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.settings-button:hover {
-  background: rgba(255, 255, 255, 0.18);
-}
-
-.app-name-strong {
-  font-weight: 800;
-}
-
-.app-name-light {
-  font-weight: 600;
-}
-
 h2 {
   margin: 0 0 10px;
 }
@@ -37,53 +12,6 @@ main {
   overflow: hidden;
 }
 
-.main-top {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: 18px;
-  width: 100%;
-}
-
-.main-top .card {
-  height: 100%;
-  padding: 10px 14px;
-}
-
-.device-row {
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 0;
-}
-
-.device-picker-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 12px;
-  margin-bottom: 0;
-}
-
-.device-picker-grid .form-group {
-  min-width: 0;
-}
-
-.device-picker-grid .form-group label {
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
-.device-picker-grid .form-group select {
-  width: 100%;
-}
-
-.main-top .row {
-  margin-bottom: 4px;
-}
-
-.main-top+.card {
-  margin-top: 0;
-}
-
 #main-screen {
   display: flex;
   flex-direction: column;
@@ -91,4 +19,3 @@ main {
   flex: 1;
   min-height: 0;
 }
-

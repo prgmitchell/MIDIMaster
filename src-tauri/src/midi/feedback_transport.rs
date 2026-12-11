@@ -126,15 +126,27 @@ impl MidiManager {
         result
     }
 
+    pub(crate) fn clear_binding_feedback(&mut self, binding: &Binding) -> Result<()> {
+        if binding.is_button_binding() {
+            self.send_binding_light_feedback(binding, 0.0)
+        } else {
+            self.send_binding_feedback_position(binding, 0.0)
+        }
+    }
+
     pub fn send_feedback(
         &mut self,
-        device_id: &str,
-        channel: u8,
-        controller: u8,
-        value: f32, // volume or mute state (1.0 = on/muted, 0.0 = off/unmuted)
-        msg_type: MidiMessageType,
+        control: &crate::bindings::BindingKey,
+        value: f32,
     ) -> Result<()> {
-        self.send_feedback_inner(device_id, channel, controller, value, msg_type, None)
+        self.send_feedback_inner(
+            &control.device_id,
+            control.channel,
+            control.controller,
+            value,
+            control.msg_type.clone(),
+            None,
+        )
     }
 
     pub(super) fn send_feedback_inner(

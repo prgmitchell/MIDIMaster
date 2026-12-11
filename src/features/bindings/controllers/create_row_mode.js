@@ -1,31 +1,16 @@
+import { createDropdownShell } from "../../ui/dropdown_select.js";
 import { modeTooltip, effectiveIsButton, buttonModeValue } from "../shape_helpers.js";
-import {
-  renderLabelWithBadges,
-  positionFloatingDropdownMenu,
-  wireDropdownToggle,
-} from "../../ui/dropdown_badges.js";
+import { renderLabelWithBadges } from "../../ui/dropdown_badges.js";
 import { normalizeRelativeFormat } from "../../../core/binding_model.js";
 
 /** create row mode workflow. */
 export function createRowModeController({ bindingEdits, renderBindings, t }) {
   function createRowMode(binding) {
-    const modeDropdown = document.createElement("div");
-    modeDropdown.className = "target-dropdown mode-dropdown";
-    const modeButton = document.createElement("button");
-    modeButton.type = "button";
-    modeButton.className = "target-button";
-    modeButton.title = t("bindings.controlMode");
-    modeButton.setAttribute("aria-haspopup", "listbox");
-    modeButton.setAttribute("aria-expanded", "false");
-    const modeDisplay = document.createElement("span");
-    modeDisplay.className = "target-display";
-    const modeCaret = document.createElement("span");
-    modeCaret.className = "caret";
-    modeCaret.textContent = "\u25be";
-    modeButton.appendChild(modeDisplay);
-    modeButton.appendChild(modeCaret);
-    const modeMenu = document.createElement("div");
-    modeMenu.className = "target-menu hidden";
+    const { root: modeDropdown, button: modeButton, display: modeDisplay, menu: modeMenu } = createDropdownShell({
+      rootClass: "mode-dropdown",
+      title: t("bindings.controlMode"),
+      floating: { minHeight: 132, maxHeight: 240 },
+    });
 
     const modeOptions = [
       { value: "fader_abs", label: t("bindings.absolute"), badge: t("bindings.fader"), title: "" },
@@ -118,20 +103,6 @@ export function createRowModeController({ bindingEdits, renderBindings, t }) {
       modeButton.title = activeModeOption.title;
       modeButton.setAttribute("aria-label", activeModeOption.title);
     }
-
-    modeDropdown.__positionDropdownMenu = () => {
-      positionFloatingDropdownMenu({
-        menu: modeMenu,
-        trigger: modeButton,
-        minHeight: 132,
-        maxHeight: 240,
-      });
-    };
-
-    wireDropdownToggle({ root: modeDropdown, menu: modeMenu, trigger: modeButton });
-
-    modeDropdown.appendChild(modeButton);
-    modeDropdown.appendChild(modeMenu);
 
     return modeDropdown;
   }

@@ -1,4 +1,5 @@
-use crate::model::{MidiEvent, MidiMessageType};
+use crate::bindings::BindingKey;
+use crate::model::MidiEvent;
 use serde::Serialize;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -6,25 +7,6 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const MAX_ACTION_SAMPLES: usize = 100_000;
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct AuditMidiKey {
-    device_id: String,
-    channel: u8,
-    controller: u8,
-    msg_type: MidiMessageType,
-}
-
-impl From<&MidiEvent> for AuditMidiKey {
-    fn from(event: &MidiEvent) -> Self {
-        Self {
-            device_id: event.device_id.clone(),
-            channel: event.channel,
-            controller: event.controller,
-            msg_type: event.msg_type.clone(),
-        }
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(super) struct InputObservation {
@@ -38,7 +20,7 @@ pub(super) struct InputObservation {
 #[derive(Debug)]
 pub(crate) struct MidiEnqueueToken {
     generation: u64,
-    key: AuditMidiKey,
+    key: BindingKey,
     input: InputObservation,
     pub(crate) at: Instant,
     enqueued_epoch_ms: f64,
@@ -51,9 +33,9 @@ struct NativeActionMetrics {
     processing_us: Vec<u64>,
     dispatch_us: Vec<u64>,
     applied_us: Vec<u64>,
-    expected: HashMap<AuditMidiKey, InputObservation>,
-    dispatched: HashMap<AuditMidiKey, InputObservation>,
-    applied: HashMap<AuditMidiKey, InputObservation>,
+    expected: HashMap<BindingKey, InputObservation>,
+    dispatched: HashMap<BindingKey, InputObservation>,
+    applied: HashMap<BindingKey, InputObservation>,
     outcomes: ActionOutcomes,
     synthetic_targets: HashMap<String, SyntheticTargetSnapshot>,
 }
@@ -112,7 +94,7 @@ impl NativeActionMetrics {
             value_14: event.value_14,
         };
         self.next_sequence = self.next_sequence.wrapping_add(1);
-        let key = AuditMidiKey::from(event);
+        let key = BindingKey::from_event(event);
         self.expected.insert(key.clone(), input.clone());
         MidiEnqueueToken {
             generation: self.generation,
@@ -415,8 +397,8 @@ fn duration_snapshot(mut samples: Vec<u64>) -> NativeActionSnapshot {
 }
 
 fn convergence_snapshot(
-    expected: &HashMap<AuditMidiKey, InputObservation>,
-    observed: &HashMap<AuditMidiKey, InputObservation>,
+    expected: &HashMap<BindingKey, InputObservation>,
+    observed: &HashMap<BindingKey, InputObservation>,
     require_sequence: bool,
 ) -> MidiConvergenceSnapshot {
     let mismatches = expected

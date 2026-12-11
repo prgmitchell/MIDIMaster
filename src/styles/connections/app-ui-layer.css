@@ -56,7 +56,6 @@ body[data-theme] .connections-nav-indicator {
 
 body[data-theme] .connection-item-header,
 body[data-theme] .plugins-manager-row,
-body[data-theme] .plugins-store-row,
 body[data-theme] .connection-description,
 body[data-theme] .connection-status {
   background: var(--surface-raised);
@@ -65,50 +64,36 @@ body[data-theme] .connection-status {
 }
 
 body[data-theme] .connection-name,
-body[data-theme] .plugins-manager-row-name,
-body[data-theme] .plugins-store-row-name {
+body[data-theme] .plugins-manager-row-name {
   color: var(--text-primary);
 }
 
 body[data-theme] .plugins-manager-row-meta,
-body[data-theme] .plugins-store-row-meta,
-body[data-theme] .plugins-store-row-desc,
 body[data-theme] .connection-description p,
-body[data-theme] .plugins-manager-status,
 body[data-theme] .plugins-store-status,
-body[data-theme] .plugins-manager-loading,
 body[data-theme] .plugins-store-empty,
 body[data-theme] .connection-placeholder p {
   color: var(--text-muted);
 }
 
-body[data-theme] .plugins-store-search,
 body[data-theme] .connection-button,
-body[data-theme] .plugins-manager-add,
-body[data-theme] .plugins-manager-uninstall,
 body[data-theme] .settings-action,
-body[data-theme] .settings-reset,
-body[data-theme] .settings-mini-toggle {
+body[data-theme] .settings-reset {
   background: var(--control-bg);
   border-color: var(--control-border);
   color: var(--text-primary);
 }
 
 body[data-theme] .connection-button:hover,
-body[data-theme] .plugins-manager-add:hover,
-body[data-theme] .plugins-manager-uninstall:hover,
-body[data-theme] .settings-action:hover,
-body[data-theme] .settings-mini-toggle:hover {
+body[data-theme] .settings-action:hover {
   background: var(--control-bg-hover);
   border-color: var(--control-border-strong);
 }
 
 body[data-theme] .settings-reset,
 body[data-theme] .connection-button.danger,
-body[data-theme] .plugins-manager-uninstall,
 body[data-theme] .settings-reset:hover,
-body[data-theme] .connection-button.danger:hover,
-body[data-theme] .plugins-manager-uninstall:hover {
+body[data-theme] .connection-button.danger:hover {
   background: var(--danger-soft);
   border-color: var(--danger);
   color: var(--danger);
@@ -126,12 +111,6 @@ body[data-theme] .plugins-toggle input:checked + .plugins-toggle-ui {
 
 body[data-theme] .plugins-toggle input:checked + .plugins-toggle-ui::after {
   background: var(--accent);
-}
-
-body[data-theme] .settings-title,
-body[data-theme] .settings-update-meta-label,
-body[data-theme] .settings-update-meta {
-  color: var(--text-secondary);
 }
 
 body[data-theme] .settings-inline-status.error {
@@ -243,4 +222,3 @@ body[data-theme] .target-category.active .target-category-count {
 body[data-theme] .target-panel-empty {
   border-color: var(--control-border);
 }
-

@@ -32,14 +32,6 @@
   scrollbar-gutter: stable;
 }
 
-.settings-page-title {
-  margin: 0 10px 18px;
-  font-size: 18px;
-  line-height: 1.2;
-  font-weight: 750;
-  color: var(--text-primary);
-}
-
 .settings-nav-indicator {
   position: absolute;
   left: 0;

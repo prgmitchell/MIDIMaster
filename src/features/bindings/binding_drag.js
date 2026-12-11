@@ -17,14 +17,14 @@ export function findPlaceholderVisibleIndex(children, visibleBindingIds = []) {
 
 export function createBindingDragController({
   container,
-  getDragState,
-  setDragState,
   getBindings,
   bindingEdits,
   renderBindings,
   flushPendingRerender,
   documentRef = document,
 }) {
+  let currentDrag = null;
+
   function start(item, dragInfo, event) {
     const rect = item.getBoundingClientRect();
     const ghost = item.cloneNode(true);
@@ -52,7 +52,7 @@ export function createBindingDragController({
         .map((bindingItem) => String(bindingItem.dataset?.bindingId || ""))
         .filter(Boolean);
 
-    setDragState({
+    currentDrag = {
       bindingId,
       visibleIndex,
       visibleBindingIds,
@@ -64,13 +64,13 @@ export function createBindingDragController({
       startX: event.clientX,
       startY: event.clientY,
       active: false,
-    });
+    };
     item.classList.add("dragging");
     documentRef.body.classList.add("dragging-binding");
   }
 
   function update(event) {
-    const dragState = getDragState();
+    const dragState = currentDrag;
     if (!dragState) return;
 
     const deltaX = event.clientX - dragState.startX;
@@ -104,13 +104,13 @@ export function createBindingDragController({
   }
 
   async function end() {
-    const dragState = getDragState();
+    const dragState = currentDrag;
     if (!dragState) return;
     const { bindingId, visibleIndex, visibleBindingIds, active } = dragState;
     const newIndex = active
       ? findPlaceholderVisibleIndex(container.children, visibleBindingIds)
       : null;
-    setDragState(null);
+    currentDrag = null;
     // Leave the row at the drop position while the native write is pending.
     if (active && newIndex !== null) container.insertBefore(dragState.item, dragState.placeholder);
     cleanup(dragState);
@@ -137,12 +137,12 @@ export function createBindingDragController({
   }
 
   function cancel() {
-    const dragState = getDragState();
+    const dragState = currentDrag;
     if (!dragState) return;
     cleanup(dragState);
-    setDragState(null);
+    currentDrag = null;
     flushPendingRerender();
   }
 
-  return { start, update, end, cancel };
+  return { start, update, end, cancel, isBindingDragActive: () => Boolean(currentDrag) };
 }

@@ -1,7 +1,6 @@
 use super::update_activity_button_light_hold_feedback;
 use crate::binding_actions;
 use crate::bindings::BindingKey;
-use crate::feedback::{self, FeedbackSendOptions};
 use crate::model::{self, Binding, BindingTarget, MidiEvent};
 use crate::run_logger;
 use crate::AppState;
@@ -23,15 +22,11 @@ fn emit_button_feedback(
     if !input_active {
         update_activity_button_light_hold_feedback(state, binding, key.clone(), false);
     }
-    feedback::send_button_light_feedback_to_binding(
+    super::send_immediate_button_light_feedback(
         state,
         binding,
-        FeedbackSendOptions {
-            value: feedback_value,
-            silent: false,
-            force_hardware_feedback: true,
-            context: "special_action_button",
-        },
+        feedback_value,
+        "special_action_button",
     );
     if input_active {
         update_activity_button_light_hold_feedback(state, binding, key, true);
@@ -61,16 +56,7 @@ fn clear_profile_switch_button_feedback(
         }
     }
     state.set_binding_action_value(&key, 0.0);
-    feedback::send_button_light_feedback_to_binding(
-        state,
-        binding,
-        FeedbackSendOptions {
-            value: 0.0,
-            silent: false,
-            force_hardware_feedback: true,
-            context: "profile_switch_button",
-        },
-    );
+    super::send_immediate_button_light_feedback(state, binding, 0.0, "profile_switch_button");
     let _ = app.emit(
         "volume_update",
         serde_json::json!({

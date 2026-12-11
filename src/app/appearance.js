@@ -32,19 +32,7 @@ export function getBuiltInAppearancePresets() {
 export function defaultAppearanceSettings() {
   return {
     activeThemeId: "system",
-    accentColor: BUILT_IN_PRESETS.system.accentColor,
-    colorTemperature: 50,
-    cornerRadius: 4,
-    animations: true,
-    backgroundEffects: true,
-    effectIntensity: 30,
-    surfaceContrast: 50,
-    iconGlow: 50,
-    transparency: 30,
-    fontFamily: DEFAULT_FONT_FAMILY,
-    fontSize: DEFAULT_FONT_SIZE,
-    textRendering: DEFAULT_TEXT_RENDERING,
-    tokens: {},
+    ...normalizeThemeStyle({}, BUILT_IN_PRESETS.system.accentColor),
     customThemes: [],
   };
 }
@@ -106,28 +94,19 @@ export function normalizeCustomTheme(theme, index = 0) {
 
 export function normalizeAppearanceSettings(source = {}) {
   const current = source && typeof source === "object" ? source : {};
-  const defaults = defaultAppearanceSettings();
-  const customThemes =
-    (Array.isArray(current.customThemes) ? current.customThemes : current.custom_themes) || [];
-  const normalizedCustomThemes = [];
+  const customThemes = Array.isArray(current.customThemes) ? current.customThemes : current.custom_themes || [];
+  const themesById = new Map();
   customThemes.forEach((theme, index) => {
     const normalized = normalizeCustomTheme(theme, index);
-    if (!normalizedCustomThemes.some((existing) => existing.id === normalized.id)) {
-      normalizedCustomThemes.push(normalized);
-    }
+    if (!themesById.has(normalized.id)) themesById.set(normalized.id, normalized);
   });
 
-  const activeThemeId = normalizeId(current.activeThemeId || current.active_theme_id, defaults.activeThemeId);
-  const activeExists =
-    BUILT_IN_IDS.has(activeThemeId) || normalizedCustomThemes.some((theme) => theme.id === activeThemeId);
-  const activePreset =
-    BUILT_IN_PRESETS[activeExists ? activeThemeId : defaults.activeThemeId] || BUILT_IN_PRESETS.system;
-
+  const id = normalizeId(current.activeThemeId || current.active_theme_id);
+  const preset = BUILT_IN_IDS.has(id) ? BUILT_IN_PRESETS[id] : BUILT_IN_PRESETS.system;
   return {
-    ...defaults,
-    activeThemeId: activeExists ? activeThemeId : defaults.activeThemeId,
-    ...normalizeThemeStyle(current, activePreset.accentColor || defaults.accentColor),
-    customThemes: normalizedCustomThemes,
+    activeThemeId: themesById.has(id) ? id : preset.id,
+    ...normalizeThemeStyle(current, preset.accentColor),
+    customThemes: [...themesById.values()],
   };
 }
 
@@ -166,10 +145,9 @@ export function resolveAppearance(appearance, options = {}) {
       : activeCustom
         ? BUILT_IN_PRESETS[preset.basePresetId]?.base || preset.scheme || scheme
         : preset.base;
-  const accentColor = activeCustom?.accentColor || settings.accentColor || preset.accentColor;
-  const colorTemperature = activeCustom?.colorTemperature ?? settings.colorTemperature;
-  const surfaceContrast = activeCustom?.surfaceContrast ?? settings.surfaceContrast;
-  const iconGlow = activeCustom?.iconGlow ?? settings.iconGlow;
+  const style = activeCustom || settings;
+  const accentColor = style.accentColor || preset.accentColor;
+  const { colorTemperature, surfaceContrast, iconGlow } = style;
   const tokenOverrides = {
     ...(settings.tokens || {}),
     ...(activeCustom?.tokens || {}),
@@ -221,19 +199,19 @@ export function resolveAppearance(appearance, options = {}) {
     scheme,
     tokens,
     fontStack:
-      FONT_STACKS[activeCustom?.fontFamily || settings.fontFamily]?.stack ||
+      FONT_STACKS[style.fontFamily]?.stack ||
       FONT_STACKS[DEFAULT_FONT_FAMILY].stack,
-    fontSize: activeCustom?.fontSize ?? settings.fontSize,
+    fontSize: style.fontSize,
     textRendering:
-      TEXT_RENDERING_MODES[activeCustom?.textRendering || settings.textRendering]?.value ||
+      TEXT_RENDERING_MODES[style.textRendering]?.value ||
       TEXT_RENDERING_MODES.auto.value,
-    cornerRadius: activeCustom?.cornerRadius ?? settings.cornerRadius,
-    animations: activeCustom?.animations ?? settings.animations,
-    backgroundEffects: activeCustom?.backgroundEffects ?? settings.backgroundEffects,
-    effectIntensity: activeCustom?.effectIntensity ?? settings.effectIntensity,
+    cornerRadius: style.cornerRadius,
+    animations: style.animations,
+    backgroundEffects: style.backgroundEffects,
+    effectIntensity: style.effectIntensity,
     surfaceContrast,
     iconGlow,
-    transparency: activeCustom?.transparency ?? settings.transparency,
+    transparency: style.transparency,
     accentColor: normalizeHexColor(accentColor, BUILT_IN_PRESETS.system.accentColor),
   };
 }
@@ -257,37 +235,23 @@ export function applyAppearanceToDocument(appearance, options = {}) {
     const cssVar = TOKEN_TO_VAR[key];
     if (cssVar) root.style.setProperty(cssVar, value);
   });
-  const radius = `${Math.round(resolved.cornerRadius)}px`;
-  root.style.setProperty("--radius-control", radius);
-  root.style.setProperty(
-    "--radius-card",
-    `${Math.min(8, Math.max(2, Math.round(resolved.cornerRadius + 1)))}px`,
-  );
-  root.style.setProperty(
-    "--radius-panel",
-    `${Math.min(8, Math.max(2, Math.round(resolved.cornerRadius + 2)))}px`,
-  );
-  root.style.setProperty("--app-font-family", resolved.fontStack);
-  root.style.setProperty("--app-font-size", `${resolved.fontSize}px`);
-  root.style.setProperty("--text-rendering-mode", resolved.textRendering);
-  document.documentElement.style.setProperty("--app-font-family", resolved.fontStack);
-  document.documentElement.style.setProperty("--app-font-size", `${resolved.fontSize}px`);
-  document.documentElement.style.setProperty("--text-rendering-mode", resolved.textRendering);
-  root.style.setProperty(
-    "--appearance-effect-opacity",
-    resolved.backgroundEffects ? String(resolved.effectIntensity / 100) : "0",
-  );
-  root.style.setProperty(
-    "--appearance-effect-accent",
-    resolved.backgroundEffects ? `${Math.round(resolved.effectIntensity * 0.32)}%` : "0%",
-  );
-  root.style.setProperty(
-    "--appearance-effect-success",
-    resolved.backgroundEffects ? `${Math.round(resolved.effectIntensity * 0.22)}%` : "0%",
-  );
-  root.style.setProperty("--appearance-surface-opacity", String((100 - resolved.transparency) / 100));
-  root.style.setProperty("--appearance-surface-opacity-percent", `${100 - resolved.transparency}%`);
-  root.style.setProperty("--appearance-transparency", `${resolved.transparency}%`);
+  const { cornerRadius, transparency } = resolved;
+  const glow = resolved.backgroundEffects ? resolved.effectIntensity : 0;
+  const radius = (offset) => Math.min(8, Math.max(2, Math.round(cornerRadius + offset)));
+  root.style.setProperty("--radius-control", Math.round(cornerRadius) + "px");
+  root.style.setProperty("--radius-card", radius(1) + "px");
+  root.style.setProperty("--radius-panel", radius(2) + "px");
+  for (const element of [root, document.documentElement]) {
+    element.style.setProperty("--app-font-family", resolved.fontStack);
+    element.style.setProperty("--app-font-size", resolved.fontSize + "px");
+    element.style.setProperty("--text-rendering-mode", resolved.textRendering);
+  }
+  root.style.setProperty("--appearance-effect-opacity", String(glow / 100));
+  root.style.setProperty("--appearance-effect-accent", Math.round(glow * 0.32) + "%");
+  root.style.setProperty("--appearance-effect-success", Math.round(glow * 0.22) + "%");
+  root.style.setProperty("--appearance-surface-opacity", String((100 - transparency) / 100));
+  root.style.setProperty("--appearance-surface-opacity-percent", (100 - transparency) + "%");
+  root.style.setProperty("--appearance-transparency", transparency + "%");
   root.style.setProperty("--motion-fast", resolved.animations ? "120ms" : "0ms");
   root.style.setProperty("--motion-normal", resolved.animations ? "180ms" : "0ms");
   root.style.setProperty("--motion-page", resolved.animations ? "100ms" : "0ms");
@@ -348,9 +312,7 @@ export function applyAppearancePatch(appearance, patch, options = {}) {
 
 export function applyBuiltInPreset(appearance, presetId) {
   const preset = BUILT_IN_PRESETS[presetId] || BUILT_IN_PRESETS.system;
-  const defaults = defaultAppearanceSettings();
   return normalizeAppearanceSettings({
-    ...defaults,
     activeThemeId: preset.id,
     accentColor: preset.accentColor,
     tokens: {},

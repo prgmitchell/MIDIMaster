@@ -340,22 +340,8 @@ pub(super) async fn run_macro_binding(
 pub fn spawn_macro_binding(app: AppHandle, binding_id: String, silent: bool) {
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
-        let binding = {
-            let profile_guard = match state.active_profile.lock() {
-                Ok(profile) => profile,
-                Err(_) => return,
-            };
-            let Some(profile) = profile_guard.as_ref() else {
-                return;
-            };
-            match profile
-                .bindings
-                .iter()
-                .find(|binding| binding.id == binding_id)
-            {
-                Some(binding) => binding.clone(),
-                None => return,
-            }
+        let Ok(Some(binding)) = state.active_binding(&binding_id) else {
+            return;
         };
         if let Err(err) = run_macro_binding(app.clone(), &state, binding, silent).await {
             run_logger::warn(
