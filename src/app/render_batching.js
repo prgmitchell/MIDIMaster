@@ -57,17 +57,12 @@ export function createFrameBatcher({
   return {
     queue,
     flush,
+    clear() {
+      preserved.length = 0;
+      latestByKey.clear();
+    },
     pendingCount: () => preserved.length + latestByKey.size,
   };
-}
-
-export function midiPayloadControlKey(payload = {}) {
-  return [
-    String(payload.device_id || payload.deviceId || ""),
-    Number(payload.channel ?? 0),
-    Number(payload.controller ?? 0),
-    String(payload.msg_type || payload.msgType || "ControlChange"),
-  ].join(":");
 }
 
 export function volumePayloadKey(payload = {}) {

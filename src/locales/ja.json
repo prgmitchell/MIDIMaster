@@ -534,6 +534,7 @@
   "settings.cannotUndo": "このアクションは元に戻すことができません.",
   "settings.resetAppDataDescription": "プロファイル、バインディング、デバイス選択、および保存されたアプリの設定は、デフォルトに復元されます.",
   "settings.resetAppDataConfirmMessage": "これは、プロファイル、バインディング、デバイス選択、および保存されたアプリの設定をデフォルトに復元します。 このアクションは元に戻すことができません.",
+  "settings.resetFailed": "リセットが完了しませんでした。一部のデータはすでに変更されている可能性があります。\n\n{message}",
   "settings.midiDeviceInventory": "MIDI??????",
   "settings.midiDeviceInventoryDescription": "When enabled, shares app version, privacy notice version, MIDI input/output names, local MIDI port IDs, selected routes, and counts.",
   "settings.midiDeviceInventoryToggle": "Share inventory",

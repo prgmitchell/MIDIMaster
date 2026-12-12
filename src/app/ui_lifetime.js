@@ -8,6 +8,10 @@ export function createUiLifetime() {
       target.addEventListener(event, handler, options);
       cleanup.push(() => target.removeEventListener?.(event, handler, options));
     },
+    onDispose(fn) {
+      if (disposed) fn();
+      else cleanup.push(fn);
+    },
     dispose() {
       if (disposed) return;
       disposed = true;

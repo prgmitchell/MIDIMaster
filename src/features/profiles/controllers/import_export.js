@@ -6,7 +6,6 @@ export function createImportExport({
   invoke,
   loadProfileByName,
   normalizeProfileName,
-  refreshProfiles,
   showAlert,
   showChoices,
   t,
@@ -58,16 +57,7 @@ export function createImportExport({
         }
       }
 
-      const profileToSave = {
-        ...importedProfile,
-        name: nextName,
-      };
-
-      await flushProfileSave();
-      await targetState.beforeSwitch();
-      await invoke("save_profile", { profile: profileToSave, activate: false });
-      await loadProfileByName(nextName, { checkpoint: false });
-      await refreshProfiles(nextName);
+      await loadProfileByName(nextName, { importedProfile: { ...importedProfile, name: nextName } });
       closeProfileDropdown();
 
       const message = nextName === baseName
@@ -75,7 +65,6 @@ export function createImportExport({
         : t("profiles.importedAsMessage", { name: nextName });
       showAlert(t("profiles.importedTitle"), message);
     } catch (error) {
-      targetState.resume();
       showAlert(t("profiles.importFailedTitle"), String(error));
     }
   }

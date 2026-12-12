@@ -6,6 +6,41 @@ import { eventually, pause } from "./desktop.mjs";
 
 export const stateTransitions = [
   [
+    "periodic checkpoints save native state once and guard integration restores during Solo",
+    async (app) => {
+      const calls = await app.eval(`(async () => {
+        const { createProfileTargetState } = await import("./features/profiles/controllers/target_state.js");
+        const target = { Integration: { integration_id: "test", kind: "volume" } };
+        const calls = [];
+        const bindings = [];
+        let solo = false;
+        const plugin = {
+          restoreTargetState() { calls.push("restore"); return true; },
+          captureTargetState() { calls.push("capture"); return { volume: 0.5 }; },
+        };
+        const state = createProfileTargetState({
+          getActiveProfileName: () => "test",
+          getBindings: () => bindings,
+          getPluginHost: () => ({ getIntegration: () => plugin }),
+          invoke: async (_, { targetStates }) => {
+            calls.push(targetStates.length);
+            return !solo;
+          },
+        });
+        try {
+          await state.loaded({});
+          bindings.push({ target });
+          solo = true;
+          await state.loaded({ target_states: [{ target, state: { volume: 0.2 } }] });
+          solo = false;
+          await state.tick();
+          return calls.slice();
+        } finally { await state.dispose(); }
+      })()`);
+      assert.deepEqual(calls, [0, 0, 0, "restore", "capture", 1]);
+    },
+  ],
+  [
     "checkpoints survive binding edits and retire when the target is removed",
     async (app) => {
       const profile = await app.invoke("get_active_profile");

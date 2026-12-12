@@ -3,6 +3,7 @@ use super::*;
 #[tauri::command]
 pub fn reset_app_data(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     run_logger::warn("settings", "reset_app_data_requested", "");
+    let mut dispatch = state.midi_dispatch.lock().map_err(|_| "Lock poisoned")?;
     state
         .profile_store
         .clear_all()
@@ -16,16 +17,17 @@ pub fn reset_app_data(app: AppHandle, state: State<'_, AppState>) -> Result<(), 
         midi.stop();
     }
 
-    if let Ok(mut profile) = state.active_profile.lock() {
-        *profile = None;
+    {
+        let mut active = state.active_profile.lock().map_err(|_| "Lock poisoned")?;
+        *active = None;
+        state
+            .midi_event_queue
+            .lock()
+            .map_err(|_| "Lock poisoned")?
+            .set_profile(None);
     }
-
-    if let Ok(mut feedback) = state.feedback_values.lock() {
-        feedback.clear();
-    }
-    if let Ok(mut values) = state.binding_action_values.lock() {
-        values.clear();
-    }
+    state.forget_controls(&mut dispatch, |_| true);
+    drop(dispatch);
 
     if let Ok(mut settings) = state.osd_settings.lock() {
         *settings = OsdSettings::default();

@@ -42,7 +42,7 @@ export function createMacroWorkspace(dependencies) {
   });
   return {
     macroPathForFirstStep: tree.macroPathForFirstStep,
-    ensureMacroConfigDom: config.ensureMacroConfigDom,
+    bindMacroControls: config.bindMacroControls,
     cancelMacroDrag: drag.cancelMacroDrag,
     endMacroDrag: drag.endMacroDrag,
     updateMacroDrag: drag.updateMacroDrag,

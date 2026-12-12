@@ -253,6 +253,10 @@ impl AudioBackend for WindowsAudioBackend {
     }
 
     fn set_device_volume(&self, device_id: &str, volume: f32) -> Result<()> {
+        #[cfg(feature = "e2e")]
+        if let Some(result) = crate::perf_audit::e2e_audio::set_device_volume(device_id, volume) {
+            return result;
+        }
         write_device(device_id, AudioWrite::Volume(volume.clamp(0.0, 1.0)))
     }
 
@@ -605,14 +609,7 @@ fn collect_device_sessions(
     include_visuals: bool,
 ) -> Result<()> {
     visit_audio_sessions::<()>(device, |control2, simple, process_id| {
-        let base_id = session_identifier(control2, process_id)
-            .unwrap_or_else(|| format!("pid:{}", process_id));
-        let session_id = if default_device_id == Some(device_id) {
-            base_id
-        } else {
-            format!("{}|{}", device_id, base_id)
-        };
-
+        let session_id = session_address(control2, process_id, device_id, default_device_id);
         if let Some(session) = session_info_from_control(
             control2,
             simple,
@@ -646,14 +643,8 @@ fn session_info_for_process(
             return Ok(SessionVisit::Continue);
         }
 
-        let base_id = session_identifier(control2, session_process_id)
-            .unwrap_or_else(|| format!("pid:{}", session_process_id));
-        let session_id = if default_device_id == Some(device_id) {
-            base_id
-        } else {
-            format!("{}|{}", device_id, base_id)
-        };
-
+        let session_id =
+            session_address(control2, session_process_id, device_id, default_device_id);
         if let Some(session) = session_info_from_control(
             control2,
             simple,
@@ -893,8 +884,7 @@ fn write_session_on_device(
     write: AudioWrite,
 ) -> Result<bool> {
     let (updated, _) = visit_audio_sessions(device, |control, simple, process_id| {
-        let id = session_identifier(control, process_id)
-            .unwrap_or_else(|| format!("pid:{}", process_id));
+        let id = session_identifier(control, process_id);
         if id == session_id {
             write.apply_session(simple)?;
             return Ok(SessionVisit::Break(()));

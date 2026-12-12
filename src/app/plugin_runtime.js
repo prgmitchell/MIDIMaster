@@ -20,7 +20,6 @@ export function mergePersistentIntegrationDisplayMetadata(dataValue, description
 export function createPluginRuntime({
   invoke,
   listen,
-  isOsdWindow,
   getActiveProfileName,
   getProfilePluginSettings,
   getBindings,
@@ -74,7 +73,7 @@ export function createPluginRuntime({
   }
 
   async function startPluginHostIfNeeded(options = {}) {
-    if (isOsdWindow || disposed) return { started: false, metadataChanged: false };
+    if (disposed) return { started: false, metadataChanged: false };
     const suppressInitialBindingsInvalidation = Boolean(options?.suppressInitialBindingsInvalidation);
     const wasStarted = pluginHostStarted;
     const shouldSuppressInvalidation = suppressInitialBindingsInvalidation && !pluginHostStarted;

@@ -1,11 +1,14 @@
+import { createNavIndicator, selectPage } from "../features/ui/navigation.js";
+
 export function createAppShell({
   appShell,
   sidebarNav,
   appPages,
   appNavItems,
   preparePage,
+  lifetime,
 }) {
-  let sidebarNavIndicatorRaf = 0;
+  const indicator = createNavIndicator(sidebarNav, "sidebar", lifetime);
   const busyReasons = new Set();
 
   function setInteractionBusy(reason, busy) {
@@ -18,61 +21,20 @@ export function createAppShell({
     }
   }
 
-  function syncSidebarNavIndicator() {
-    if (!sidebarNav) {
-      return;
-    }
-    const indicator = sidebarNav.querySelector(".sidebar-nav-indicator");
-    if (!indicator) {
-      return;
-    }
-    const activeItem = appNavItems.find((item) => item.classList.contains("active"));
-    if (!activeItem) {
-      indicator.style.opacity = "0";
-      return;
-    }
-    indicator.style.height = `${activeItem.offsetHeight}px`;
-    indicator.style.transform = `translateY(${activeItem.offsetTop}px)`;
-    indicator.style.opacity = "1";
-  }
-
-  function scheduleSidebarNavIndicatorSync() {
-    if (sidebarNavIndicatorRaf) {
-      cancelAnimationFrame(sidebarNavIndicatorRaf);
-    }
-    sidebarNavIndicatorRaf = requestAnimationFrame(() => {
-      sidebarNavIndicatorRaf = 0;
-      syncSidebarNavIndicator();
-    });
-  }
-
   async function switchAppPage(page) {
     const nextPage = String(page || "bindings");
     const currentPage = appPages.find((panel) => panel.classList.contains("active"))?.dataset?.pagePanel || "bindings";
     if (currentPage === nextPage) {
       return;
     }
-    appPages.forEach((panel) => {
-      const active = panel.dataset.pagePanel === nextPage;
-      panel.classList.toggle("active", active);
-      panel.classList.toggle("hidden", !active);
-    });
-    appNavItems.forEach((item) => {
-      const active = item.dataset.page === nextPage;
-      item.classList.toggle("active", active);
-      if (active) {
-        item.setAttribute("aria-current", "page");
-      } else {
-        item.removeAttribute("aria-current");
-      }
-    });
-    scheduleSidebarNavIndicatorSync();
-    await preparePage?.(nextPage);
+    selectPage(nextPage, appNavItems, "page", appPages, "pagePanel");
+    indicator.schedule();
+    await preparePage?.(nextPage, currentPage);
   }
 
   return {
     setInteractionBusy,
-    scheduleSidebarNavIndicatorSync,
+    scheduleSidebarNavIndicatorSync: indicator.schedule,
     switchAppPage,
   };
 }

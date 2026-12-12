@@ -74,12 +74,15 @@
         </div>
         <div class="topbar-divider" aria-hidden="true"></div>
         <div class="topbar-field">
-          <label class="topbar-label" for="midi-device" data-i18n="topbar.inputDevice">Input Device(s)</label>
-          <select id="midi-device" title="Input Device(s)" data-i18n-title="topbar.inputDevice"></select>
+          <span class="topbar-label" id="midi-device-label" data-i18n="topbar.inputDevice">Input Device(s)</span>
+          <div id="midi-device" class="midi-device-status midi-device-status-input" role="status" aria-labelledby="midi-device-label"><span class="target-display"></span></div>
         </div>
         <div class="topbar-field">
-          <label class="topbar-label" for="midi-output-device" data-i18n="topbar.outputDevice">Output Device(s)</label>
-          <select id="midi-output-device" title="Output Device(s)" data-i18n-title="topbar.outputDevice"></select>
+          <span class="topbar-label" id="midi-output-device-label" data-i18n="topbar.outputDevice">Output Device(s)</span>
+          <div class="midi-output-route-shell">
+            <div id="midi-output-device" class="midi-device-status midi-device-status-output" role="status" aria-labelledby="midi-output-device-label"><span class="target-display"></span></div>
+            <button id="midi-routes-button" class="midi-routes-button" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="midi-routes-popover" data-i18n-aria-label="midi.routes"></button>
+          </div>
         </div>
         <div class="topbar-actions">
           <button id="topbar-update-button" class="topbar-icon-button topbar-update-button hidden" type="button" aria-label="Update available" title="Update available" data-i18n-aria-label="topbar.updateAvailable" data-i18n-title="topbar.updateAvailable">
@@ -171,7 +174,6 @@
               <div id="connections-content" class="connections-content"></div>
             </div>
           </div>
-          <button id="connections-panel-close" type="button" class="visually-hidden" aria-hidden="true" data-i18n="common.close">Close</button>
         </section>
 
         <template data-feature-template="settings"></template>
@@ -198,9 +200,6 @@
         </div>
       </div>
     </div>
-  </div>
-
-  <div id="volume-osd" class="osd" aria-live="polite" aria-atomic="true">
   </div>
 
   <template id="binding-list-row-template">
@@ -237,6 +236,7 @@
     </div>
   </template>
 
+  <div id="midi-routes-popover" class="midi-routes-popover hidden" role="dialog" data-i18n-aria-label="midi.routes"></div>
   <script type="module" src="main.js"></script>
 </body>
 

@@ -167,14 +167,14 @@ pub(crate) fn safe_routes(
         .collect()
 }
 
-/// Produce one candidate profile containing both the new route baseline and its controls.
+/// The caller has already checked accepted routes for incomplete swaps.
+/// A retry with no changes must not clone, serialize or rewrite the profile.
 pub(crate) fn reconciled_profile(
     profile: &Profile,
     desired: &[MidiDeviceRoute],
-    connected: &[MidiDeviceRoute],
-) -> Profile {
+    accepted: &[MidiDeviceRoute],
+) -> Option<Profile> {
     let saved = profile.midi_device_preference.normalized_routes();
-    let accepted = safe_routes(profile, connected);
     let moves = accepted
         .iter()
         .filter_map(|next| {
@@ -182,34 +182,6 @@ pub(crate) fn reconciled_profile(
             (old.input_id() != next.input_id()).then_some((old.input_id()?, next.input_id()?))
         })
         .collect::<Vec<_>>();
-    let mut updated = profile.clone();
-    for binding in &mut updated.bindings {
-        let migrate = |id: &mut String| {
-            if let Some((_, next)) = moves.iter().find(|(old, _)| *old == id.as_str()) {
-                *id = (*next).to_string();
-            }
-        };
-        migrate(&mut binding.device_id);
-        for output in &mut binding.additional_outputs {
-            migrate(&mut output.control.device_id);
-        }
-        for modifier in binding.modifiers.iter_mut().flatten() {
-            if let Some(control) = modifier.control.as_mut() {
-                migrate(&mut control.device_id);
-            }
-        }
-        for control in [
-            &mut binding.mute_control,
-            &mut binding.assign_control,
-            &mut binding.indicator_control,
-            &mut binding.led_control,
-        ]
-        .into_iter()
-        .flatten()
-        {
-            migrate(&mut control.device_id);
-        }
-    }
     let mut routes = desired
         .iter()
         .map(|next| {
@@ -241,15 +213,50 @@ pub(crate) fn reconciled_profile(
                 .any(|active| active.input_id() == route.input_id())
     });
     let first = routes.first().cloned().unwrap_or_default();
-    updated.midi_device_preference = MidiDevicePreference {
+    let preference = MidiDevicePreference {
         input_device_id: first.input_device_id,
         output_device_id: first.output_device_id,
         input_device_name: first.input_device_name,
         output_device_name: first.output_device_name,
         routes,
     };
+    if moves.is_empty()
+        && profile.midi_device_preference_set
+        && preference == profile.midi_device_preference
+    {
+        return None;
+    }
+    let mut updated = profile.clone();
+    for binding in &mut updated.bindings {
+        let migrate = |id: &mut String| {
+            if let Some((_, next)) = moves.iter().find(|(old, _)| *old == id.as_str()) {
+                *id = (*next).to_string();
+            }
+        };
+        migrate(&mut binding.device_id);
+        for output in &mut binding.additional_outputs {
+            migrate(&mut output.control.device_id);
+        }
+        for modifier in binding.modifiers.iter_mut().flatten() {
+            if let Some(control) = modifier.control.as_mut() {
+                migrate(&mut control.device_id);
+            }
+        }
+        for control in [
+            &mut binding.mute_control,
+            &mut binding.assign_control,
+            &mut binding.indicator_control,
+            &mut binding.led_control,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            migrate(&mut control.device_id);
+        }
+    }
+    updated.midi_device_preference = preference;
     updated.midi_device_preference_set = true;
-    updated
+    Some(updated)
 }
 
 pub(crate) fn allows_single_device_fallback(profile: &Profile) -> bool {
@@ -261,23 +268,4 @@ pub(crate) fn allows_single_device_fallback(profile: &Profile) -> bool {
         .filter(|id| id.starts_with("midi:"))
         .collect::<HashSet<_>>();
     routes.len() <= 1 && ids.len() <= 1
-}
-
-pub(crate) fn publish_profile(
-    slot: &mut Option<std::sync::Arc<crate::profile_snapshot::ProfileSnapshot>>,
-    candidate: &Profile,
-    save: impl FnOnce(&Profile) -> Result<(), String>,
-) -> Result<(), String> {
-    if slot
-        .as_ref()
-        .and_then(|p| serde_json::to_value(p.profile()).ok())
-        == serde_json::to_value(candidate).ok()
-    {
-        return Ok(());
-    }
-    save(candidate)?;
-    *slot = Some(std::sync::Arc::new(
-        crate::profile_snapshot::ProfileSnapshot::new(candidate.clone()),
-    ));
-    Ok(())
 }

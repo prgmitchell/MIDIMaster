@@ -29,3 +29,4 @@ pub use profile_types::{
     normalized_routes_with_legacy, MidiDevicePreference, MidiDeviceRoute, Profile, ProfileSummary,
     ProfileTargetState,
 };
+pub use target_types::IntegrationButtonKind;

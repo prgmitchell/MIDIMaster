@@ -1,5 +1,3 @@
-import { bindingLooksLikeButton } from "../../core/binding_model.js";
-
 /** binding display workflow. */
 export function createBindingDisplay({ audioState, features, liveState }) {
   function updateSliderFill(slider) {
@@ -40,16 +38,6 @@ export function createBindingDisplay({ audioState, features, liveState }) {
     );
   }
 
-  function bindingIsButtonLike(binding, payload = null) {
-    return bindingLooksLikeButton({
-      control_kind: binding?.control_kind || binding?.controlKind,
-      control: {
-        msg_type:
-          binding?.control?.msg_type || binding?.control?.msgType || payload?.msg_type || payload?.msgType,
-      },
-    });
-  }
-
   function isBindingInteractionActive() {
     return features.bindings?.isBindingInteractionActive() ?? false;
   }
@@ -76,7 +64,6 @@ export function createBindingDisplay({ audioState, features, liveState }) {
     setBindingSliderVolume,
     flashBindingTrigger,
     findBindingSlider,
-    bindingIsButtonLike,
     isBindingInteractionActive,
     updateBindingValues,
     updateFocusedSessionState,

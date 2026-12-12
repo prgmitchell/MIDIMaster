@@ -76,36 +76,33 @@ fn set_active_profile_state(
     profile: &Profile,
     restore: bool,
 ) -> Result<(), String> {
+    let mut dispatch = state.midi_dispatch.lock().map_err(|_| "Lock poisoned")?;
     crate::solo::reset_for_profile(app, state)?;
     state
         .profile_target_state
         .lock()
         .map_err(|_| "Lock poisoned")?
         .activate(profile, restore);
-    let previous_bindings = {
-        let mut active_profile = state
-            .active_profile
-            .lock()
-            .map_err(|_| "Lock poisoned".to_string())?;
-        let previous_bindings = active_profile
-            .as_ref()
-            .map(|profile| profile.bindings.clone())
-            .unwrap_or_default();
-        *active_profile = Some(AppState::profile_snapshot(profile.clone()));
-        previous_bindings
+    let (previous, snapshot) = {
+        let mut active = state.active_profile.lock().map_err(|_| "Lock poisoned")?;
+        let previous = active.clone();
+        let snapshot = state.publish_profile(&mut active, profile.clone());
+        (previous, snapshot)
     };
+    let previous_bindings = previous
+        .as_ref()
+        .map(|p| p.bindings.as_slice())
+        .unwrap_or_default();
 
     if let Ok(mut midi) = state.midi.lock() {
         midi.clear_feedback_history();
     }
-    feedback::reconcile_assign_feedback_outputs(state, &previous_bindings, &profile.bindings);
+    feedback::reconcile_assign_feedback_outputs(state, previous_bindings, &profile.bindings);
     if let Ok(mut midi) = state.midi.lock() {
         midi.retire_feedback_cleanup();
     }
 
-    if let Ok(mut values) = state.binding_action_values.lock() {
-        values.clear();
-    }
+    state.forget_controls(&mut dispatch, |_| true);
 
     if let Ok(mut settings) = state.osd_settings.lock() {
         *settings = profile.osd_settings.clone();
@@ -115,11 +112,7 @@ fn set_active_profile_state(
         crate::osd_window::emit_osd_settings_update(app, &updated_osd_settings);
     }
 
-    state.sync_feedback_values(profile);
-    if restore {
-        state.sync_feedback_values(profile);
-    }
-    state.send_idle_button_light_feedback_values(profile);
+    state.refresh_feedback(&snapshot, restore);
     Ok(())
 }
 
@@ -159,12 +152,8 @@ pub fn load_profile(
     let bindings_changed = profile.normalize_bindings();
     let midi_preference_changed = normalize_profile_midi_preference(&mut profile);
 
-    if heal_legacy_osd_monitor_id(&app, &mut profile) {
-        state
-            .profile_store
-            .save_profile(profile.clone())
-            .map_err(|err| err.to_string())?;
-    } else if bindings_changed || midi_preference_changed {
+    if heal_legacy_osd_monitor_id(&app, &mut profile) || bindings_changed || midi_preference_changed
+    {
         state
             .profile_store
             .save_profile(profile.clone())
@@ -245,7 +234,7 @@ pub fn update_profile_preferences(
         .profile_store
         .save_configuration(profile.clone())
         .map_err(|err| err.to_string())?;
-    *active = Some(AppState::profile_snapshot(profile));
+    state.publish_profile(&mut active, profile);
     Ok(())
 }
 
@@ -305,7 +294,9 @@ pub fn checkpoint_profile_state(
     if state.solo.is_active() {
         return Ok(false);
     }
-    crate::profile_target_state::update_integrations(&state, &profile_name, target_states)?;
+    if !target_states.is_empty() {
+        crate::profile_target_state::update_integrations(&state, &profile_name, target_states)?;
+    }
     crate::profile_target_state::checkpoint(&state)?;
     Ok(true)
 }

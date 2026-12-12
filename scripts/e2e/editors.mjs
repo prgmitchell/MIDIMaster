@@ -118,6 +118,7 @@ export const editors = [
         "[data-binding-id='editor-macro'] .binding-macro-edit-button",
       );
       await app.shown(".binding-config-macro-add-actions");
+      await app.fill("#binding-config-macro-name", "Timed macro");
       await app.clickText(
         ".binding-config-macro-add-actions button",
         "Add Wait",
@@ -130,6 +131,16 @@ export const editors = [
             .length === 2,
         "macro step saved",
       );
+      const macro = (await app.invoke("get_active_profile")).bindings[0];
+      assert.equal(macro.macro_name, "Timed macro");
+      assert.equal(macro.macro_steps[1].duration_ms, 500);
+      await app.click("[data-binding-id='editor-macro'] .binding-macro-edit-button");
+      await app.click("#binding-config-macro-add-parallel");
+      await app.click("#binding-config-macro-add-action");
+      assert.equal(await app.query("#binding-config-macro-count", "e.textContent"), "4");
+      await app.click("#binding-config-cancel");
+      await app.hidden("#binding-config-panel");
+      assert.deepEqual((await app.invoke("get_active_profile")).bindings[0].macro_steps, macro.macro_steps);
     },
   ],
   [

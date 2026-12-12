@@ -9,6 +9,14 @@ import {
   renderNativeSelectDropdown,
 } from "../../ui/dropdown_select.js";
 
+export function ledAddressConflict(binding, control) {
+  const primary = binding.indicator_control || primaryControlMapping(binding);
+  return (binding.feedback_enabled !== false && controlsEqual(control, primary))
+    || (binding.additional_outputs || []).some(output =>
+      output.kind === "Feedback" && output.enabled !== false && controlsEqual(control, output.control))
+    || getFaderModifiers(binding).some(item => controlsEqual(control, item.control));
+}
+
 // MIDI addresses are zero-based. The editor displays channels and Mackie strips from one.
 export function readOutputAddress(type, channel, controller, previousType, primaryChannel) {
   const clamp = (value, max) => Math.min(max, Math.max(0, Math.trunc(Number(value) || 0)));
@@ -130,18 +138,7 @@ export function createLedFeedbackEditor({
     type
       .closest(".binding-config-led-fields")
       ?.classList.toggle("is-existing", !enabled || meter);
-    const valueOutput = binding?.feedback_enabled !== false ? existing : null;
-    const conflict =
-      enabled &&
-      [
-        valueOutput,
-        ...(binding.additional_outputs || [])
-          .filter(
-            (output) => output.kind === "Feedback" && output.enabled !== false,
-          )
-          .map((output) => output.control),
-        ...getFaderModifiers(binding).map((item) => item.control),
-      ].some((other) => controlsEqual(led, other));
+    const conflict = enabled && ledAddressConflict(binding, led);
     const help = elements.bindingConfigLedHelp;
     if (help) {
       const reactive = mode.value === "AudioReactive";

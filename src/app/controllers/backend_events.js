@@ -24,49 +24,35 @@ export function createBackendEvents({
   invoke,
   getPluginHost,
   queueMidiUiEvent,
-  queuePerfMidiDispatch,
   queueVolumeUpdatePayload,
   refreshSessions,
   requestBindingsRerender,
   setInlineMuteButtonState,
   showAlert,
   syncButtonValueVisual,
-  takePerfMidiDispatch,
   targetsMatch,
   updateFocusedSessionState,
   updateIntegrationStateFromEventPayload,
 }) {
   const solo = createSoloController({ invoke, getPluginHost, diagnosticError, showAlert });
   async function setupListeners() {
+    await eventSubscriptions.subscribe("updater_status", (event) => {
+      features.settings.applyUpdateStatus(parseEventPayload(event, {}));
+    }).catch((error) => diagnosticError("updater_listener_failed", error));
     await eventSubscriptions.subscribe("binding_solo_input", (event) => solo.enqueue(parseEventPayload(event)));
     await eventSubscriptions.subscribe("binding_solo_reset", () => solo.resetInputs());
-    if (performanceAudit.enabled) {
-      await eventSubscriptions.subscribe("perf_audit_midi_dispatch", (event) => {
-        const payload = parseEventPayload(event);
-        if (payload && typeof payload === "object") {
-          queuePerfMidiDispatch(payload);
-        }
-      });
-    }
-
     await eventSubscriptions.subscribe("profile_switch_requested", async (event) => {
-      if (profileState.switchInFlight) return;
       const payload = parseEventPayload(event);
       const name = String(payload?.name || "").trim();
-      if (!name || name === profileState.name) return;
-
-      profileState.switchInFlight = true;
+      if (!name) return;
       try {
-        await features.profiles?.loadProfileByName?.(name);
-        await features.profiles?.refreshProfiles?.(name);
+        await features.profiles?.loadProfileByName?.(name, { fromMidi: true });
       } catch (error) {
         diagnosticError("binding_profile_switch_failed", error);
         showAlert(
           t("dialogs.profileSwitchUnavailableTitle"),
           t("dialogs.profileSwitchFailedMessage", { name }),
         );
-      } finally {
-        profileState.switchInFlight = false;
       }
     });
 
@@ -145,7 +131,6 @@ export function createBackendEvents({
       if (!payload || typeof payload !== "object") {
         return;
       }
-      if (performanceAudit.enabled) takePerfMidiDispatch(payload);
       queueMidiUiEvent(payload);
     });
 

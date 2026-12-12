@@ -491,5 +491,4 @@ export const settingsTemplate = `<section id="settings-panel" class="app-page hi
               </div>
             </div>
           </div>
-          <button id="settings-panel-close" type="button" class="visually-hidden" aria-hidden="true" data-i18n="common.close">Close</button>
         </section>`;

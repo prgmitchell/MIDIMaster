@@ -3,7 +3,7 @@ use crate::device_target::{parse_device_target, DeviceTargetKind};
 use crate::model;
 use crate::model::Profile;
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(crate) struct FeedbackSyncNeeds {
     pub(crate) sessions: bool,
     pub(crate) focused_session: bool,

@@ -534,6 +534,7 @@
   "settings.cannotUndo": "这一行动不能取消.",
   "settings.resetAppDataDescription": "配置文件、绑定、设备选择和保存的应用程序设置将恢复为默认.",
   "settings.resetAppDataConfirmMessage": "这将恢复配置文件、 绑定、 设备选择, 并将应用程序设置保存为默认 。 这一行动不能取消.",
+  "settings.resetFailed": "重置未完成。部分数据可能已更改。\n\n{message}",
   "settings.midiDeviceInventory": "MIDI ????",
   "settings.midiDeviceInventoryDescription": "When enabled, shares app version, privacy notice version, MIDI input/output names, local MIDI port IDs, selected routes, and counts.",
   "settings.midiDeviceInventoryToggle": "Share inventory",

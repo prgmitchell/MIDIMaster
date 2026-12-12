@@ -1,7 +1,8 @@
 import { createFaderModifiers } from "./controllers/fader_modifiers.js";
 import { createFaderOutputs } from "./controllers/fader_outputs.js";
 import { createSoundboardWorkspace } from "./controllers/soundboard_workspace.js";
-import { createCurveWorkspace } from "./controllers/curve_workspace.js";
+import { createCurvePresets } from "./controllers/curve_presets.js";
+import { createCurveEditor } from "./controllers/curve_editor.js";
 import { createMacroWorkspace } from "./controllers/macro_workspace.js";
 import { createUiLifetime } from "../../app/ui_lifetime.js";
 import { createConfigEvents } from "./controllers/config_events.js";
@@ -350,7 +351,7 @@ export function createBindingsFeature({
     resolveTargetDisplay,
   });
 
-  const curves = createCurveWorkspace({
+  const curveOptions = {
     alertAction,
     confirmAction,
     curveState,
@@ -360,7 +361,9 @@ export function createBindingsFeature({
     renderConfigPreview: preview.renderConfigPreview,
     saveCurvePresets,
     setActionIcon: liveValues.setActionIcon,
-  });
+  };
+  const presets = createCurvePresets(curveOptions);
+  const curves = { ...presets, ...createCurveEditor({ ...curveOptions, ...presets }) };
 
   const soundboard = createSoundboardWorkspace({
     ...editorView,

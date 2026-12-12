@@ -80,10 +80,7 @@ pub(crate) fn commit_binding_edits(
         .collect();
     let changes_controls = !updated_ids.is_empty() || !edits.remove_ids.is_empty();
     // Finish any in-flight MIDI batch before retiring a control and its hardware feedback.
-    let _dispatch = state
-        .midi_dispatch_lock
-        .lock()
-        .map_err(|_| "Lock poisoned")?;
+    let mut dispatch = state.midi_dispatch.lock().map_err(|_| "Lock poisoned")?;
     let mut active = state.active_profile.lock().map_err(|_| "Lock poisoned")?;
     if let Some(expected) = expected_profile {
         if active.as_ref().map(|snapshot| snapshot.name.as_str()) != Some(expected) {
@@ -108,14 +105,24 @@ pub(crate) fn commit_binding_edits(
         .profile_store
         .save_configuration(profile.clone())
         .map_err(|err| err.to_string())?;
-    let next = AppState::profile_snapshot(profile);
-    *active = Some(next.clone());
+    let next = state.publish_profile(&mut active, profile);
     drop(active);
     if changes_controls {
         let previous_bindings = previous
             .as_ref()
             .map(|snapshot| snapshot.bindings.as_slice())
             .unwrap_or_default();
+        let retired: HashSet<_> = previous_bindings
+            .iter()
+            .filter(|old| updated_ids.contains(&old.id) || next.binding_by_id(&old.id).is_none())
+            .flat_map(|old| {
+                std::iter::once(BindingKey::from_binding(old)).chain(
+                    old.modifier_controls()
+                        .map(|(_, control, _)| BindingKey::from_aux(control)),
+                )
+            })
+            .collect();
+        state.forget_controls(&mut dispatch, |key| retired.contains(key));
         reconcile_edited_bindings(state, previous_bindings, &next, &updated_ids);
     }
     Ok(next
@@ -128,22 +135,20 @@ pub(crate) fn commit_binding_edits(
 fn reconcile_edited_bindings(
     state: &AppState,
     before: &[Binding],
-    profile: &model::Profile,
+    profile: &crate::profile_snapshot::ProfileSnapshot,
     updated: &HashSet<String>,
 ) {
     if let Ok(mut midi) = state.midi.lock() {
         midi.clear_feedback_history();
     }
-    let current: HashMap<_, _> = profile.bindings.iter().map(|b| (&b.id, b)).collect();
     let outputs = active_feedback_outputs(&profile.bindings);
     let active_controls: HashSet<_> = profile
         .bindings
         .iter()
         .map(feedback::binding_feedback_control_key)
         .collect();
-    state.cancel_activity_button_light_holds();
     for previous in before {
-        let replacement = current.get(&previous.id).copied();
+        let replacement = profile.binding_by_id(&previous.id);
         if replacement.is_some() && !updated.contains(&previous.id) {
             continue;
         }
@@ -154,13 +159,6 @@ fn reconcile_edited_bindings(
             clear_binding_feedback_output(state, &output, clear);
         }
         if replacement.is_none() {
-            let key = BindingKey::from_binding(previous);
-            if let Ok(mut values) = state.binding_action_values.lock() {
-                values.remove(&key);
-            }
-            if let Ok(mut values) = state.binding_state.lock() {
-                values.remove(&key);
-            }
             // Ordinary faders also need their motor returned to zero on removal.
             if !binding_has_clearable_feedback_output(previous)
                 && !active_controls.contains(&feedback::binding_feedback_control_key(previous))
@@ -173,10 +171,9 @@ fn reconcile_edited_bindings(
     if let Ok(mut midi) = state.midi.lock() {
         midi.retire_feedback_cleanup();
     }
-    state.sync_feedback_values(profile);
-    state.send_idle_button_light_feedback_values(profile);
+    state.refresh_feedback(profile, false);
     for previous in before.iter().filter(|b| updated.contains(&b.id)) {
-        let Some(binding) = current.get(&previous.id) else {
+        let Some(binding) = profile.binding_by_id(&previous.id) else {
             continue;
         };
         let enabled_new_output = !previous.feedback_enabled && binding.feedback_enabled;

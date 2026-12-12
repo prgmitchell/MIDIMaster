@@ -173,12 +173,6 @@ export function createMacroTree({ elements, macroState, resolveTargetDisplay, t 
     return button;
   }
 
-  function wireMacroButton(button, handler) {
-    if (!button || button.__macroConfigBound) return;
-    button.__macroConfigBound = true;
-    button.addEventListener("click", handler);
-  }
-
   return {
     macroActionTitle,
     macroTargetTitle,
@@ -193,6 +187,5 @@ export function createMacroTree({ elements, macroState, resolveTargetDisplay, t 
     findMacroPathForStep,
     macroStepOrdinalLabel,
     createBindingConfigButton,
-    wireMacroButton,
   };
 }

@@ -13,39 +13,23 @@ pub struct BindingKey {
     pub msg_type: crate::model::MidiMessageType,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct BindingState {
     pub last_value: f32,
-    pub last_update: Instant,
-    pub last_absolute_input: Option<u8>,
-    pub absolute_input_direction: i8,
-    pub relative_auto_format: Option<RelativeFormat>,
-    pub relative_seen_midpoint: bool,
-    pub relative_seen_sign_band: bool,
-    pub relative_seen_high_negative: bool,
-    pub relative_seen_low_negative_hint: bool,
+    last_update: Option<Instant>,
+    last_absolute_input: Option<u8>,
+    absolute_input_direction: i8,
+    relative_auto_format: RelativeFormat,
+    relative_seen_midpoint: bool,
 }
 
 impl BindingState {
-    pub fn new(last_value: f32, last_update: Instant) -> Self {
-        Self {
-            last_value,
-            last_update,
-            last_absolute_input: None,
-            absolute_input_direction: 0,
-            relative_auto_format: None,
-            relative_seen_midpoint: false,
-            relative_seen_sign_band: false,
-            relative_seen_high_negative: false,
-            relative_seen_low_negative_hint: false,
-        }
-    }
-
     pub fn user_active(&self, is_note: bool) -> bool {
         if is_note {
             self.last_value > 0.0
         } else {
-            self.last_update.elapsed().as_millis() < 500
+            self.last_update
+                .is_some_and(|last| last.elapsed() < Duration::from_millis(500))
         }
     }
 }
@@ -85,11 +69,12 @@ pub fn apply_midi_event(
     state: &mut BindingState,
 ) -> Option<f32> {
     let now = Instant::now();
-    if binding.debounce_ms > 0 {
-        let debounce = Duration::from_millis(binding.debounce_ms);
-        if now.duration_since(state.last_update) < debounce {
-            return None;
-        }
+    // A seeded relative value is not a physical input. Only accepted messages
+    // start debounce, and a short tap must still be able to turn its light off.
+    let elapsed = state.last_update.map(|last| now.duration_since(last));
+    let release = binding.is_button_binding() && event.value == 0 && state.last_value > 0.0;
+    if !release && elapsed.is_some_and(|age| age < Duration::from_millis(binding.debounce_ms)) {
+        return None;
     }
 
     let next_value = match binding.mode {
@@ -100,21 +85,20 @@ pub fn apply_midi_event(
         }
     };
 
-    if should_suppress_absolute_cc_jitter(binding, event, state, now) {
+    if should_suppress_absolute_cc_jitter(binding, event, state, elapsed) {
         return None;
     }
 
-    let value_delta = (next_value - state.last_value).abs();
-    if value_delta <= f32::EPSILON && !binding.is_button_binding() {
-        return None;
-    }
-
-    if binding.deadzone > 0.0 && value_delta < binding.deadzone {
-        return None;
+    let first_position = elapsed.is_none() && binding.mode == MidiMode::Absolute;
+    if !first_position && !release {
+        let delta = (next_value - state.last_value).abs();
+        if (delta <= f32::EPSILON && !binding.is_button_binding()) || delta < binding.deadzone {
+            return None;
+        }
     }
 
     state.last_value = next_value;
-    state.last_update = now;
+    state.last_update = Some(now);
     Some(next_value)
 }
 
@@ -122,7 +106,7 @@ fn should_suppress_absolute_cc_jitter(
     binding: &Binding,
     event: &MidiEvent,
     state: &mut BindingState,
-    now: Instant,
+    elapsed: Option<Duration>,
 ) -> bool {
     if binding.deadzone > 0.0
         || binding.mode != MidiMode::Absolute
@@ -144,7 +128,7 @@ fn should_suppress_absolute_cc_jitter(
 
     let delta = i16::from(input) - i16::from(previous);
     if delta == 0 {
-        if now.duration_since(state.last_update) >= ABSOLUTE_CC_MOTION_WINDOW {
+        if elapsed.is_none_or(|age| age >= ABSOLUTE_CC_MOTION_WINDOW) {
             state.absolute_input_direction = 0;
         }
         return true;
@@ -154,9 +138,9 @@ fn should_suppress_absolute_cc_jitter(
     let adjacent = delta.abs() <= ABSOLUTE_CC_JITTER_STEP;
     let continuing_motion = adjacent
         && state.absolute_input_direction == direction
-        && now.duration_since(state.last_update) < ABSOLUTE_CC_MOTION_WINDOW;
+        && elapsed.is_some_and(|age| age < ABSOLUTE_CC_MOTION_WINDOW);
 
-    if !adjacent || continuing_motion {
+    if !adjacent || continuing_motion || matches!(input, 0 | 127) {
         state.last_absolute_input = Some(input);
         state.absolute_input_direction = direction;
         return false;
@@ -188,54 +172,23 @@ fn relative_delta(binding: &Binding, value: u8, state: &mut BindingState) -> Opt
         return decode_relative_delta(&binding.relative_format, value);
     }
 
-    if state.relative_auto_format.is_none() {
-        update_auto_relative_detection(value, state);
+    // Until a discriminating byte arrives, assume small positive steps.
+    let format = &mut state.relative_auto_format;
+    if *format == RelativeFormat::Auto {
+        *format = match value {
+            64 => {
+                state.relative_seen_midpoint = true;
+                return Some(0);
+            }
+            0..=62 => return Some(value as i8),
+            63 => RelativeFormat::BinaryOffset,
+            65..=95 if state.relative_seen_midpoint => RelativeFormat::BinaryOffset,
+            65..=95 => RelativeFormat::SignMagnitude,
+            96..=127 => RelativeFormat::TwosComplement,
+            _ => return None,
+        };
     }
-    if let Some(detected) = &state.relative_auto_format {
-        return decode_relative_delta(detected, value);
-    }
-    decode_relative_delta_auto_fallback(value, state.relative_seen_midpoint)
-}
-
-fn update_auto_relative_detection(value: u8, state: &mut BindingState) {
-    match value {
-        63 => state.relative_seen_low_negative_hint = true,
-        64 => state.relative_seen_midpoint = true,
-        65..=95 => state.relative_seen_sign_band = true,
-        96..=127 => state.relative_seen_high_negative = true,
-        _ => {}
-    }
-
-    state.relative_auto_format = if state.relative_seen_high_negative {
-        // High negative-band values strongly indicate two's-complement
-        // (e.g. 127 == -1 on many endless encoders/faders).
-        Some(RelativeFormat::TwosComplement)
-    } else if state.relative_seen_low_negative_hint {
-        // 63 is a common "-1" marker in binary offset mode.
-        Some(RelativeFormat::BinaryOffset)
-    } else if state.relative_seen_midpoint && state.relative_seen_sign_band {
-        // Seeing midpoint + 65..95 usually indicates binary-offset style data.
-        Some(RelativeFormat::BinaryOffset)
-    } else if state.relative_seen_sign_band {
-        // 65..95 without midpoint is most often sign-magnitude.
-        Some(RelativeFormat::SignMagnitude)
-    } else {
-        None
-    };
-}
-
-fn decode_relative_delta_auto_fallback(value: u8, saw_midpoint: bool) -> Option<i8> {
-    match value {
-        0 | 64 => Some(0),
-        1..=62 => Some(value as i8),
-        // Keep this safe for binary-offset controllers even before auto-lock.
-        63 => Some(-1),
-        // 127 is the problematic "down one" token for many two's-complement devices.
-        96..=127 => Some((value as i16 - 128) as i8),
-        65..=95 if saw_midpoint => Some((value - 64) as i8),
-        65..=95 => Some(-((value - 64) as i8)),
-        _ => None,
-    }
+    decode_relative_delta(format, value)
 }
 
 fn decode_relative_delta(format: &RelativeFormat, value: u8) -> Option<i8> {

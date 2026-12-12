@@ -120,19 +120,6 @@ export function makeSourceFilterButtonAction(sourceName, filterName, iconDataUrl
   };
 }
 
-export const obsTestUtils = {
-  LOCAL_WRITE_QUIET_MS,
-  rememberLocalMuteIntent,
-  forgetLocalMuteIntent,
-  shouldIgnoreLocalMuteEcho,
-  inputMuteFeedbackBindingIds,
-  obsDisconnectedFeedbackUpdates,
-  sourceFilterKey,
-  normalizeSourceFilters,
-  makeSourceFilterToggleTarget,
-  makeSourceFilterButtonAction,
-};
-
 export function isOsdWindow() {
   try {
     return new URLSearchParams(window.location.search).get("osd") === "1";

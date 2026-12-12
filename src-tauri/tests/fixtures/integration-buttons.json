@@ -1,0 +1,8 @@
+[
+  [{"Integration":{"integration_id":"obs","kind":"action","data":{"action":"ToggleRecord"}}}, "stateful"],
+  [{"Integration":{"integration_id":"obs","kind":"action","data":{"action":"StartRecord"}}}, "momentary"],
+  [{"Integration":{"integration_id":"obs","kind":"scene","data":{"scene_name":"Desk"}}}, "momentary"],
+  [{"Integration":{"integration_id":"obs","kind":"action","data":{"action":"ToggleRecord","action_kind":"momentary"}}}, "momentary"],
+  [{"Integration":{"integration_id":"example","kind":"button","data":{"action_kind":"Stateful"}}}, "stateful"],
+  [{"Integration":{"integration_id":"example","kind":"button","data":{"action_kind":"momentary"}}}, "momentary"]
+]

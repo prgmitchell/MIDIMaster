@@ -11,7 +11,7 @@ mod normalization;
 use crate::{
     app_paths::app_data_root_dir,
     app_settings::{
-        AppAppearanceSettings, AppSettings, AppearanceTheme, FaderCurvePreset,
+        AppAppearanceSettings, AppSettings, AppearanceStyle, AppearanceTheme, FaderCurvePreset,
         MidiDeviceInventoryConsent, CURRENT_STARTUP_REGISTRATION_VERSION,
     },
     collect_monitor_descriptors,

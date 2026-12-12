@@ -534,6 +534,7 @@
   "settings.cannotUndo": "Deze actie kan niet ongedaan worden gemaakt.",
   "settings.resetAppDataDescription": "Profielen, bindingen, apparaatselecties en opgeslagen app-instellingen worden standaard hersteld.",
   "settings.resetAppDataConfirmMessage": "Dit herstelt profielen, bindingen, apparaatselecties en opgeslagen app-instellingen naar standaardinstellingen. Deze actie kan niet ongedaan worden gemaakt.",
+  "settings.resetFailed": "Het herstellen van de standaardinstellingen is niet voltooid. Sommige gegevens zijn mogelijk al gewijzigd.\n\n{message}",
   "settings.midiDeviceInventory": "MIDI-apparaatinventaris",
   "settings.midiDeviceInventoryDescription": "When enabled, shares app version, privacy notice version, MIDI input/output names, local MIDI port IDs, selected routes, and counts.",
   "settings.midiDeviceInventoryToggle": "Share inventory",

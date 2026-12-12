@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
-import { settingsTemplate } from "../../src/features/settings/template.js";
+import { FEATURE_TEMPLATES } from "../../src/app/feature_templates.js";
 import { localeCodes, targetLocales } from "../../src/app/locales.js";
 
 const root = process.cwd();
@@ -86,11 +86,12 @@ async function findUsedTranslationKeys() {
       continue;
     }
     const relative = path.relative(root, filePath).replaceAll("\\", "/");
-    const fromSettings = relative === "src/features/settings/template.js";
+    const feature = /^src\/features\/([^/]+)\/template\.js$/.exec(relative)?.[1];
+    const markup = FEATURE_TEMPLATES[feature];
     const patterns = [
       [/\bt\(\s*["']([^"']+)["']/g, source, relative],
-      [/data-i18n(?:-[\w-]+)?=["']([^"']+)["']/g, fromSettings ? settingsTemplate : source,
-        fromSettings ? "rendered settings template" : relative],
+      [/data-i18n(?:-[\w-]+)?=["']([^"']+)["']/g, markup ?? source,
+        markup ? `rendered ${feature} template` : relative],
     ];
     for (const [pattern, text, location] of patterns) {
       for (const match of text.matchAll(pattern)) {

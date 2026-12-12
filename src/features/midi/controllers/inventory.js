@@ -1,5 +1,3 @@
-import { normalizeMidiPreference } from "../device_preferences.js";
-
 /** inventory workflow. */
 export function createInventory({
   MIDI_ENUM_MIN_INTERVAL_MS,
@@ -8,11 +6,6 @@ export function createInventory({
   invoke,
   onDeviceInventoryChanged,
 }) {
-  function hasPreference(pref) {
-    const normalized = normalizeMidiPreference(pref);
-    return normalized.routes.length > 0;
-  }
-
   function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
@@ -72,5 +65,5 @@ export function createInventory({
     return discovery.deviceRefreshInFlight;
   }
 
-  return { hasPreference, enumerateMidiDevices };
+  return { enumerateMidiDevices };
 }

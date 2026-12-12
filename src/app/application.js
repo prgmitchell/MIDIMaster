@@ -1,13 +1,13 @@
+import { resetAppData } from "../features/settings/controllers/preferences.js";
+import { applyOsdAppearance } from "../features/ui/osd_appearance.js";
 import { createProfileWriteQueue } from "../features/profiles/write_queue.js";
 import { createBindingPersistence } from "../features/bindings/controllers/binding_persistence.js";
-import { getFaderModifiers } from "../core/fader_modifiers.js";
 import { createApplicationState } from "./application_state.js";
 import { createClientPreferences } from "./controllers/client_preferences.js";
 import { createBindingFeedback } from "./controllers/binding_feedback.js";
 import { createIntegrationState } from "./controllers/integration_state.js";
 import { createBindingDisplay } from "./controllers/binding_display.js";
 import { createMidiDisplay } from "./controllers/midi_display.js";
-import { createVolumeEvents } from "./controllers/volume_events.js";
 import { createBindingCreation } from "./controllers/binding_creation.js";
 import { createBackendEvents } from "./controllers/backend_events.js";
 import { createStartup } from "./controllers/startup.js";
@@ -49,7 +49,6 @@ import { performanceAudit } from "../app/performance_audit_api.js";
 import { createBindingLookupIndex } from "../app/binding_lookup_index.js";
 
 import { createEventSubscriptions } from "../app/event_subscriptions.js";
-import { createMidiEventDispatch } from "../app/midi_event_dispatch.js";
 import { applyTranslations, setLocale, supportedLocales, t } from "../app/i18n.js";
 
 export function createApplication() {
@@ -192,16 +191,14 @@ export function createApplication() {
     getIntegrationTargetState: (...args) => integrationState.getIntegrationStateForTarget(...args),
   });
 
-  const { targetsMatch, resolveTargetVolume, resolveTargetKey, resolveOsdTarget, getVolumeForTarget, getMuteForTarget } = targetCore;
+  const { targetsMatch, resolveTargetKey, resolveOsdTarget, getVolumeForTarget, getMuteForTarget } = targetCore;
   const defaultOsdSettings = DEFAULT_OSD_SETTINGS;
 
   function applyOsdAppearanceAttributes(settings = {}) {
     const style = String(settings.style || defaultOsdSettings.style).trim() || defaultOsdSettings.style;
     const opacity = clampOsdOpacity(settings.opacity ?? defaultOsdSettings.opacity);
     const scale = clampOsdScale(settings.scale ?? defaultOsdSettings.scale);
-    document.body.dataset.osdStyle = style;
-    document.body.style.setProperty("--osd-opacity", String(opacity));
-    document.body.style.setProperty("--osd-scale", String(scale));
+    applyOsdAppearance(document.body, { style, opacity, scale });
   }
 
   applyOsdAppearanceAttributes(defaultOsdSettings);
@@ -239,34 +236,13 @@ export function createApplication() {
     return normalizeMidiRoutes({ routes }).filter((route) => route.enabled !== false).length;
   }
 
-  function knownMidiRouteCount() {
-    const devices = profileState.bindings.flatMap((b) => [b.device_id, ...getFaderModifiers(b).map((item) => item.control?.device_id)]).filter(Boolean);
-    return Math.max(viewState.activeMidiRouteCount || 0, normalizeMidiRoutes(profileState.midiPreference).length, new Set(devices).size);
+  function preparePage(page, previous) {
+    if (previous === "settings") features.settings.leavePage();
+    if (page === "settings") return features.settings.enterPage();
+    if (page === "plugins") return features.connections.openConnectionsPanel();
   }
 
-  async function preparePage(page) {
-    if (page === "plugins") {
-      await openConnectionsPanel();
-      return;
-    }
-    if (page === "profiles") {
-      await features.profiles?.refreshProfiles?.(profileState.name || "Default");
-      return;
-    }
-    if (page === "settings") {
-      await features.settings?.loadOsdSettings();
-      await features.settings?.loadMonitorOptions();
-      await features.settings?.loadAppSettings();
-      await features.settings?.loadCurrentAppVersion?.();
-      features.settings?.syncAppSettingsUI(settingsStore.get());
-      features.settings?.ensureAutoUpdateCheck?.();
-      features.settings?.openSettingsPanel?.();
-      features.settings?.renderAllSettingsSelectDropdowns?.();
-      features.settings?.syncOsdAppearanceControls?.();
-    }
-  }
-
-  const appShellRuntime = createAppShell({ ...dom.shell, preparePage });
+  const appShellRuntime = createAppShell({ ...dom.shell, preparePage, lifetime });
   const { scheduleSidebarNavIndicatorSync, switchAppPage } = appShellRuntime;
   const showUpdateAvailableDialog = createUpdateDialog({
     invoke,
@@ -289,12 +265,6 @@ export function createApplication() {
       updateBindingTargetDisplays: () => features.bindings?.updateBindingTargetDisplays?.(),
     },
     getLastVolumeUpdateAt: () => liveState.lastVolumeUpdateAt,
-  });
-
-  const midiEventDispatch = createMidiEventDispatch({
-    shouldPreserve: (payload) =>
-      bindingDisplay.bindingIsButtonLike(midiDisplay.findBindingForEvent(payload), payload),
-    applyEvent: (payload) => midiDisplay.applyMidiUiEvent(payload),
   });
 
   function midiControlSignature(deviceId, control) {
@@ -321,12 +291,6 @@ export function createApplication() {
     onChange: (settings) => features.bindings?.setCompactBindings?.(settings.compactBindings),
   });
 
-  function applyGlobalAppearance(nextAppearance) {
-    const appearance = normalizeAppearanceSettings(nextAppearance || settingsStore.get().appearance);
-    settingsStore.update({ appearance });
-    return applyAppearanceToDocument(appearance, { matchMediaSource: window });
-  }
-
   async function saveFaderCurvePresets(nextPresets) {
     const presets = normalizeFaderCurvePresets(nextPresets);
     const saved = await invoke("update_fader_curve_presets", { presets });
@@ -340,11 +304,9 @@ export function createApplication() {
       typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
     if (!query) return;
     const handler = () => {
-      const appearance = normalizeAppearanceSettings(
-        settingsStore.get().appearance || loadStoredAppearance(),
-      );
+      const appearance = settingsStore.get().appearance;
       if (appearance.activeThemeId === "system") {
-        applyGlobalAppearance(appearance);
+        applyAppearanceToDocument(appearance);
         features.settings?.syncAppearanceControls?.();
       }
     };
@@ -371,29 +333,17 @@ export function createApplication() {
 
   const midiDisplay = createMidiDisplay({
     ...bindingDisplay,
-    ...bindingFeedback,
+    ...integrationState,
     BACKEND_ECHO_SUPPRESSION_MS,
     FADER_TRIGGER_FLASH_MIN_MS,
     INTEGRATION_ACTIVE_ECHO_SUPPRESSION_MS,
-    applyVolumeUpdatePayload: (...args) => volumeEvents.applyVolumeUpdatePayload(...args),
     features,
-    knownMidiRouteCount,
     getTargetMetadata: () => [audioState.sessions, audioState.playbackDevices,
       audioState.recordingDevices, audioState.focusedSession],
     liveState,
     midiControlSignature,
     profileState,
-    resolveTargetVolume,
     resolveTargetKey,
-    targetsMatch,
-  });
-
-  const volumeEvents = createVolumeEvents({
-    ...bindingDisplay,
-    ...integrationState,
-    liveState,
-    profileState,
-    syncButtonValueVisual: midiDisplay.syncButtonValueVisual,
     targetsMatch,
   });
 
@@ -423,12 +373,9 @@ export function createApplication() {
     midiStatus,
     osdState,
     profileState, invoke, getPluginHost,
-    queueMidiUiEvent: midiEventDispatch.queue,
-    queuePerfMidiDispatch: midiEventDispatch.queuePerformance,
     refreshSessions,
     requestBindingsRerender,
     showAlert,
-    takePerfMidiDispatch: midiEventDispatch.takePerformance,
     targetsMatch,
   });
 
@@ -445,7 +392,6 @@ export function createApplication() {
   const startup = createStartup({
     ...preferenceActions,
     setBindings,
-    applyGlobalAppearance,
     applyOsdAppearanceAttributes,
     bindSystemAppearanceListener,
     bindTauriApi,
@@ -454,7 +400,6 @@ export function createApplication() {
     diagnosticInfo,
     features,
     invoke,
-    loadStoredAppearance,
     mainScreen,
     maybePromptMidiDeviceInventoryConsent,
     midiStatus,
@@ -475,7 +420,6 @@ export function createApplication() {
   features.plugins = createPluginRuntime({
     invoke,
     listen,
-    isOsdWindow: false,
     getActiveProfileName,
     getProfilePluginSettings,
     getBindings,
@@ -504,7 +448,6 @@ export function createApplication() {
   }
 
   mountFeature("settings", createSettingsFeature, {
-    listen,
     i18n: { applyTranslations, setLocale, supportedLocales, t },
     getOsdSettings,
     setOsdSettings,
@@ -513,7 +456,6 @@ export function createApplication() {
       osdState.monitors = next;
     },
     settingsStore,
-    applyAppearance: applyGlobalAppearance,
     showAlert,
     onUpdateAvailableClick: showUpdateAvailableDialog,
     onMidiDeviceInventoryConsentChanged: () => {
@@ -524,6 +466,7 @@ export function createApplication() {
   mountFeature("profiles", createProfilesFeature, {
     getActiveProfileName,
     setActiveProfileName: (next) => {
+      midiDisplay.resetLiveValues();
       profileState.name = next;
     },
     getProfilePluginSettings,
@@ -625,13 +568,6 @@ export function createApplication() {
     return features.targets?.createTargetIcon?.(option) || document.createElement("span");
   }
 
-  function closeConnectionsPanel() {
-    if (!connectionsPanel) {
-      return;
-    }
-    connectionsPanel.classList.add("hidden");
-  }
-
   const pluginsTabs = createPluginsTabs({
     invoke,
     i18n: { t },
@@ -641,10 +577,8 @@ export function createApplication() {
   });
 
   features.connections = createConnectionsPanelController({
-    dom: {
-      ...dom.connections,
-      closeConnectionsPanel,
-    },
+    dom: dom.connections,
+    lifetime,
     pluginsTabs: { ...pluginsTabs, PLUGINS_ICON_DATA },
     i18n: { t },
     getPluginHost,
@@ -652,9 +586,7 @@ export function createApplication() {
     startPluginHostIfNeeded,
   });
 
-  const openConnectionsPanel = (...args) => features.connections?.openConnectionsPanel?.(...args);
-
-  features.connections?.bindUi?.();
+  features.connections.bindUi();
 
   appNavItems.forEach((item) => {
     lifetime.listen(item, "click", async () => {
@@ -663,7 +595,6 @@ export function createApplication() {
     });
   });
 
-  lifetime.listen(window, "resize", scheduleSidebarNavIndicatorSync);
   lifetime.listen(appShell, "transitionend", (event) => {
     const target = event.target;
     if (!(target instanceof Element)) {
@@ -681,27 +612,8 @@ export function createApplication() {
 
   alertsController.bindUi();
 
-  if (resetAppDataButton) {
-    lifetime.listen(resetAppDataButton, "click", async () => {
-      const confirmed = await alertsController.showConfirm({
-        title: t("settings.resetAppData"),
-        message: t("settings.resetAppDataConfirmMessage"),
-        confirmLabel: t("common.reset"),
-        cancelLabel: t("common.cancel"),
-        confirmVariant: "danger",
-      });
-      if (!confirmed) {
-        return;
-      }
-      try {
-        await invoke("reset_app_data");
-      } catch (error) {
-        console.error("Failed to reset app data", error);
-      }
-      localStorage.clear();
-      window.location.reload();
-    });
-  }
+  lifetime.listen(resetAppDataButton, "click", () =>
+    resetAppData({ invoke, alerts: alertsController, diagnosticError, t }));
 
   lifetime.listen(document, "pointermove", features.bindings.updateBindingDrag);
   lifetime.listen(document, "pointerup", features.bindings.endBindingDrag);
@@ -716,7 +628,6 @@ export function createApplication() {
     features.targets?.dispose?.();
     features.settings?.dispose?.();
     midiInventoryController.dispose();
-    midiEventDispatch.clearPerformance();
     invoke("stop_midi_device").catch(() => {});
     disposal = backendEvents.disposeSolo().finally(() => features.profiles?.dispose?.().catch((error) => diagnosticError("profile_shutdown_save_failed", error)))
       .finally(() => Promise.allSettled([eventSubscriptions.dispose(), features.plugins?.dispose?.()]));

@@ -1,38 +1,51 @@
+import { applyAppearanceToDocument } from "../../../app/appearance.js";
 import { PREFERENCE_TOGGLES, STARTUP_TOGGLES } from "../fields.js";
 import {
   normalizeMidiDeviceInventorySettings,
   MIDI_DEVICE_INVENTORY_NOTICE_VERSION,
 } from "../../../app/midi_device_inventory.js";
 
+export async function resetAppData({ invoke, alerts, diagnosticError, t, browser = window }) {
+  const title = t("settings.resetAppData");
+  const confirmed = await alerts.showConfirm({
+    title,
+    message: t("settings.resetAppDataConfirmMessage"),
+    confirmLabel: t("common.reset"),
+    cancelLabel: t("common.cancel"),
+    confirmVariant: "danger",
+  });
+  if (!confirmed) return;
+  try {
+    await invoke("reset_app_data");
+  } catch (error) {
+    diagnosticError("reset_app_data_failed", error);
+    alerts.showAlert(t("settings.resetFailed", { message: String(error) }), title);
+    return;
+  }
+  browser.localStorage.clear();
+  browser.location.reload();
+}
+
 /** preferences workflow. */
 export function createPreferences({
   applyTranslations,
   elements,
-  getAppSettings,
   i18n,
   languageOptions,
   renderSettingsSelectDropdown,
   renderUpdateUi,
-  setAppSettings,
-  setAppearanceState,
   settingsStore,
   showSettingsAlert,
   t,
 }) {
-  function syncMidiDeviceInventoryToggle(settings = null) {
-    if (!elements.midiDeviceInventoryConsentToggle) return;
-    const current = settings || (typeof getAppSettings === "function" ? getAppSettings() || {} : {});
+  function syncMidiDeviceInventoryToggle(current) {
     const inventory = normalizeMidiDeviceInventorySettings(current);
     elements.midiDeviceInventoryConsentToggle.checked =
       inventory.consent === "enabled" && inventory.noticeVersion >= MIDI_DEVICE_INVENTORY_NOTICE_VERSION;
   }
 
   function syncAppSettingsUI(nextSettings) {
-    const current = typeof getAppSettings === "function" ? getAppSettings() || {} : {};
-    const merged = { ...current, ...(nextSettings || {}) };
-    if (typeof setAppSettings === "function") {
-      setAppSettings(merged);
-    }
+    const merged = settingsStore.update(nextSettings);
     for (const { key, ref } of STARTUP_TOGGLES) {
       if (elements[ref]) elements[ref].checked = Boolean(merged[key]);
     }
@@ -80,7 +93,7 @@ export function createPreferences({
       const settings = await settingsStore.load();
       if (settings) {
         const next = settingsStore.get();
-        setAppearanceState(next.appearance);
+        applyAppearanceToDocument(next.appearance);
         if (applyLocale) {
           await i18n?.setLocale?.(next.language).catch((error) => {
             console.error("Failed to apply language setting", error);
@@ -100,7 +113,7 @@ export function createPreferences({
     for (const { key, ref } of PREFERENCE_TOGGLES) {
       const input = elements[ref];
       lifetime.listen(input, "change", () => {
-        const previousSettings = getAppSettings();
+        const previousSettings = settingsStore.get();
         syncAppSettingsUI({ [key]: input.checked });
         persistAppSettings({ previousSettings });
         if (key === "autoCheckUpdates") ensureAutoUpdateCheck();
@@ -121,9 +134,7 @@ export function createPreferences({
     if (elements.midiDeviceInventoryConsentToggle) {
       lifetime.listen(elements.midiDeviceInventoryConsentToggle, "change", async () => {
         const consent = elements.midiDeviceInventoryConsentToggle.checked ? "enabled" : "disabled";
-        const previous = normalizeMidiDeviceInventorySettings(
-          typeof getAppSettings === "function" ? getAppSettings() || {} : {},
-        );
+        const previous = normalizeMidiDeviceInventorySettings(settingsStore.get());
         syncAppSettingsUI({
           midiDeviceInventoryConsent: consent,
           midiDeviceInventoryNoticeVersion: MIDI_DEVICE_INVENTORY_NOTICE_VERSION,

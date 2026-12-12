@@ -1,4 +1,4 @@
-import { createReleaseCard } from "../../features/updates/release_card.js";
+import { createReleaseCard, rememberSkippedVersion } from "../../features/updates/release_card.js";
 
 export function createUpdateDialog({
   invoke,
@@ -36,11 +36,7 @@ export function createUpdateDialog({
         const choice = dialog.returnValue || "close";
         dialog.remove();
         if (choice === "skip") {
-          try {
-            localStorage.setItem("updaterSkippedVersion", latest);
-          } catch {
-            // Ignore storage failures.
-          }
+          rememberSkippedVersion(latest);
         } else if (choice === "install") {
           const settings = getSettingsFeature();
           settings.activateSettingsSection("startup");

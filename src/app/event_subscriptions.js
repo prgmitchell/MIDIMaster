@@ -12,8 +12,10 @@ export function createEventSubscriptions({ listen } = {}) {
   async function subscribe(eventName, handler) {
     if (disposed) throw new Error("Event subscriptions have been disposed");
     const unlisten = await listen(eventName, handler);
-    if (typeof unlisten === "function") unlisteners.add(unlisten);
-    return unlisten;
+    if (typeof unlisten !== "function") return;
+    // A native subscription can finish registering after the window starts closing.
+    if (disposed) await unlisten();
+    else unlisteners.add(unlisten);
   }
 
   async function dispose() {
@@ -24,9 +26,5 @@ export function createEventSubscriptions({ listen } = {}) {
     await Promise.allSettled(pending);
   }
 
-  return {
-    subscribe,
-    dispose,
-    size: () => unlisteners.size,
-  };
+  return { subscribe, dispose };
 }

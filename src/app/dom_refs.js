@@ -2,8 +2,8 @@ import { PREFERENCE_TOGGLES } from "../features/settings/fields.js";
 
 const aliases = {
   ...Object.fromEntries(PREFERENCE_TOGGLES.map(({ id, ref }) => [id, ref])),
-  "midi-device": "midiSelect",
-  "midi-output-device": "midiOutputSelect",
+  "midi-device": "midiInputStatus",
+  "midi-output-device": "midiOutputStatus",
   "profiles-dropdown": "profileDropdown",
   "bindings": "bindingsContainer",
   "binding-search": "bindingSearchInput",
@@ -17,7 +17,6 @@ const aliases = {
   "open-logs-folder": "openLogsFolderButton",
   "reset-app-data": "resetAppDataButton",
   "check-for-updates": "checkForUpdatesButton",
-  "volume-osd": "osd",
 };
 
 // Each group shares an HTML id prefix. Most element references use its camel-case spelling.
@@ -34,7 +33,7 @@ const groups = {
   "binding-config-feedback-": `
     output-section output-custom mode msg-type channel controller learn clear`,
   "binding-config-macro-": `
-    summary-section summary edit section list add-action add-wait add-parallel`,
+    section name count list properties add-action add-wait add-parallel`,
   "binding-config-indicator-": `
     custom msg-type channel controller learn clear`,
   "binding-config-": `
@@ -55,17 +54,16 @@ const groups = {
   "alert-": `
     overlay title message close secondary cancel ok`,
   "connections-": `
-    button panel panel-close sidebar content`,
+    panel sidebar content`,
   "": `
-    midi-device midi-output-device midi-status profiles-dropdown profile-toggle profile-current
+    midi-device midi-output-device midi-routes-button midi-routes-popover midi-status profiles-dropdown profile-toggle profile-current
     profile-list bindings main-screen target-panel target-panel-list target-panel-title
     target-panel-close target-panel-back learn-panel topbar-update-button settings-panel
-    settings-panel-close osd-enabled osd-monitor osd-label-mode osd-style osd-transparency
+    osd-enabled osd-monitor osd-label-mode osd-style osd-transparency
     osd-transparency-value osd-scale osd-scale-value osd-position-picker start-with-windows
     start-in-tray minimize-to-tray exit-to-tray language-select auto-check-updates-button
     midi-device-inventory-consent-toggle open-logs-folder reset-app-data check-for-updates
-    settings-update-status update-current-version update-latest-version sidebar-app-version
-    volume-osd`,
+    settings-update-status update-current-version update-latest-version sidebar-app-version`,
 };
 
 /** Public DOM reference names and their element IDs. */
@@ -108,7 +106,7 @@ export function createDomRefs(documentSource = document) {
   return {
     shell: selectRefs(all, {
       prefixes: ["app", "sidebar"],
-      keys: ["mainScreen", "osd"],
+      keys: ["mainScreen"],
     }),
     bindings: selectRefs(all, {
       prefixes: ["binding", "learn"],

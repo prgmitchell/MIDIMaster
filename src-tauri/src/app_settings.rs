@@ -77,11 +77,7 @@ pub enum MidiDeviceInventoryConsent {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
-pub struct AppearanceTheme {
-    pub id: String,
-    pub name: String,
-    pub scheme: String,
-    pub base_preset_id: String,
+pub struct AppearanceStyle {
     pub accent_color: String,
     pub color_temperature: f64,
     pub corner_radius: f64,
@@ -94,6 +90,36 @@ pub struct AppearanceTheme {
     pub font_family: String,
     pub font_size: f64,
     pub text_rendering: String,
+}
+
+impl Default for AppearanceStyle {
+    fn default() -> Self {
+        Self {
+            accent_color: DEFAULT_ACCENT_COLOR.to_string(),
+            color_temperature: DEFAULT_COLOR_TEMPERATURE,
+            corner_radius: DEFAULT_CORNER_RADIUS,
+            animations: true,
+            background_effects: true,
+            effect_intensity: DEFAULT_EFFECT_INTENSITY,
+            surface_contrast: DEFAULT_SURFACE_CONTRAST,
+            icon_glow: DEFAULT_ICON_GLOW,
+            transparency: DEFAULT_TRANSPARENCY,
+            font_family: DEFAULT_FONT_FAMILY.to_string(),
+            font_size: DEFAULT_FONT_SIZE,
+            text_rendering: DEFAULT_TEXT_RENDERING.to_string(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppearanceTheme {
+    pub id: String,
+    pub name: String,
+    pub scheme: String,
+    pub base_preset_id: String,
+    #[serde(flatten)]
+    pub style: AppearanceStyle,
     pub tokens: BTreeMap<String, String>,
 }
 
@@ -104,18 +130,7 @@ impl Default for AppearanceTheme {
             name: "Custom Theme".to_string(),
             scheme: "dark".to_string(),
             base_preset_id: "dark".to_string(),
-            accent_color: DEFAULT_ACCENT_COLOR.to_string(),
-            color_temperature: DEFAULT_COLOR_TEMPERATURE,
-            corner_radius: DEFAULT_CORNER_RADIUS,
-            animations: true,
-            background_effects: true,
-            effect_intensity: DEFAULT_EFFECT_INTENSITY,
-            surface_contrast: DEFAULT_SURFACE_CONTRAST,
-            icon_glow: DEFAULT_ICON_GLOW,
-            transparency: DEFAULT_TRANSPARENCY,
-            font_family: DEFAULT_FONT_FAMILY.to_string(),
-            font_size: DEFAULT_FONT_SIZE,
-            text_rendering: DEFAULT_TEXT_RENDERING.to_string(),
+            style: AppearanceStyle::default(),
             tokens: BTreeMap::new(),
         }
     }
@@ -125,18 +140,8 @@ impl Default for AppearanceTheme {
 #[serde(default)]
 pub struct AppAppearanceSettings {
     pub active_theme_id: String,
-    pub accent_color: String,
-    pub color_temperature: f64,
-    pub corner_radius: f64,
-    pub animations: bool,
-    pub background_effects: bool,
-    pub effect_intensity: f64,
-    pub surface_contrast: f64,
-    pub icon_glow: f64,
-    pub transparency: f64,
-    pub font_family: String,
-    pub font_size: f64,
-    pub text_rendering: String,
+    #[serde(flatten)]
+    pub style: AppearanceStyle,
     pub tokens: BTreeMap<String, String>,
     pub custom_themes: Vec<AppearanceTheme>,
 }
@@ -145,18 +150,7 @@ impl Default for AppAppearanceSettings {
     fn default() -> Self {
         Self {
             active_theme_id: "system".to_string(),
-            accent_color: DEFAULT_ACCENT_COLOR.to_string(),
-            color_temperature: DEFAULT_COLOR_TEMPERATURE,
-            corner_radius: DEFAULT_CORNER_RADIUS,
-            animations: true,
-            background_effects: true,
-            effect_intensity: DEFAULT_EFFECT_INTENSITY,
-            surface_contrast: DEFAULT_SURFACE_CONTRAST,
-            icon_glow: DEFAULT_ICON_GLOW,
-            transparency: DEFAULT_TRANSPARENCY,
-            font_family: DEFAULT_FONT_FAMILY.to_string(),
-            font_size: DEFAULT_FONT_SIZE,
-            text_rendering: DEFAULT_TEXT_RENDERING.to_string(),
+            style: AppearanceStyle::default(),
             tokens: BTreeMap::new(),
             custom_themes: Vec::new(),
         }

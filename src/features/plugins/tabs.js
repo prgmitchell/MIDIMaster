@@ -1,3 +1,4 @@
+import { pluginIconMimeType } from "../../app/plugin_display_metadata.js";
 import { compareVersionsDesc, isUpdateAvailable, eligibleUpdateIds } from "./versions.js";
 import {
   createSelectDropdownShell,
@@ -5,15 +6,6 @@ import {
 } from "../ui/dropdown_select.js";
 
 export const PLUGINS_ICON_DATA = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18'><rect width='18' height='18' rx='4' fill='%232b2d42'/><path d='M6.2 6.1c.6-1 1.6-1.6 2.8-1.6s2.2.6 2.8 1.6c.2.3.6.4.9.2l.7-.4c.3-.2.4-.6.2-.9C15.5 3.5 13.4 2 11 2H7C4.6 2 2.5 3.5 1.4 5c-.2.3-.1.7.2.9l.7.4c.3.2.7.1.9-.2zM11.8 11.9c-.6 1-1.6 1.6-2.8 1.6s-2.2-.6-2.8-1.6c-.2-.3-.6-.4-.9-.2l-.7.4c-.3.2-.4.6-.2.9C2.5 14.5 4.6 16 7 16h4c2.4 0 4.5-1.5 5.6-3 .2-.3.1-.7-.2-.9l-.7-.4c-.3-.2-.7-.1-.9.2z' fill='white' opacity='.85'/></svg>";
-
-function guessMimeFromPath(p) {
-  const s = String(p || "").toLowerCase();
-  if (s.endsWith(".svg")) return "image/svg+xml";
-  if (s.endsWith(".png")) return "image/png";
-  if (s.endsWith(".jpg") || s.endsWith(".jpeg")) return "image/jpeg";
-  if (s.endsWith(".webp")) return "image/webp";
-  return "application/octet-stream";
-}
 
 function arrayBufferToBase64(buf) {
   const bytes = new Uint8Array(buf);
@@ -133,7 +125,7 @@ export function createPluginsTabs({ invoke, i18n, getPluginHost, reloadPlugins, 
         const key = `${pluginId}:${rel}`;
         if (installedIconCache.has(key)) return;
         const b64 = await invoke("read_plugin_base64", { pluginId, relPath: rel });
-        const mime = guessMimeFromPath(rel);
+        const mime = pluginIconMimeType(rel);
         installedIconCache.set(key, `data:${mime};base64,${b64}`);
       } catch {
         // ignore icon read failures

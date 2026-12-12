@@ -8,12 +8,9 @@ import {
   outputField,
   outputForField,
 } from "../../../core/fader_outputs.js";
-import {
-  controlsEqual,
-  primaryControlMapping,
-} from "../../../core/control_mapping.js";
-import { getFaderModifiers } from "../../../core/fader_modifiers.js";
-import { readOutputAddress, renderLedModeDropdown, showOutputAddress } from "./led_feedback_editor.js";
+import { primaryControlMapping } from "../../../core/control_mapping.js";
+import { outputAddressFields } from "../template.js";
+import { ledAddressConflict, readOutputAddress, renderLedModeDropdown, showOutputAddress } from "./led_feedback_editor.js";
 import { bindFaderAddMenu, createFaderListDrag } from "./fader_list_drag.js";
 
 const icon = (paths) =>
@@ -58,12 +55,6 @@ export function createFaderOutputs({
   });
   const label = (kind) =>
     t(kind === "Led" ? "bindings.ledOutput" : "bindings.feedbackOutput");
-  const option = (text, value) => {
-    const element = document.createElement("option");
-    element.textContent = text;
-    element.value = value;
-    return element;
-  };
   const defaults = (binding) => [
     {
       id: "default-feedback",
@@ -134,19 +125,7 @@ export function createFaderOutputs({
       control.previousElementSibling.textContent = t(
         meter ? "bindings.ledMeterStrip" : "bindings.indicatorControl",
       );
-      const values = [
-        ...(binding.feedback_enabled !== false
-          ? [binding.indicator_control || primaryControlMapping(binding)]
-          : []),
-        ...(binding.additional_outputs || [])
-          .filter((item) => item.kind === "Feedback" && item.enabled)
-          .map((item) => item.control),
-        ...getFaderModifiers(binding).map((modifier) => modifier.control),
-      ];
-      const conflict =
-        output.kind === "Led" &&
-        output.enabled &&
-        values.some((other) => controlsEqual(mapping, other));
+      const conflict = output.kind === "Led" && output.enabled && ledAddressConflict(binding, mapping);
       fields.title = t(
         conflict
           ? "bindings.ledOutputConflict"
@@ -208,31 +187,19 @@ export function createFaderOutputs({
     if (output.permanent) {
       if (output.kind === "Led")
         fields.classList.add("binding-config-led-fields");
-      const controls =
-        output.kind === "Led"
-          ? [
-              elements.bindingConfigLedMsgType,
-              elements.bindingConfigLedChannel,
-              elements.bindingConfigLedController,
-            ]
-          : [
-              elements.bindingConfigFeedbackMsgType,
-              elements.bindingConfigFeedbackChannel,
-              elements.bindingConfigFeedbackController,
-            ];
-      fields.append(...controls.map((control) => borrowControl(control.closest("label"))));
+      const prefix = output.kind === "Led" ? "bindingConfigLed" : "bindingConfigFeedback";
+      for (const suffix of ["MsgType", "Channel", "Controller"]) {
+        fields.append(borrowControl(elements[prefix + suffix].closest("label")));
+      }
       return { fields };
     }
-    fields.innerHTML = `
-      <label class="binding-config-indicator-field"><span></span><select class="binding-config-light-select" data-output-type></select></label>
-      <label class="binding-config-indicator-field"><span></span><input type="number" min="1" max="16" step="1" data-output-channel /></label>
-      <label class="binding-config-indicator-field"><span></span><input type="number" min="0" max="127" step="1" data-output-control /></label>`;
-    const type = fields.querySelector("select"),
-      channel = fields.querySelector("[data-output-channel]"),
-      control = fields.querySelector("[data-output-control]");
-    const lastType = output.kind === "Led" ? "ChannelPressure" : "PitchBend";
-    type.append(option("", "Disabled"), option("Note", "Note"), option("CC", "ControlChange"), option("", lastType));
-    return { fields, type, channel, control };
+    fields.innerHTML = outputAddressFields(output.kind === "Led" ? "led" : "feedback", true);
+    return {
+      fields,
+      type: fields.querySelector("[data-output-type]"),
+      channel: fields.querySelector("[data-output-channel]"),
+      control: fields.querySelector("[data-output-control]"),
+    };
   }
 
   function localizeRow(entry, output) {
@@ -251,14 +218,12 @@ export function createFaderOutputs({
         field.setAttribute("aria-label", t(key));
       }
       dropdowns.get(type).button.title = t("bindings.indicatorType");
-      type.options[0].textContent = t("bindings.feedbackDisabled");
-      type.options[3].textContent = t(output.kind === "Led" ? "bindings.ledMackieMeter" : "bindings.pitchBend");
     }
-    if (mode && !output.permanent) {
-      mode.setAttribute("aria-label", t("bindings.feedbackMode"));
-      mode.options[0].textContent = t("bindings.followValue");
-      mode.options[1].textContent = t("bindings.audioReactive");
-      mode.options[2].textContent = t("bindings.alwaysOn");
+    if (mode && !output.permanent) mode.setAttribute("aria-label", t("bindings.feedbackMode"));
+    for (const select of dropdowns.keys()) {
+      for (const option of select.options) {
+        if (option.dataset.i18n) option.textContent = t(option.dataset.i18n);
+      }
     }
     entry.localeRevision = localeRevision;
     entry.displayValues.clear();
@@ -287,6 +252,14 @@ export function createFaderOutputs({
       learn = elements.bindingConfigFeedbackLearn;
     }
     const dropdowns = new Map();
+    function addDropdown(selectEl, key) {
+      dropdowns.set(selectEl, createSelectDropdownShell({
+        selectEl,
+        rootClass: "binding-config-light-dropdown settings-select-dropdown",
+        title: t(key),
+        preferUp: true,
+      }));
+    }
     let mode = null;
     if (output.kind === "Led") {
       const root = row.querySelector(".binding-config-output-mode");
@@ -297,17 +270,9 @@ export function createFaderOutputs({
         mode = document.createElement("select");
         mode.className = "binding-config-light-select";
         mode.dataset.outputMode = "true";
-        mode.append(option("", "FollowValue"), option("", "AudioReactive"), option("", "AlwaysOn"));
+        for (const option of elements.bindingConfigFeedbackMode.options) mode.append(option.cloneNode(true));
         root.appendChild(mode);
-        dropdowns.set(
-          mode,
-          createSelectDropdownShell({
-            selectEl: mode,
-            rootClass: "binding-config-light-dropdown settings-select-dropdown",
-            title: t("bindings.feedbackMode"),
-            preferUp: true,
-          }),
-        );
+        addDropdown(mode, "bindings.feedbackMode");
       }
     } else if (output.permanent) {
       row
@@ -316,16 +281,7 @@ export function createFaderOutputs({
     }
     const fields = createFields(output);
     row.querySelector("[data-output-fields]").replaceWith(fields.fields);
-    if (fields.type)
-      dropdowns.set(
-        fields.type,
-        createSelectDropdownShell({
-          selectEl: fields.type,
-          rootClass: "binding-config-light-dropdown settings-select-dropdown",
-          title: t("bindings.indicatorType"),
-          preferUp: true,
-        }),
-      );
+    if (fields.type) addDropdown(fields.type, "bindings.indicatorType");
     const entry = {
       row,
       kind: output.kind,

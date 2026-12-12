@@ -138,6 +138,33 @@ export const workflows = [
     },
   ],
   [
+    "MIDI status lists live inputs while the profile retains missing and disabled routes",
+    async (app) => {
+      const result = await app.eval(`(async () => {
+        const { createMidiFeature } = await import("./features/midi/midi.js");
+        const inputs = [{ id: "one", name: "Keys" }, { id: "two", name: "Pads" }];
+        const output = { id: "out", name: "Lights" };
+        const routes = [...inputs, {id:"three", name:"Missing"}, {id:"four", name:"Disabled"}]
+          .map(({id, name}) => ({
+            inputDeviceId: id, inputDeviceName: name, enabled: id !== "four",
+            outputDeviceId: output.id, outputDeviceName: output.name,
+          }));
+        const status = document.querySelector("#midi-device").cloneNode(true);
+        const midi = createMidiFeature({
+          dom: { midiInputStatus: status },
+          invoke: async command => command === "list_midi_devices" ? inputs : [output],
+          reconcileMidiRoutes: async ({routes}) => ({connectedRoutes: routes, complete: true}),
+        });
+        try {
+          await midi.syncToProfileDevice({ routes, configured: true });
+          const desired = midi.getDesiredMidiPreference().routes;
+          return [status.title, ...desired.map(r => [r.inputDeviceName, r.enabled])];
+        } finally { midi.dispose(); }
+      })()`);
+      assert.deepEqual(result, ["Keys, Pads", ["Keys", true], ["Pads", true], ["Missing", true], ["Disabled", false]]);
+    },
+  ],
+  [
     "MIDI route drafts can be cancelled without changing saved routing",
     async (app) => {
       const before = (await app.invoke("get_active_profile"))
@@ -236,6 +263,36 @@ export const workflows = [
     },
   ],
   [
+    "only a confirmed and successful native reset clears browser preferences",
+    async (app) => {
+      const outcomes = await app.eval(`(async () => {
+        const { resetAppData } = await import("./features/settings/controllers/preferences.js");
+        return Promise.all(["cancel", "failure", "success"].map(async outcome => {
+          const calls = [];
+          await resetAppData({
+            alerts: { showConfirm: () => outcome !== "cancel", showAlert: message => calls.push(message) },
+            invoke: async command => {
+              calls.push(command);
+              if (outcome === "failure") throw "storage error";
+            },
+            diagnosticError: event => calls.push(event),
+            t: (key, params) => params?.message ?? key,
+            browser: {
+              localStorage: { clear: () => calls.push("clear") },
+              location: { reload: () => calls.push("reload") },
+            },
+          });
+          return calls;
+        }));
+      })()`);
+      assert.deepEqual(outcomes, [
+        [],
+        ["reset_app_data", "reset_app_data_failed", "storage error"],
+        ["reset_app_data", "clear", "reload"],
+      ]);
+    },
+  ],
+  [
     "appearance presets and OSD preferences persist",
     async (app) => {
       await app.click("[data-settings-section='appearance']");
@@ -270,6 +327,46 @@ export const workflows = [
         "virtual audio state",
       );
       assert.ok(await app.invoke("get_virtual_audio_status"));
+      // Track only intervals started by entering this section, leaving native audio untouched.
+      const polling = await app.eval(`(() => {
+        const { setInterval, clearInterval } = window;
+        const timers = new Set();
+        try {
+          window.setInterval = (...args) => {
+            const id = setInterval(...args);
+            timers.add(id);
+            return id;
+          };
+          window.clearInterval = id => { timers.delete(id); clearInterval(id); };
+          document.querySelector("[data-settings-section='osd']").click();
+          document.querySelector("[data-settings-section='virtual-audio']").click();
+          const during = timers.size;
+          document.querySelector("[data-page='bindings']").click();
+          return [during, timers.size];
+        } finally {
+          Object.assign(window, { setInterval, clearInterval });
+        }
+      })()`);
+      assert.deepEqual(polling, [1, 0]);
+    },
+  ],
+  [
+    "one Plugins navigation runs one panel loading cycle",
+    async (app) => {
+      const transitions = await app.eval(`(async () => {
+        const panel = document.querySelector("#connections-panel");
+        const changes = [];
+        const observer = new MutationObserver(records => changes.push(...records.map(r => r.oldValue)));
+        observer.observe(panel, { attributeFilter: ["aria-busy"], attributeOldValue: true });
+        try {
+          document.querySelector("[data-page='plugins']").click();
+          for (let i = 0; i < 240 && (!changes.length || panel.inert); i++) {
+            await new Promise(requestAnimationFrame);
+          }
+          return changes;
+        } finally { observer.disconnect(); }
+      })()`);
+      assert.deepEqual(transitions, [null, "true"]);
       await app.click("[data-page='bindings']");
     },
   ],

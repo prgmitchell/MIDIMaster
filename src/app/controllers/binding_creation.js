@@ -21,7 +21,6 @@ export function createBindingCreation({
     if (!learnPanel) return;
     learnPanel.classList.add("hidden");
     renderLearnPanel(elements, t, { message: t("bindings.learnMessage") });
-    if (learnPanelConfirm) learnPanelConfirm.textContent = t("common.transfer");
   }
 
   function normalizeLearnedControlMapping(learned) {
@@ -36,7 +35,6 @@ export function createBindingCreation({
   async function promptCreateLearnTransfer(message) {
     if (!learnPanel) return false;
     renderLearnPanel(elements, t, { message: message || "", transfer: true });
-    if (learnPanelConfirm) learnPanelConfirm.textContent = "Transfer";
     learnPanel.classList.remove("hidden");
 
     return new Promise((resolve) => {

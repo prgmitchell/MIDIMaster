@@ -534,6 +534,7 @@
   "settings.cannotUndo": "This action cannot be undone.",
   "settings.resetAppDataDescription": "Profiles, bindings, device selections, and saved app settings will be restored to defaults.",
   "settings.resetAppDataConfirmMessage": "This will restore profiles, bindings, device selections, and saved app settings to defaults. This action cannot be undone.",
+  "settings.resetFailed": "Reset did not finish. Some data may already have changed.\n\n{message}",
   "settings.midiDeviceInventory": "MIDI Device Inventory",
   "settings.midiDeviceInventoryDescription": "When enabled, shares app version, privacy notice version, MIDI input/output names, local MIDI port IDs, selected routes, and counts.",
   "settings.midiDeviceInventoryToggle": "Share inventory",

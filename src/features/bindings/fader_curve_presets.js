@@ -5,8 +5,6 @@ import {
 } from "../../core/binding_model.js";
 
 export const MAX_FADER_CURVE_PRESETS = 50;
-export const BUILT_IN_FADER_CURVES = ["Linear", "Exponential", "Logarithmic", "SCurve"];
-
 const MAX_PRESET_NAME_LENGTH = 64;
 const POINT_EPSILON = 0.0001;
 

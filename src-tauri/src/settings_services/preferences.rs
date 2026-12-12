@@ -45,6 +45,8 @@ where
     }
 
     *settings = updated_settings;
-    *active_profile = updated_profile.map(AppState::profile_snapshot);
+    if let Some(profile) = updated_profile {
+        state.publish_profile(&mut active_profile, profile);
+    }
     Ok(())
 }

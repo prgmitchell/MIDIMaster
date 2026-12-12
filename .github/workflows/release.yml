@@ -481,7 +481,7 @@ jobs:
           }
           Write-Host ("Netlify bridge redirect publish completed in {0:N1}s" -f $timer.TotalSeconds)
 
-      - name: Prepare GitHub release asset list
+      - name: Prepare GitHub release assets and notes
         id: release_assets
         shell: pwsh
         env:
@@ -509,6 +509,11 @@ jobs:
             Write-Host "Bridge release mode is OFF."
           }
 
+          $notes = "docs/releases/$env:GITHUB_REF_NAME.md"
+          if (Test-Path -LiteralPath $notes -PathType Leaf) {
+            "notes=$notes" >> $env:GITHUB_OUTPUT
+          }
+
           "files<<EOF" >> $env:GITHUB_OUTPUT
           $files -join "`n" >> $env:GITHUB_OUTPUT
           "EOF" >> $env:GITHUB_OUTPUT
@@ -520,6 +525,25 @@ jobs:
           name: MIDIMaster ${{ github.ref_name }}
           draft: false
           prerelease: false
-          generate_release_notes: true
+          body_path: ${{ steps.release_assets.outputs.notes }}
+          generate_release_notes: ${{ steps.release_assets.outputs.notes == '' }}
           fail_on_unmatched_files: true
           files: ${{ steps.release_assets.outputs.files }}
+
+      - name: Verify the public release notes used by the updater
+        if: steps.release_assets.outputs.notes != ''
+        shell: pwsh
+        env:
+          NOTES_FILE: ${{ steps.release_assets.outputs.notes }}
+        run: |
+          $expected = (Get-Content -Raw -LiteralPath $env:NOTES_FILE).Replace("`r", "").Trim()
+          $endpoint = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/releases/tags/$env:GITHUB_REF_NAME"
+          for ($attempt = 1; $attempt -le 6; $attempt++) {
+            $release = Invoke-RestMethod -Uri $endpoint -SkipHttpErrorCheck -TimeoutSec 15
+            if ($expected -and $release.tag_name -ceq $env:GITHUB_REF_NAME -and
+                ([string]$release.body).Replace("`r", "").Trim() -ceq $expected) {
+              return
+            }
+            if ($attempt -lt 6) { Start-Sleep -Seconds 5 }
+          }
+          throw "The public release for $env:GITHUB_REF_NAME does not match $env:NOTES_FILE."

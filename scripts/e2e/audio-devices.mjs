@@ -5,6 +5,60 @@ import { eventually } from "./desktop.mjs";
 
 export const audioDevices = [
   [
+    "relative input keeps every step and starts at the device volume with feedback disabled",
+    async (app) => {
+      const profile = await app.invoke("get_active_profile");
+      const original = profile.bindings.find((b) => b.id === "perf-binding-1");
+      assert.ok(original);
+      const path = join(app.data, "e2e-audio.json");
+      const device = {
+        id: "encoder-fixture",
+        display_name: "Encoder output",
+        is_default: true,
+        is_muted: false,
+        volume: 0.5,
+        icon_data: null,
+      };
+      const edit = (binding) => app.invoke("edit_profile_bindings", {
+        expectedProfile: profile.name, edits: { upsert: [binding] },
+      });
+      const encoder = {
+        ...original,
+        mode: "Relative",
+        relative_format: "TwosComplement",
+        feedback_enabled: false,
+        targets: [{ Device: { device_id: "playback:" + device.id } }],
+      };
+      await writeFile(path, JSON.stringify({ playback: [device], recording: [] }));
+      try {
+        await app.invoke("perf_audit_reset");
+        await edit(encoder);
+        // The continuous injector emits 1, 2, 3, 4, 5 on this single control.
+        await app.invoke("perf_audit_inject_midi", {
+          messageCount: 5, ratePerSecond: 10000, controlCount: 1, messageKind: "continuous",
+        });
+        await eventually(async () =>
+          (await app.invoke("perf_audit_snapshot")).action_outcomes.processed === 5,
+          "all five relative steps dispatched",
+        );
+        const { queue, action_outcomes: outcomes } = await app.invoke("perf_audit_snapshot");
+        assert.equal(queue.coalesced, 0);
+        assert.equal(outcomes.applied, 5);
+        const [output] = await app.invoke("list_playback_devices");
+        assert.equal(output.id, device.id);
+        assert.ok(Math.abs(output.volume - 0.8) < 0.00001, "50% + 15 steps of 2%");
+        await eventually(
+          () => app.query("[data-binding-id='perf-binding-1'] .binding-volume-slider",
+            "Number(e.value) === 0.8 && Number(e.dataset.lastMidiUpdate) > 0"),
+          "displayed encoder position matches the device after frame batching",
+        );
+      } finally {
+        await edit(original);
+        await unlink(path);
+      }
+    },
+  ],
+  [
     "one MIDI button switches audio devices in both directions and preserves its saved selection",
     async (app) => {
       const original = await app.invoke("get_active_profile");

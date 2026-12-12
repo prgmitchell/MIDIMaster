@@ -342,41 +342,6 @@ export function parsePresetLines(raw) {
     .slice(0, 256);
 }
 
-export const voicemeeterTestUtils = {
-  gainFromNormalized,
-  normalizedFromGain,
-  normalizeContinuous,
-  denormalizeContinuous,
-  parameterKey,
-  shouldAcceptRemoteValue,
-  bindingUiSignature,
-  shouldPollMeters,
-  pollingInterval,
-  meterPollDue,
-  shouldMarkDisconnected,
-  shouldRenderConnectionTransition,
-  profileSettingsFromEvent,
-  buttonAction,
-  parameterButtonBehavior,
-  isOneShotVoicemeeterTarget,
-  targetUsesPersistentFeedback,
-  parameterOption,
-  deviceSlotKey,
-  assignableDevices,
-  deviceVerificationResult,
-  verifyDeviceAssignment,
-  deviceFeedbackMatches,
-  capabilitiesForEdition: (code) => ({
-    strip_count: code === 1 ? 3 : code === 2 ? 5 : 8,
-    physical_strip_count: code === 1 ? 2 : code === 2 ? 3 : 5,
-    bus_count: code === 1 ? 2 : code === 2 ? 5 : 8,
-    physical_bus_count: code === 1 ? 1 : code === 2 ? 3 : 5,
-  }),
-  routeProperties,
-  parseNumberedAliases,
-  parsePresetLines,
-};
-
 export function isOsdWindow() {
   try {
     return new URLSearchParams(window.location.search).get("osd") === "1";

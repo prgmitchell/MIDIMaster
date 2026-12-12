@@ -16,7 +16,6 @@ import {
   ui,
   setStatus,
 } from "./protocol.js";
-export { wavelinkTestUtils } from "./protocol.js";
 
 export async function activate(ctx) {
   const iconDataUrl = await readPluginIcon(ctx, "WaveLinkLogo.png", "image/png");

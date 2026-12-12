@@ -1,3 +1,4 @@
+import { applyOsdAppearance } from "./features/ui/osd_appearance.js";
 import {
   DEFAULT_OSD_SETTINGS,
   fromOsdSettings,
@@ -42,9 +43,7 @@ function normalizeSettings(value = {}) {
 function applySettings(value) {
   settings = normalizeSettings(value);
   document.body.dataset.anchor = settings.anchor;
-  document.body.dataset.osdStyle = settings.style;
-  document.body.style.setProperty("--osd-opacity", String(settings.opacity));
-  document.body.style.setProperty("--osd-scale", String(settings.scale));
+  applyOsdAppearance(document.body, settings);
 }
 
 function createTargetIcon(option = {}) {
@@ -82,7 +81,6 @@ const targetCore = createTargetCore({
 
 const osd = createOsdFeature({
   osdElement: document.getElementById("volume-osd"),
-  isOsdWindow: true,
   osdDebugAlways: false,
   getOsdSettings: () => settings,
   resolveOsdTarget: targetCore.resolveOsdTarget,

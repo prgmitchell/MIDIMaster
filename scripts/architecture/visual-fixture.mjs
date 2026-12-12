@@ -26,7 +26,6 @@ export async function renderFixture({
     const { createOsdFeature } = await load("features/osd/osd.js");
     const osd = createOsdFeature({
       osdElement: document.querySelector("#volume-osd"),
-      isOsdWindow: true,
       osdDebugAlways: true,
       getOsdSettings: () => ({ enabled: true, showBindingName: true }),
       resolveOsdTarget: () => ({ label: "Music" }),
@@ -49,6 +48,11 @@ export async function renderFixture({
       await load("app/appearance.js");
     applyAppearanceToDocument(applyBuiltInPreset(defaultAppearanceSettings(), theme));
     const dom = createDomRefs();
+    const { createMidiFeature } = await load("features/midi/midi.js");
+    const midi = createMidiFeature({ dom: dom.midi, invoke: async () => [] });
+    midi.bindUi();
+    midi.completeInitialDeviceLoad();
+    midi.dispose();
     const { normalizeBinding } = await load("core/binding_model.js");
     const { createBindingsFeature } = await load("features/bindings/bindings.js");
     let bindings = [
@@ -73,7 +77,7 @@ export async function renderFixture({
         action: "Macro",
         targets: ["Macro"],
         macro_steps: [
-          { kind: "wait", delay_ms: 100 },
+          { kind: "wait", duration_ms: 100 },
           { kind: "parallel", steps: [] },
         ],
       },
@@ -87,7 +91,7 @@ export async function renderFixture({
     ].map(normalizeBinding);
     const invoke = async (command) =>
       command === "get_virtual_audio_status" ? { install_state: "not-installed" } : [];
-    const translations = feedbackLayout ? await (await fetch(`${base}/locales/en.json`)).json() : {};
+    const translations = feedbackLayout || view === "macro" ? await (await fetch(`${base}/locales/en.json`)).json() : {};
     const feature = createBindingsFeature({
       invoke,
       dom: dom.bindings,
@@ -118,7 +122,6 @@ export async function renderFixture({
       const { createSettingsStore } = await load("app/settings_store.js");
       const settings = createSettingsFeature({
         invoke,
-        listen: async () => () => {},
         dom: dom.settings,
         settingsStore: createSettingsStore({ invoke }),
         i18n: { t: (key) => key },

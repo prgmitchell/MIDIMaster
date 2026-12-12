@@ -99,13 +99,15 @@ export function createProfileTargetState({
   async function tick() {
     if (running || suspended || disposed) return;
     running = (async () => {
-      const allowed = await invoke("checkpoint_profile_state", {
-        profileName: getActiveProfileName?.(),
-        targetStates: [],
-      });
+      const profileName = getActiveProfileName?.();
+      if (!profileName) return;
+      // This saves native state and checks Solo before touching plugin targets.
+      const command = "checkpoint_profile_state";
+      const allowed = await invoke(command, { profileName, targetStates: [] });
       if (allowed === false) return;
-      await restore();
-      await checkpoint();
+      if (pending.size) await restore();
+      const targetStates = await capture();
+      if (targetStates.length) await invoke(command, { profileName, targetStates });
     })();
     try {
       await running;

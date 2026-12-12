@@ -440,23 +440,6 @@ export function createHueWriteScheduler({
   };
 }
 
-export function createHueWriteSchedulerForTests(options) {
-  return createHueWriteScheduler(options);
-}
-
-export const hueTestUtils = {
-  clampHueBri,
-  volumeToHueBri,
-  hueVolumeFromState,
-  normalizeHueButtonAction,
-  hueButtonActionDefinition,
-  huePowerWriteBody,
-  createHueButtonActionOption,
-  hueStateFeedbackForBinding,
-  hueFeedbackUpdatesForKey,
-  hueTargetKey,
-};
-
 export const ui = {
   statusText: null,
   statusDot: null,

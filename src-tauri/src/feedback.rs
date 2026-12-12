@@ -1,8 +1,10 @@
+mod sync;
 use crate::bindings::BindingKey;
 use crate::model::{self, Binding};
 use crate::run_logger;
 use crate::AppState;
 use std::collections::HashSet;
+pub(crate) use sync::MuteHistory;
 
 /// Acquire locks in route-reconciliation order. A late poll for a previous
 /// profile must never repopulate the hardware state after the profile changes.

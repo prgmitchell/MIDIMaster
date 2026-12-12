@@ -76,9 +76,7 @@ export function createAppearanceEditor({
   }
 
   function syncAppearanceControls(appearanceOverride = null) {
-    const appearance = setAppearanceState(appearanceOverride || currentAppearance(), {
-      apply: Boolean(appearanceOverride),
-    });
+    const appearance = appearanceOverride ? setAppearanceState(appearanceOverride) : currentAppearance();
     renderAppearancePresets(appearance);
     renderThemeColorControls(appearance);
     for (const { id, key, unit } of APPEARANCE_RANGES) {
@@ -107,7 +105,7 @@ export function createAppearanceEditor({
     const mergedPatch = patch?.tokens
       ? { ...patch, tokens: { ...(current.tokens || {}), ...(patch.tokens || {}) } }
       : patch;
-    const next = applyAppearancePatch(current, mergedPatch, { t });
+    const next = applyAppearancePatch(current, mergedPatch);
     if (render) {
       syncAppearanceControls(next);
     } else {

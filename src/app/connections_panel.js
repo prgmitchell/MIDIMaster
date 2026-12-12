@@ -1,14 +1,8 @@
-export function getNavIndicatorMetrics(sidebarRect, activeRect, scrollLeft = 0, scrollTop = 0) {
-  return {
-    width: activeRect.width,
-    height: activeRect.height,
-    x: activeRect.left - sidebarRect.left + scrollLeft,
-    y: activeRect.top - sidebarRect.top + scrollTop,
-  };
-}
+import { createNavIndicator } from "../features/ui/navigation.js";
 
 export function createConnectionsPanelController({
   dom,
+  lifetime,
   pluginsTabs,
   i18n,
   getPluginHost,
@@ -18,40 +12,9 @@ export function createConnectionsPanelController({
   const d = (dom && typeof dom === "object") ? dom : {};
   const t = (key, params = {}) => (i18n && typeof i18n.t === "function") ? i18n.t(key, params) : String(key || "");
   let connectionsTabsSignature = "";
-  let connectionsSidebarListenerBound = false;
   let activeTabId = "installed";
   let mountRunId = 0;
-  let navIndicatorRaf = 0;
-
-  function syncNavIndicator() {
-    if (!d.connectionsSidebar) return;
-    const indicator = d.connectionsSidebar.querySelector(".connections-nav-indicator");
-    const active = d.connectionsSidebar.querySelector(".connections-nav-item.active");
-    if (!indicator || !active) {
-      if (indicator) indicator.style.opacity = "0";
-      return;
-    }
-    const metrics = getNavIndicatorMetrics(
-      d.connectionsSidebar.getBoundingClientRect(),
-      active.getBoundingClientRect(),
-      d.connectionsSidebar.scrollLeft,
-      d.connectionsSidebar.scrollTop,
-    );
-    indicator.style.width = `${metrics.width}px`;
-    indicator.style.height = `${metrics.height}px`;
-    indicator.style.transform = `translate(${metrics.x}px, ${metrics.y}px)`;
-    indicator.style.opacity = "1";
-  }
-
-  function scheduleNavIndicatorSync() {
-    if (navIndicatorRaf) {
-      cancelAnimationFrame(navIndicatorRaf);
-    }
-    navIndicatorRaf = requestAnimationFrame(() => {
-      navIndicatorRaf = 0;
-      syncNavIndicator();
-    });
-  }
+  const nav = createNavIndicator(d.connectionsSidebar, "connections", lifetime);
 
   function setActiveTab(tabId) {
     activeTabId = tabId || activeTabId;
@@ -65,7 +28,7 @@ export function createConnectionsPanelController({
     d.connectionsContent.querySelectorAll(".connection-tab").forEach((pane) => {
       pane.classList.toggle("active", pane.dataset.tab === activeTabId);
     });
-    scheduleNavIndicatorSync();
+    nav.schedule();
   }
 
   function getCurrentActiveTab() {
@@ -133,17 +96,6 @@ export function createConnectionsPanelController({
 
     if (!d.connectionsSidebar || !d.connectionsContent) {
       return;
-    }
-
-    if (!connectionsSidebarListenerBound) {
-      connectionsSidebarListenerBound = true;
-      d.connectionsSidebar.addEventListener("click", (event) => {
-        const btn = event.target?.closest?.(".connections-nav-item");
-        if (!btn) return;
-        const tabId = String(btn.dataset.tab || "");
-        if (!tabId) return;
-        setActiveTab(tabId);
-      });
     }
 
     const browserSections = await pluginsTabs.getPluginsBrowserSections().catch(() => ({ primary: [], categories: [] }));
@@ -268,10 +220,7 @@ export function createConnectionsPanelController({
     const validTabIds = new Set(navItems.map((item) => item.tabId));
     const fallbackTabId = navItems[0]?.tabId || "installed";
     setActiveTab(validTabIds.has(requestedTabId) ? requestedTabId : fallbackTabId);
-    syncNavIndicator();
-    requestAnimationFrame(() => {
-      indicator.classList.add("is-ready");
-    });
+    nav.sync({ animate: false });
   }
 
   async function whilePanelBusy(work) {
@@ -311,7 +260,6 @@ export function createConnectionsPanelController({
     }
     await Promise.all(preloadTasks);
 
-    d.connectionsPanel.classList.remove("hidden");
     await whilePanelBusy(async () => {
       await startPluginHostIfNeeded();
       await mountConnectionsTabs({ activeTabId });
@@ -319,30 +267,11 @@ export function createConnectionsPanelController({
   }
 
   function bindUi() {
-    if (d.connectionsPanel) {
-      d.connectionsPanel.addEventListener("click", (event) => {
-        if (d.connectionsPanel.classList.contains("target-panel") && event.target === d.connectionsPanel) {
-          d.closeConnectionsPanel?.();
-        }
-      });
-    }
-
-    if (d.connectionsPanelClose) {
-      d.connectionsPanelClose.addEventListener("click", () => d.closeConnectionsPanel?.());
-    }
-
-    if (d.connectionsButton) {
-      d.connectionsButton.addEventListener("click", () => {
-        const pluginsPageActive = document.querySelector('[data-page-panel="plugins"]')?.classList.contains("active");
-        if (pluginsPageActive) {
-          return;
-        }
-        openConnectionsPanel();
-      });
-    }
-
-    window.addEventListener("resize", scheduleNavIndicatorSync);
-    window.addEventListener("midimaster:locale-changed", () => {
+    lifetime.listen(d.connectionsSidebar, "click", (event) => {
+      const tab = event.target.closest(".connections-nav-item");
+      if (tab?.dataset.tab) setActiveTab(tab.dataset.tab);
+    });
+    lifetime.listen(window, "midimaster:locale-changed", () => {
       mountConnectionsTabs({ force: true, activeTabId: getCurrentActiveTab() }).catch(() => {});
     });
   }

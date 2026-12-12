@@ -17,11 +17,6 @@ export function createRoutePopover({
   routeView,
   t,
 }) {
-  function closeDeviceDropdowns() {
-    closeOpenDropdowns({ except: null });
-    closeRoutesPopover();
-  }
-
   function discardRouteDrafts() {
     routeEditor.discard();
   }
@@ -30,11 +25,10 @@ export function createRoutePopover({
     if (discard) discardRouteDrafts();
     if (routeView.routesPopoverEl) routeView.routesPopoverEl.classList.add("hidden");
     if (routeView.routesButtonEl) routeView.routesButtonEl.setAttribute("aria-expanded", "false");
-    renderDeviceDropdowns();
+    renderRouteStatus();
   }
 
   async function toggleRoutesPopover() {
-    ensureRoutesPopover();
     const opening = routeView.routesPopoverEl?.classList?.contains("hidden");
     if (!opening) {
       closeRoutesPopover();
@@ -62,58 +56,26 @@ export function createRoutePopover({
     });
   }
 
-  function ensureRoutesPopover() {
-    if (!routeView.routesButtonEl && elements.midiOutputSelect) {
-      routeView.routesButtonEl = document.createElement("button");
-      routeView.routesButtonEl.type = "button";
-      routeView.routesButtonEl.className = "midi-routes-button";
-      routeView.routesButtonEl.title = t("midi.routes");
-      routeView.routesButtonEl.setAttribute("aria-label", t("midi.routes"));
-      routeView.routesButtonEl.setAttribute("aria-haspopup", "dialog");
-      routeView.routesButtonEl.setAttribute("aria-expanded", "false");
-      lifetime.listen(routeView.routesButtonEl, "click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        toggleRoutesPopover().catch(() => {});
-      });
-    }
-    ensureOutputRouteShell();
-
-    if (!routeView.routesPopoverEl) {
-      routeView.routesPopoverEl = document.createElement("div");
-      routeView.routesPopoverEl.className = "midi-routes-popover hidden";
-      routeView.routesPopoverEl.setAttribute("role", "dialog");
-      routeView.routesPopoverEl.setAttribute("aria-label", t("midi.routes"));
-      lifetime.listen(routeView.routesPopoverEl, "click", (event) => {
-        event.stopPropagation();
-      });
-      document.body.appendChild(routeView.routesPopoverEl);
-    }
-    syncRoutesPopoverPosition();
-  }
-
-  function ensureOutputRouteShell() {
-    const outputRoot = routeView.outputStatusEl || elements.midiOutputSelect;
-    if (!outputRoot || !routeView.routesButtonEl) return;
-
-    const existingShell = outputRoot.closest?.(".midi-output-route-shell");
-    routeView.outputRouteShellEl = existingShell || routeView.outputRouteShellEl;
-    if (!routeView.outputRouteShellEl || !routeView.outputRouteShellEl.isConnected) {
-      routeView.outputRouteShellEl = document.createElement("div");
-      routeView.outputRouteShellEl.className = "midi-output-route-shell";
-      outputRoot.parentNode?.insertBefore(routeView.outputRouteShellEl, outputRoot);
-      routeView.outputRouteShellEl.appendChild(outputRoot);
-    }
-
-    if (routeView.routesButtonEl.parentElement !== routeView.outputRouteShellEl) {
-      routeView.outputRouteShellEl.appendChild(routeView.routesButtonEl);
-    }
+  function bindRoutesPopover() {
+    const { routesButtonEl, routesPopoverEl } = routeView;
+    if (!routesButtonEl || !routesPopoverEl) return;
+    routesButtonEl.replaceChildren(createRouteIcon("sliders"));
+    lifetime.listen(routesButtonEl, "click", (event) => {
+      event.stopPropagation();
+      toggleRoutesPopover().catch(() => {});
+    });
+    lifetime.listen(routesPopoverEl, "click", (event) => event.stopPropagation());
+    lifetime.listen(document, "click", (event) => {
+      if (elements.midiInputStatus.contains(event.target) || elements.midiOutputStatus.contains(event.target)) return;
+      closeOpenDropdowns({ except: null });
+      if (!routesPopoverEl.classList.contains("hidden")) closeRoutesPopover();
+    });
+    lifetime.listen(window, "resize", syncRoutesPopoverPosition);
   }
 
   function syncRoutesButtonLabel() {
     if (!routeView.routesButtonEl) return;
     const count = currentRoutesForSave().filter((route) => route.enabled !== false).length;
-    routeView.routesButtonEl.replaceChildren(createRouteIcon("sliders"));
     routeView.routesButtonEl.dataset.routeCount = count > 1 ? String(count) : "";
     routeView.routesButtonEl.classList.toggle("has-multiple-routes", count > 1);
     routeView.routesButtonEl.title = t("midi.routesCount", { count });
@@ -173,57 +135,9 @@ export function createRoutePopover({
     routeView.routesPopoverEl.style.left = `${Math.round(left)}px`;
   }
 
-  function ensureDeviceDropdowns() {
-    if (!elements.midiSelect && !elements.midiOutputSelect) return;
-    const attachStatus = (selectEl, kind) => {
-      if (!selectEl) return;
-
-      let existingRoot = kind === "input" ? routeView.inputStatusEl : routeView.outputStatusEl;
-      if (existingRoot && existingRoot.isConnected) return;
-
-      selectEl.classList.add("hidden");
-      const root = document.createElement("div");
-      root.className = `midi-device-status midi-device-status-${kind}`;
-      root.setAttribute("role", "status");
-      root.setAttribute("aria-live", "polite");
-
-      const display = document.createElement("span");
-      display.className = "target-display";
-      root.appendChild(display);
-
-      selectEl.insertAdjacentElement("afterend", root);
-
-      if (kind === "input") {
-        routeView.inputStatusEl = root;
-        routeView.inputStatusDisplayEl = display;
-      } else {
-        routeView.outputStatusEl = root;
-        routeView.outputStatusDisplayEl = display;
-        ensureOutputRouteShell();
-      }
-    };
-
-    attachStatus(elements.midiSelect, "input");
-    attachStatus(elements.midiOutputSelect, "output");
-
-    if (!routeView.deviceDocClickBound) {
-      routeView.deviceDocClickBound = true;
-      lifetime.listen(document, "click", (event) => {
-        if (routeView.inputStatusEl && routeView.inputStatusEl.contains(event.target)) return;
-        if (routeView.outputStatusEl && routeView.outputStatusEl.contains(event.target)) return;
-        if (routeView.routesButtonEl && routeView.routesButtonEl.contains(event.target)) return;
-        if (routeView.routesPopoverEl && routeView.routesPopoverEl.contains(event.target)) return;
-        closeDeviceDropdowns();
-      });
-      lifetime.listen(window, "resize", syncRoutesPopoverPosition);
-    }
-
-    ensureRoutesPopover();
-    syncRoutesButtonLabel();
-  }
-
-  function renderDeviceStatus(root, displayEl, kind) {
-    if (!root || !displayEl) return;
+  function renderDeviceStatus(root, kind) {
+    if (!root) return;
+    const displayEl = root.querySelector(".target-display");
     const presentation = resolveMidiDeviceStatusPresentation({
       routes: connection.connectedRoutes,
       kind,
@@ -259,10 +173,9 @@ export function createRoutePopover({
     root.classList.toggle("device-empty", !presentation.isLoading && presentation.activeRoutes.length === 0);
   }
 
-  function renderDeviceDropdowns() {
-    ensureDeviceDropdowns();
-    renderDeviceStatus(routeView.inputStatusEl, routeView.inputStatusDisplayEl, "input");
-    renderDeviceStatus(routeView.outputStatusEl, routeView.outputStatusDisplayEl, "output");
+  function renderRouteStatus() {
+    renderDeviceStatus(elements.midiInputStatus, "input");
+    renderDeviceStatus(elements.midiOutputStatus, "output");
     syncRoutesButtonLabel();
     if (
       routeView.routesPopoverEl &&
@@ -282,7 +195,7 @@ export function createRoutePopover({
     closeRoutesPopover,
     setIconButton,
     syncRoutesPopoverPosition,
-    ensureDeviceDropdowns,
-    renderDeviceDropdowns,
+    bindRoutesPopover,
+    renderRouteStatus,
   };
 }

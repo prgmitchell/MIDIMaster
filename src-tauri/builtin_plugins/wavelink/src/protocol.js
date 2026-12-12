@@ -134,18 +134,6 @@ export function createMainOutputCycleOption(outputDevices, iconDataUrl = null) {
   };
 }
 
-export const wavelinkTestUtils = {
-  shouldSyncMuteFeedback,
-  outputDeviceName,
-  outputDeviceId,
-  outputId,
-  normalizeOutputDevice,
-  validOutputDevices,
-  outputDeviceMatchesMainOutput,
-  nextMainOutputDevice,
-  createMainOutputCycleOption,
-};
-
 export const ui = {
   statusText: null,
   statusDot: null,

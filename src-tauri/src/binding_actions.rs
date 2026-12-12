@@ -11,55 +11,6 @@ use std::collections::HashMap;
 use std::path::Path;
 use tauri::{AppHandle, Emitter};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum IntegrationButtonActionKind {
-    Stateful,
-    Momentary,
-}
-
-impl IntegrationButtonActionKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Stateful => "stateful",
-            Self::Momentary => "momentary",
-        }
-    }
-}
-
-pub fn obs_action_is_stateful(action: &str) -> bool {
-    action.starts_with("Toggle")
-}
-
-pub fn integration_volume_button_action_kind(
-    integration_id: &str,
-    kind: &str,
-    data: &serde_json::Value,
-) -> Option<IntegrationButtonActionKind> {
-    if let Some(action_kind) = data.get("action_kind").and_then(|value| value.as_str()) {
-        if action_kind.eq_ignore_ascii_case("stateful") {
-            return Some(IntegrationButtonActionKind::Stateful);
-        }
-        if action_kind.eq_ignore_ascii_case("momentary") {
-            return Some(IntegrationButtonActionKind::Momentary);
-        }
-    }
-    if integration_id == "obs" && kind == "action" {
-        let action = data
-            .get("action")
-            .and_then(|value| value.as_str())
-            .unwrap_or_default();
-        return Some(if obs_action_is_stateful(action) {
-            IntegrationButtonActionKind::Stateful
-        } else {
-            IntegrationButtonActionKind::Momentary
-        });
-    }
-    if integration_id == "obs" && matches!(kind, "scene" | "media") {
-        return Some(IntegrationButtonActionKind::Momentary);
-    }
-    None
-}
-
 pub fn action_is_stateful_integration_toggle(action: &model::BindingAction) -> bool {
     matches!(
         action,
@@ -229,24 +180,11 @@ pub fn momentary_integration_button_input_value(
         return None;
     }
 
-    if binding
-        .normalized_targets_ref()
-        .iter()
-        .any(target_is_momentary_integration_action)
-    {
+    if binding.normalized_targets_ref().iter().any(|target| {
+        target.integration_button_kind() == Some(model::IntegrationButtonKind::Momentary)
+    }) {
         input_value.map(|value| value.clamp(0.0, 1.0))
     } else {
         None
     }
-}
-
-pub fn target_is_momentary_integration_action(target: &BindingTarget) -> bool {
-    let BindingTarget::Integration { data, .. } = target else {
-        return false;
-    };
-
-    data.get("action_kind")
-        .and_then(|value| value.as_str())
-        .map(|value| value.eq_ignore_ascii_case("momentary"))
-        .unwrap_or(false)
 }

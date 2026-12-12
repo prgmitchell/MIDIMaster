@@ -1,7 +1,9 @@
 use crate::bindings::BindingKey;
 use crate::model::{MidiEvent, MidiMessageType};
+use crate::profile_snapshot::ProfileSnapshot;
 use crate::run_logger;
 use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 
 const DEFAULT_MAX_PENDING_KEYS: usize = 256;
 const DEFAULT_MAX_PRESERVED_EVENTS: usize = 512;
@@ -21,6 +23,7 @@ struct QueuedMidiEvent {
 }
 
 pub(crate) struct MidiEventQueue {
+    profile: Option<Arc<ProfileSnapshot>>,
     pending_latest: HashMap<BindingKey, QueuedMidiEvent>,
     preserved: VecDeque<QueuedMidiEvent>,
     max_pending_keys: usize,
@@ -49,15 +52,21 @@ impl Default for MidiEventQueue {
 }
 
 impl MidiEventQueue {
-    pub(crate) fn discard_devices(&mut self, devices: &std::collections::HashSet<String>) {
-        self.pending_latest
-            .retain(|key, _| !devices.contains(&key.device_id));
+    // Published with the active snapshot. The device callback only needs the
+    // queue lock, even while a profile write or port close is in progress.
+    pub(crate) fn set_profile(&mut self, profile: Option<Arc<ProfileSnapshot>>) {
+        self.profile = profile;
+    }
+
+    pub(crate) fn discard(&mut self, remove: impl Fn(&BindingKey) -> bool) {
+        self.pending_latest.retain(|key, _| !remove(key));
         self.preserved
-            .retain(|queued| !devices.contains(&queued.event.device_id));
+            .retain(|queued| !remove(&BindingKey::from_event(&queued.event)));
     }
 
     pub(crate) fn new(max_pending_keys: usize, max_preserved_events: usize) -> Self {
         Self {
+            profile: None,
             pending_latest: HashMap::new(),
             preserved: VecDeque::new(),
             max_pending_keys,
@@ -78,7 +87,14 @@ impl MidiEventQueue {
 
         // Preserve button edges in order. A full continuous queue can still
         // replace an older event for the same control.
-        let key = (!should_preserve_event(&event)).then(|| BindingKey::from_event(&event));
+        let key = (!should_preserve_event(&event))
+            .then(|| BindingKey::from_event(&event))
+            .filter(|key| {
+                !self
+                    .profile
+                    .as_ref()
+                    .is_some_and(|p| p.requires_ordered_input(key))
+            });
         let full = match &key {
             Some(key) => {
                 self.pending_latest.len() >= self.max_pending_keys

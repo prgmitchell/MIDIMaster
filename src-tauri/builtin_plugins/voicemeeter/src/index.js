@@ -7,7 +7,6 @@ import { createDevices } from "./devices.js";
 import { createConnection } from "./connection.js";
 import { createBindings } from "./bindings.js";
 import { INTEGRATION_ID, POLL_MS, RECONNECT_MS, profileSettingsFromEvent, isOsdWindow } from "./protocol.js";
-export { voicemeeterTestUtils } from "./protocol.js";
 
 export async function activate(ctx) {
   const icon = ctx.assets?.readDataUrl ? await readPluginIcon(ctx, "VoicemeeterLogo.png", "image/png") : null;

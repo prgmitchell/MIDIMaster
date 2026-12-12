@@ -83,7 +83,7 @@ pub fn update_osd_settings(
             .profile_store
             .save_configuration(updated_profile.clone())
             .map_err(|err| err.to_string())?;
-        *profile_guard = Some(AppState::profile_snapshot(updated_profile));
+        state.publish_profile(&mut profile_guard, updated_profile);
     }
     *settings = updated.clone();
     drop(settings);

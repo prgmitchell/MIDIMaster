@@ -8,6 +8,12 @@ export function renderLearnPanel(elements, t, { message, transfer = false, allow
       : t("bindings.waitingMidiTitle");
   }
   if (learnPanelMessage && message !== undefined) learnPanelMessage.textContent = message;
+  const { learnPanelCancel, learnPanelConfirm } = elements;
+  if (learnPanelCancel) learnPanelCancel.textContent = t("common.cancel");
+  if (learnPanelConfirm) {
+    learnPanelConfirm.textContent = t("common.transfer");
+    learnPanelConfirm.classList.toggle("hidden", !allowTransfer);
+  }
   learnPanelSpinner?.classList.toggle("hidden", transfer);
   learnPanelActions?.classList.toggle("hidden", !transfer);
 }

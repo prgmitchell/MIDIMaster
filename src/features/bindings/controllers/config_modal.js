@@ -19,7 +19,6 @@ export function createConfigModal({
   curveState,
   elements,
   editorState,
-  ensureMacroConfigDom,
   getConfigBinding,
   hotkeyLearn,
   loadSoundboardAnalysis,
@@ -94,7 +93,6 @@ export function createConfigModal({
     if (preserveMacroDraftSteps) {
       binding.macro_steps = normalizeMacroDraftSteps(preserveMacroDraftSteps);
     }
-    ensureMacroConfigDom();
     const isButton = effectiveIsButton(binding);
     const isMacroBinding = isButton && binding.action === "Macro";
     const isSoundboardBinding =
@@ -131,7 +129,6 @@ export function createConfigModal({
       [elements.bindingConfigName?.closest?.(".binding-config-section"), showSpecialPage],
       [elements.bindingConfigButtonLightSection, hideButtonSettings],
       [elements.bindingConfigButtonLearnSection, hideButtonSettings],
-      [elements.bindingConfigMacroSummarySection, true],
       [elements.bindingConfigMacroSection, !showMacroPage],
       [elements.bindingConfigSoundboardSection, !showSoundboardPage],
       [elements.bindingConfigPreviewLearnShell, hideFaderSettings],
@@ -157,8 +154,6 @@ export function createConfigModal({
         }
       } else if (elements.bindingConfigMacroList) {
         elements.bindingConfigMacroList.innerHTML = "";
-        if (elements.bindingConfigMacroSummary)
-          elements.bindingConfigMacroSummary.innerHTML = "";
       }
     } else {
       syncCurvePresetToolbar(binding);

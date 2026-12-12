@@ -1,11 +1,14 @@
 import {
   normalizeMidiPreference,
   findConnectedAliveDevice,
-  findPreferredDevice,
+  availableMidiRoutes,
 } from "../device_preferences.js";
 import { routesFromResolvedPreferences } from "../route_policy.js";
 
-/** availability workflow. */
+function canApplyRoutes({ available, routes }) {
+  return available || routes.some(route => route.preference.enabled !== false && route.available);
+}
+
 export function createAvailability({
   MIDI_AUTO_REFRESH_INTERVAL_MS,
   MIDI_AVAILABILITY_CONNECTED_INTERVAL_MS,
@@ -18,13 +21,11 @@ export function createAvailability({
   discovery,
   enumerateMidiDevices,
   getMidiRouteHealth,
-  hasPreference,
   invoke,
-  markSelectedPairUnavailable,
   onDisconnected,
   preserveUnavailableRouteDrafts,
   refreshMidiDevices,
-  renderDeviceDropdowns,
+  renderRouteStatus,
   resolveDesiredRouteSet,
   routeHealthNeedsRecovery,
   routeWithResolvedNames,
@@ -43,14 +44,14 @@ export function createAvailability({
     discovery.availabilityCheckInFlight = true;
     try {
       const pref = normalizeMidiPreference(connection.currentProfilePreference);
-      const prefAvailable = hasPreference(pref);
+      const prefAvailable = pref.routes.length > 0;
       const currentlyConnected = connection.connectedRoutes.length > 0;
       if (!prefAvailable && !currentlyConnected) {
-        if (!connection.waitingForStartupDevice || pref.configured || connection.suspendProfileAutoReconnect) return;
+        if (!connection.waitingForStartupDevice || pref.configured) return;
         const preference = connection.currentProfilePreference;
         const snapshot = await enumerateMidiDevices({ force: true, reason: "startup_auto_select" });
         if (connection.waitingForStartupDevice && connection.currentProfilePreference === preference
-            && !discovery.disposed && canReconcileMidi() && !connection.suspendProfileAutoReconnect) {
+            && !discovery.disposed && canReconcileMidi()) {
           await autoSelectStartupDevice(snapshot);
         }
         return;
@@ -71,17 +72,14 @@ export function createAvailability({
                 route.outputDeviceId === health.outputDeviceId,
             ),
         );
-        if (suspectRoute && prefAvailable && !connection.suspendProfileAutoReconnect) {
+        if (suspectRoute && prefAvailable) {
           try {
             let resolvedRoutes = resolveDesiredRouteSet(deviceSnapshot, pref, "suspect_reconnect");
             if (!resolvedRoutes.available) {
               const refreshed = await refreshMidiDevices({ force: true, reason: "suspect_reconnect" });
               resolvedRoutes = resolveDesiredRouteSet(refreshed, pref, "suspect_reconnect_retry");
             }
-            const anyRouteAvailable = resolvedRoutes.routes.some(
-              (route) => route.preference.enabled !== false && route.inputMatch && route.outputMatch,
-            );
-            if (resolvedRoutes.available || anyRouteAvailable) {
+            if (canApplyRoutes(resolvedRoutes)) {
               const result = await applyRoutes(routesFromResolvedPreferences(resolvedRoutes), {
                 recover: true,
                 auto: true,
@@ -97,18 +95,7 @@ export function createAvailability({
               return;
             }
           } catch {
-            const route =
-              connection.connectedRoutes.find(
-                (candidate) =>
-                  candidate.inputDeviceId === suspectRoute.inputDeviceId &&
-                  candidate.outputDeviceId === suspectRoute.outputDeviceId,
-              ) || {};
-            markSelectedPairUnavailable(
-              suspectRoute.inputDeviceId,
-              suspectRoute.outputDeviceId,
-              route.inputDeviceName || suspectRoute.inputDeviceId,
-              route.outputDeviceName || suspectRoute.outputDeviceId,
-            );
+            renderRouteStatus();
             return;
           }
         }
@@ -162,7 +149,7 @@ export function createAvailability({
         }
       }
 
-      if (prefAvailable && !connection.suspendProfileAutoReconnect) {
+      if (prefAvailable) {
         let resolvedRoutes = resolveDesiredRouteSet(deviceSnapshot, pref, "availability");
         if (!resolvedRoutes.available) {
           const refreshed = await refreshMidiDevices({
@@ -171,31 +158,15 @@ export function createAvailability({
           });
           resolvedRoutes = resolveDesiredRouteSet(refreshed, pref, "availability_retry");
         }
-        const anyRouteAvailable = resolvedRoutes.routes.some(
-          (route) => route.preference.enabled !== false && route.inputMatch && route.outputMatch,
-        );
-        if (!resolvedRoutes.available && !anyRouteAvailable) {
+        if (!canApplyRoutes(resolvedRoutes)) {
           if (elements.midiStatus) elements.midiStatus.textContent = unresolvedRouteStatus(resolvedRoutes);
           return;
         }
         const routes = routesFromResolvedPreferences(resolvedRoutes);
-        const availableEnabledRoutes = routes.filter(
-          (route) =>
-            route.enabled !== false &&
-            findPreferredDevice(
-              discovery.lastDeviceSnapshot.inputs,
-              route.inputDeviceId,
-              route.inputDeviceName,
-            ) &&
-            findPreferredDevice(
-              discovery.lastDeviceSnapshot.outputs,
-              route.outputDeviceId,
-              route.outputDeviceName,
-            ),
-        );
+        const availableEnabledRoutes = availableMidiRoutes(routes, discovery.lastDeviceSnapshot);
         if (routesEquivalent(availableEnabledRoutes, connection.connectedRoutes)
             && routesEquivalent(routes, connection.currentProfilePreference?.routes)) {
-          renderDeviceDropdowns();
+          renderRouteStatus();
           return;
         }
         try {

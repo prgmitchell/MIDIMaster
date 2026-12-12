@@ -74,7 +74,7 @@ impl MidiDeviceRoute {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(default)]
 pub struct MidiDevicePreference {
     pub input_device_id: Option<String>,

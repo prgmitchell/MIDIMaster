@@ -21,7 +21,6 @@ import {
   ui,
   hueErrorFromResult,
 } from "./protocol.js";
-export { createHueWriteSchedulerForTests, hueTestUtils } from "./protocol.js";
 
 export async function activate(ctx) {
   const iconDataUrl = await readPluginIcon(ctx, "HueLogo.svg", "image/svg+xml");

@@ -34,7 +34,6 @@ export function createApplicationState() {
       outputDeviceName: "",
       routes: [],
     },
-    switchInFlight: false,
   };
 
   const audioState = {
@@ -65,10 +64,7 @@ export function createApplicationState() {
     bindingMuteValues: {},
     bindingTriggerFlashTimes: {},
     liveMidiValuesByControl: new Map(),
-    volumeUpdateBatcher: null,
     lastVolumeUpdateAt: 0,
-    osdBindingValues: new Map(),
-    osdRelativeAutoFormatByBinding: new Map(),
     integrationTargetStateByKey: new Map(),
   };
 

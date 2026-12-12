@@ -1,3 +1,4 @@
+import { applyOsdAppearance } from "../../ui/osd_appearance.js";
 import { OSD_RANGES } from "../fields.js";
 import { normalizeOsdAppearance } from "../../../core/osd_settings.js";
 
@@ -12,11 +13,7 @@ export function createOsdAppearance({ elements, getOsdSettings, setOsdSettings, 
       elements.osdPositionPicker,
       elements.osdPositionPicker?.querySelector(".settings-osd-preview"),
     ].filter(Boolean);
-    roots.forEach((root) => {
-      root.dataset.osdStyle = appearance.style;
-      root.style.setProperty("--osd-opacity", String(appearance.opacity));
-      root.style.setProperty("--osd-scale", String(appearance.scale));
-    });
+    for (const root of roots) applyOsdAppearance(root, appearance);
     if (previewCard) {
       previewCard.style.opacity = String(appearance.opacity);
       previewCard.style.setProperty("--osd-scale", String(appearance.scale));

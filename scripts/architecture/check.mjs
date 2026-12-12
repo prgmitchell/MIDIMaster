@@ -3,11 +3,23 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parse } from "acorn";
 import { analyze } from "eslint-scope";
+import { DOM_REF_IDS } from "../../src/app/dom_refs.js";
+import { readAppHtml } from "../lib/app_html.mjs";
 import { inventory, ROOT } from "./inventory.mjs";
 
 const limits = JSON.parse(await readFile(new URL("./module-limits.json", import.meta.url), "utf8"));
 const current = await inventory();
 const failures = [];
+const markup = await readAppHtml();
+const ids = new Set();
+for (const [, id] of markup.matchAll(/\sid="([^"]+)"/g)) {
+  if (ids.has(id)) failures.push(`Duplicate element id: ${id}`);
+  ids.add(id);
+}
+for (const id of Object.values(DOM_REF_IDS)) {
+  if (!ids.has(id)) failures.push(`Missing element for DOM reference: ${id}`);
+}
+
 const browserGlobals = new Set(
   "undefined NaN Infinity console globalThis window document navigator performance localStorage sessionStorage location setTimeout clearTimeout setInterval clearInterval requestAnimationFrame cancelAnimationFrame queueMicrotask fetch URL URLSearchParams Blob File FileReader FormData Headers Request Response AbortController AbortSignal Event CustomEvent MouseEvent KeyboardEvent PointerEvent HTMLElement Element Node Image Audio ResizeObserver MutationObserver IntersectionObserver PerformanceObserver CSS getComputedStyle TextEncoder TextDecoder WebSocket atob btoa crypto structuredClone alert confirm prompt setImmediate clearImmediate process Buffer JSON Math Date String Number Boolean Object Array Set Map WeakSet WeakMap Promise Error TypeError RangeError RegExp Symbol Reflect Intl BigInt parseInt parseFloat isNaN isFinite encodeURIComponent decodeURIComponent encodeURI decodeURI escape unescape Uint8Array Uint16Array Uint32Array Int8Array Int16Array Int32Array Float32Array Float64Array ArrayBuffer DataView SharedArrayBuffer Atomics DOMParser XMLSerializer HTMLInputElement HTMLSelectElement HTMLCanvasElement EventTarget".split(
     " ",

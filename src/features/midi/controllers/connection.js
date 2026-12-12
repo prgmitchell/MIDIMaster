@@ -2,7 +2,7 @@ import {
   normalizeMidiPreference,
   normalizeMidiRoutes,
   hasDuplicateInputRoute,
-  findPreferredDevice,
+  availableMidiRoutes,
   buildPersistedMidiRoutes,
   orderMidiRoutesByPreference,
   midiRoutesEqual as routesEquivalent,
@@ -11,7 +11,6 @@ import { routesFromResolvedPreferences } from "../route_policy.js";
 
 /** connection workflow. */
 export function createConnection({
-  clearUnavailableDeviceSelections,
   connection,
   elements,
   discovery,
@@ -21,7 +20,7 @@ export function createConnection({
   onDisconnected,
   onProfileDeviceSelected,
   refreshSessions,
-  renderDeviceDropdowns,
+  renderRouteStatus,
   resolveDesiredRouteSet,
   routeWithResolvedNames,
   setConnectedRoutes,
@@ -59,25 +58,6 @@ export function createConnection({
     );
   }
 
-  async function startWithResolvedDevice(input, output, options = {}) {
-    return applyRoutes(
-      [
-        {
-          inputDeviceId: input.id,
-          outputDeviceId: output.id,
-          inputDeviceName: input.name || options.inputName || "",
-          outputDeviceName: output.name || options.outputName || "",
-          enabled: true,
-        },
-      ],
-      {
-        source: options.fromProfile ? "profile" : options.auto ? "auto" : "manual",
-        auto: Boolean(options.auto),
-        fromProfile: Boolean(options.fromProfile),
-      },
-    );
-  }
-
   let applyTail = Promise.resolve();
   function applyRoutes(routes, options = {}) {
     if (options.source === "manual") connection.waitingForStartupDevice = false;
@@ -93,7 +73,7 @@ export function createConnection({
       const inputDeviceId = route?.inputDeviceId || route?.input_device_id || "";
       if (hasDuplicateInputRoute(rawRoutes, inputDeviceId, index)) {
         if (elements.midiStatus) elements.midiStatus.textContent = t("midi.duplicateInputRoute");
-        renderDeviceDropdowns();
+        renderRouteStatus();
         return { connected: false, reason: "duplicate_input_route" };
       }
     }
@@ -109,19 +89,7 @@ export function createConnection({
     const enabledRoutes = normalized.filter((route) => route.enabled !== false);
     const previousConnectedRoutes = connection.connectedRoutes.slice();
 
-    const availableRoutes = enabledRoutes.filter((route) => {
-      const inputAvailable = findPreferredDevice(
-        discovery.lastDeviceSnapshot.inputs,
-        route.inputDeviceId,
-        route.inputDeviceName,
-      );
-      const outputAvailable = findPreferredDevice(
-        discovery.lastDeviceSnapshot.outputs,
-        route.outputDeviceId,
-        route.outputDeviceName,
-      );
-      return Boolean(inputAvailable && outputAvailable);
-    });
+    const availableRoutes = availableMidiRoutes(normalized, discovery.lastDeviceSnapshot);
     const hasUnavailableRoutes = availableRoutes.length < enabledRoutes.length;
     const routesToStart =
       hasUnavailableRoutes && options.allowPartialUnavailable ? availableRoutes : enabledRoutes;
@@ -129,7 +97,7 @@ export function createConnection({
       if (elements.midiStatus) {
         elements.midiStatus.textContent = options.partialUnavailableStatus || t("midi.unavailablePair");
       }
-      renderDeviceDropdowns();
+      renderRouteStatus();
       return {
         connected: connection.connectedRoutes.length > 0,
         partial: Boolean(options.allowPartialUnavailable),
@@ -146,7 +114,7 @@ export function createConnection({
       if (hasUnavailableRoutes && elements.midiStatus) {
         elements.midiStatus.textContent = options.partialUnavailableStatus || t("midi.savedUnavailable");
       }
-      renderDeviceDropdowns();
+      renderRouteStatus();
       return {
         connected: routesToStart.length > 0 || connection.connectedRoutes.length > 0,
         unchanged: true,
@@ -156,9 +124,6 @@ export function createConnection({
     }
 
     if (elements.midiStatus) elements.midiStatus.textContent = t("midi.applyingChange");
-    const first = routesToStart[0] || enabledRoutes[0] || {};
-    if (elements.midiSelect) elements.midiSelect.value = first.inputDeviceId || "";
-    if (elements.midiOutputSelect) elements.midiOutputSelect.value = first.outputDeviceId || "";
 
     stopSessionRefresh();
     let applyResult = null;
@@ -171,7 +136,7 @@ export function createConnection({
       applyResult = await reconcileMidiRoutes(args);
     } catch (error) {
       setConnectedRoutes(previousConnectedRoutes);
-      renderDeviceDropdowns();
+      renderRouteStatus();
       if (elements.midiStatus) elements.midiStatus.textContent = t("midi.connectFailed", { message: error });
       throw error;
     }
@@ -193,10 +158,6 @@ export function createConnection({
       });
     } else if (!incompleteBackendApply) {
       connection.currentProfilePreference = normalizeMidiPreference({ routes: normalized });
-    }
-    if (!incompleteBackendApply) {
-      connection.suspendProfileAutoReconnect = false;
-      clearUnavailableDeviceSelections();
     }
     if ((hasUnavailableRoutes || incompleteBackendApply) && elements.midiStatus) {
       elements.midiStatus.textContent = options.partialUnavailableStatus || t("midi.partialRetrying");
@@ -231,7 +192,7 @@ export function createConnection({
     if (!applyResult?.profile && !incompleteBackendApply && typeof onProfileDeviceSelected === "function") {
       await onProfileDeviceSelected(connection.currentProfilePreference);
     }
-    renderDeviceDropdowns();
+    renderRouteStatus();
 
     return {
       connected: connection.connectedRoutes.length > 0,
@@ -248,7 +209,6 @@ export function createConnection({
   return {
     getMidiRouteHealth,
     routeHealthNeedsRecovery,
-    startWithResolvedDevice,
     routesEquivalent,
     applyRoutes,
   };

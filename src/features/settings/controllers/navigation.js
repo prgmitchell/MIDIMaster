@@ -1,16 +1,15 @@
+import { createNavIndicator, selectPage } from "../../ui/navigation.js";
+
 export function createNavigation({
   elements,
   defaultSettingsSection,
   syncAppearanceControls,
   syncOsdAppearanceControls,
-  viewState,
+  lifetime,
   virtualAudio,
 }) {
-  function closeSettingsPanel() {
-    if (!elements.settingsPanel) return;
-    virtualAudio.setActive(false).catch(() => {});
-    elements.settingsPanel.classList.add("hidden");
-  }
+  const sidebar = elements.settingsPanel?.querySelector(".settings-sidebar");
+  const indicator = createNavIndicator(sidebar, "settings", lifetime);
 
   function getActiveSettingsSection() {
     if (!elements.settingsPanel) return defaultSettingsSection;
@@ -22,12 +21,10 @@ export function createNavigation({
 
   function openSettingsPanel() {
     if (!elements.settingsPanel) return;
-    elements.settingsPanel.classList.remove("hidden");
-    activateSettingsSection(getActiveSettingsSection());
-    scheduleSettingsNavIndicatorSync({ animate: false });
+    activateSettingsSection(getActiveSettingsSection(), { animate: false });
   }
 
-  function activateSettingsSection(sectionName) {
+  function activateSettingsSection(sectionName, options) {
     if (!elements.settingsPanel) return;
     const nextSection = String(sectionName || defaultSettingsSection);
     const navItems = Array.from(elements.settingsPanel.querySelectorAll("[data-settings-section]"));
@@ -35,80 +32,29 @@ export function createNavigation({
     const hasPanel = panels.some((panel) => panel.dataset.settingsPanel === nextSection);
     const activeSection = hasPanel ? nextSection : defaultSettingsSection;
 
-    navItems.forEach((item) => {
-      const active = item.dataset.settingsSection === activeSection;
-      item.classList.toggle("active", active);
-      if (active) {
-        item.setAttribute("aria-current", "page");
-      } else {
-        item.removeAttribute("aria-current");
-      }
-    });
-    panels.forEach((panel) => {
-      const active = panel.dataset.settingsPanel === activeSection;
-      panel.classList.toggle("active", active);
-      panel.classList.toggle("hidden", !active);
-    });
+    selectPage(activeSection, navItems, "settingsSection", panels, "settingsPanel");
     virtualAudio.setActive(activeSection === "virtual-audio").catch(() => {});
     if (activeSection === "osd") {
       syncOsdAppearanceControls();
     } else if (activeSection === "appearance") {
       syncAppearanceControls();
     }
-    scheduleSettingsNavIndicatorSync({ animate: true });
+    indicator.schedule(options);
   }
 
-  function syncSettingsNavIndicator({ animate = true } = {}) {
-    if (!elements.settingsPanel) return;
-    const sidebar = elements.settingsPanel.querySelector(".settings-sidebar");
-    const indicator = sidebar?.querySelector(".settings-nav-indicator");
-    const active = sidebar?.querySelector(".settings-nav-item.active");
-    if (!indicator || !active || !sidebar) {
-      if (indicator) indicator.style.opacity = "0";
-      return;
-    }
-    const sidebarRect = sidebar.getBoundingClientRect();
-    const activeRect = active.getBoundingClientRect();
-    indicator.classList.toggle("is-ready", Boolean(animate));
-    indicator.style.width = `${activeRect.width}px`;
-    indicator.style.height = `${activeRect.height}px`;
-    indicator.style.transform = `translate(${activeRect.left - sidebarRect.left}px, ${activeRect.top - sidebarRect.top}px)`;
-    indicator.style.opacity = "1";
-    if (!animate) {
-      requestAnimationFrame(() => {
-        indicator.classList.add("is-ready");
-      });
-    }
-  }
-
-  function scheduleSettingsNavIndicatorSync({ animate = true } = {}) {
-    if (viewState.settingsNavIndicatorRaf) {
-      cancelAnimationFrame(viewState.settingsNavIndicatorRaf);
-    }
-    viewState.settingsNavIndicatorRaf = requestAnimationFrame(() => {
-      viewState.settingsNavIndicatorRaf = 0;
-      syncSettingsNavIndicator({ animate });
-    });
-  }
-
-  function bindUi(lifetime) {
+  function bindUi() {
     const panel = elements.settingsPanel;
     if (!panel) return;
     activateSettingsSection(defaultSettingsSection);
-    lifetime.listen(window, "resize", () => scheduleSettingsNavIndicatorSync());
     lifetime.listen(panel, "click", (event) => {
       const section = event.target.closest("[data-settings-section]");
       if (section && panel.contains(section)) activateSettingsSection(section.dataset.settingsSection);
-      if (event.target === panel && panel.classList.contains("target-panel")) closeSettingsPanel();
     });
-    lifetime.listen(elements.settingsPanelClose, "click", closeSettingsPanel);
   }
 
   return {
     bindUi,
-    closeSettingsPanel,
     openSettingsPanel,
     activateSettingsSection,
-    scheduleSettingsNavIndicatorSync,
   };
 }

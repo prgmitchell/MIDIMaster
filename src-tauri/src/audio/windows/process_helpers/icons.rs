@@ -4,13 +4,7 @@ pub(in crate::audio::windows) fn icon_data_for_path(
     path: &str,
     icon_cache: &mut HashMap<String, Option<String>>,
 ) -> Option<String> {
-    let cache_key = format!("{}|0", path);
-    if let Some(cached) = icon_cache.get(&cache_key) {
-        return cached.clone();
-    }
-    let icon_data = extract_icon_data(path, 0);
-    icon_cache.insert(cache_key, icon_data.clone());
-    icon_data
+    cached_icon(path, 0, icon_cache)
 }
 
 pub(in crate::audio::windows) fn icon_data_for_icon_path(
@@ -18,13 +12,18 @@ pub(in crate::audio::windows) fn icon_data_for_icon_path(
     icon_cache: &mut HashMap<String, Option<String>>,
 ) -> Option<String> {
     let (path, index) = parse_icon_location(icon_path)?;
-    let cache_key = format!("{}|{}", path, index);
-    if let Some(cached) = icon_cache.get(&cache_key) {
-        return cached.clone();
-    }
-    let icon_data = extract_icon_data(&path, index);
-    icon_cache.insert(cache_key, icon_data.clone());
-    icon_data
+    cached_icon(&path, index, icon_cache)
+}
+
+fn cached_icon(
+    path: &str,
+    index: i32,
+    icon_cache: &mut HashMap<String, Option<String>>,
+) -> Option<String> {
+    icon_cache
+        .entry(format!("{path}|{index}"))
+        .or_insert_with(|| extract_icon_data(path, index))
+        .clone()
 }
 
 pub(in crate::audio::windows) fn icon_data_for_package(
@@ -193,7 +192,7 @@ pub(in crate::audio::windows) fn icon_to_png_base64(icon: HICON) -> Option<Strin
         return None;
     }
 
-    let mut info = BITMAPINFO {
+    let bitmap_info = || BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: size_of::<BITMAPINFOHEADER>() as u32,
             biWidth: width,
@@ -206,6 +205,7 @@ pub(in crate::audio::windows) fn icon_to_png_base64(icon: HICON) -> Option<Strin
         ..Default::default()
     };
 
+    let mut info = bitmap_info();
     let mut pixels = vec![0u8; (width * height * 4) as usize];
     let hdc = unsafe { GetDC(None) };
     if hdc.0.is_null() {
@@ -231,18 +231,7 @@ pub(in crate::audio::windows) fn icon_to_png_base64(icon: HICON) -> Option<Strin
         && !icon_info.hbmColor.is_invalid()
         && !icon_info.hbmMask.is_invalid()
     {
-        let mut mask_info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: width,
-                biHeight: -height,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
+        let mut mask_info = bitmap_info();
         let mut mask = vec![0u8; pixels.len()];
         let mask_lines = unsafe {
             GetDIBits(

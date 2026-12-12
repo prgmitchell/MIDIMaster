@@ -133,8 +133,7 @@
   pointer-events: none;
 }
 
-.binding-config-macro-list,
-.binding-config-macro-summary {
+.binding-config-macro-list {
   display: grid;
   gap: 10px;
 }

@@ -1,4 +1,4 @@
-export function createUpdaterController({ invoke, listen, dom, translate, getSettings }) {
+export function createUpdaterController({ invoke, dom, translate, getSettings }) {
   const state = {
     currentVersion: "-",
     latestVersion: "-",
@@ -9,7 +9,6 @@ export function createUpdaterController({ invoke, listen, dom, translate, getSet
     body: "",
   };
   let checkPromise = null;
-  let unlisten = null;
 
   function setText(target, text, selector = null) {
     if (!target) return;
@@ -108,8 +107,7 @@ export function createUpdaterController({ invoke, listen, dom, translate, getSet
     };
   }
 
-  async function checkForUpdates({ silent = false } = {}) {
-    void silent;
+  async function checkForUpdates() {
     if (checkPromise) return checkPromise;
     state.checking = true;
     state.hasChecked = true;
@@ -147,7 +145,7 @@ export function createUpdaterController({ invoke, listen, dom, translate, getSet
 
   function ensureAutoUpdateCheck() {
     if (!shouldAutoCheckUpdates() || state.hasChecked) return checkPromise || Promise.resolve(null);
-    return checkForUpdates({ silent: true });
+    return checkForUpdates();
   }
 
   async function installAvailableUpdate() {
@@ -209,13 +207,6 @@ export function createUpdaterController({ invoke, listen, dom, translate, getSet
     render();
   }
 
-  async function bindEvents() {
-    if (unlisten || typeof listen !== "function") return;
-    unlisten = await listen("updater_status", (event) => {
-      applyStatusEvent(event && typeof event.payload === "object" ? event.payload : {});
-    });
-  }
-
   async function loadCurrentVersion() {
     try {
       const version = await invoke("get_app_version");
@@ -227,11 +218,6 @@ export function createUpdaterController({ invoke, listen, dom, translate, getSet
     } catch {
       // Version display is non-critical.
     }
-  }
-
-  function dispose() {
-    unlisten?.();
-    unlisten = null;
   }
 
   function bindUi(lifetime, onUpdateAvailableClick) {
@@ -265,16 +251,11 @@ export function createUpdaterController({ invoke, listen, dom, translate, getSet
 
   return {
     bindUi,
-    state,
     render,
-    renderSidebarVersion,
-    setStaticStatus,
     checkForUpdates,
     ensureAutoUpdateCheck,
     installAvailableUpdate,
-    bindEvents,
     loadCurrentVersion,
     applyStatusEvent,
-    dispose,
   };
 }

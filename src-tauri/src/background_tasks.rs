@@ -1,11 +1,11 @@
 use crate::bindings::BindingKey;
 use crate::feedback;
 use crate::midi_event_queue::log_queue_stats;
-use crate::model::{BindingTarget, SessionInfo};
+use crate::model::SessionInfo;
 use crate::run_logger;
 use crate::AppState;
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter, Manager};
@@ -20,16 +20,15 @@ const LEARN_COMMIT_CHECK_INTERVAL: Duration = Duration::from_millis(25);
 const OSD_HIDE_CHECK_INTERVAL: Duration = Duration::from_millis(100);
 const IDLE_BACKGROUND_INTERVAL: Duration = Duration::from_secs(1);
 
-static MIDI_EVENT_QUEUE_NOTIFY: OnceLock<Arc<tokio::sync::Notify>> = OnceLock::new();
-
-fn midi_event_queue_notify() -> Arc<tokio::sync::Notify> {
-    MIDI_EVENT_QUEUE_NOTIFY
-        .get_or_init(|| Arc::new(tokio::sync::Notify::new()))
-        .clone()
-}
-
-pub(crate) fn notify_midi_event_queued() {
-    midi_event_queue_notify().notify_one();
+impl AppState {
+    pub(crate) fn enqueue_midi(&self, event: crate::model::MidiEvent) -> Result<(), String> {
+        self.midi_event_queue
+            .lock()
+            .map_err(|_| "MIDI queue lock poisoned")?
+            .enqueue(event);
+        self.midi_ready.notify_one();
+        Ok(())
+    }
 }
 
 fn shutdown_requested(shutdown: &watch::Receiver<bool>) -> bool {
@@ -65,15 +64,6 @@ fn focused_sessions_match(left: &Option<SessionInfo>, right: &Option<SessionInfo
     }
 }
 
-fn profile_has_focus_target(profile: &crate::model::Profile) -> bool {
-    profile.bindings.iter().any(|binding| {
-        binding
-            .normalized_targets_ref()
-            .iter()
-            .any(|target| matches!(target, BindingTarget::Focus))
-    })
-}
-
 fn should_send_feedback(
     last_sent_feedback: &mut HashMap<(String, BindingKey), f32>,
     binding_id: &str,
@@ -85,11 +75,9 @@ fn should_send_feedback(
 
 // The reconciliation gate covers draining and applying the whole batch, not
 // just the device callback, so an old queued event cannot outlive a port swap.
-fn dispatch_midi_batch(app_handle: &AppHandle) -> bool {
+fn dispatch_midi_batch(app_handle: &AppHandle) -> Option<Instant> {
     let state = app_handle.state::<AppState>();
-    let Ok(_dispatch) = state.midi_dispatch_lock.lock() else {
-        return false;
-    };
+    let mut dispatch = state.midi_dispatch.lock().ok()?;
     let (events, stats) = state
         .midi_event_queue
         .lock()
@@ -103,7 +91,6 @@ fn dispatch_midi_batch(app_handle: &AppHandle) -> bool {
         })
         .unwrap_or_default();
 
-    let had_events = !events.is_empty();
     log_queue_stats(stats);
 
     for event in events {
@@ -121,10 +108,10 @@ fn dispatch_midi_batch(app_handle: &AppHandle) -> bool {
                 as u64);
             let _ = app_handle.emit("perf_audit_midi_dispatch", payload);
         }
-        let _ = app_handle.emit("midi_event", &event);
         #[cfg(feature = "perf-audit")]
         let action_scope = crate::perf_audit::MidiActionScope::begin(audit_token, dispatched_at);
-        let result = state.apply_midi_event(app_handle, event);
+        let result =
+            crate::runtime_midi::apply_midi_event(&mut dispatch, &state, app_handle, event);
         #[cfg(feature = "perf-audit")]
         {
             let _ = app_handle.emit(
@@ -140,7 +127,7 @@ fn dispatch_midi_batch(app_handle: &AppHandle) -> bool {
             );
         }
     }
-    had_events
+    dispatch.refresh_lights(&state)
 }
 
 pub(crate) fn spawn_midi_event_queue_loop(
@@ -148,27 +135,13 @@ pub(crate) fn spawn_midi_event_queue_loop(
     mut shutdown: watch::Receiver<bool>,
 ) -> JoinHandle<()> {
     tauri::async_runtime::spawn(async move {
-        let notify = midi_event_queue_notify();
-        loop {
-            if shutdown_requested(&shutdown) {
-                break;
-            }
-
-            let had_events = dispatch_midi_batch(&app_handle);
-            if !had_events {
-                tokio::select! {
-                    changed = shutdown.changed() => {
-                        if changed.is_err() || shutdown_requested(&shutdown) { break; }
-                    }
-                    _ = notify.notified() => {}
-                }
-                if sleep_or_shutdown(&mut shutdown, MIDI_QUEUE_BATCH_DELAY).await {
-                    break;
-                }
-                continue;
-            }
-            if had_events && sleep_or_shutdown(&mut shutdown, MIDI_QUEUE_BATCH_DELAY).await {
-                break;
+        let state = app_handle.state::<AppState>();
+        while !shutdown_requested(&shutdown) {
+            let deadline = dispatch_midi_batch(&app_handle);
+            tokio::select! {
+                _ = shutdown.changed() => break,
+                _ = async { state.midi_ready.notified().await; sleep(MIDI_QUEUE_BATCH_DELAY).await; } => {}
+                _ = async { if let Some(at) = deadline { tokio::time::sleep_until(at.into()).await; } }, if deadline.is_some() => {}
             }
         }
         run_logger::info("app", "midi_event_queue_loop_stopped", "");
@@ -251,11 +224,12 @@ pub(crate) fn spawn_feedback_refresh_loop(
                 let _ = crate::solo::reset(&app_handle, &state).await;
             }
             if let Some(profile) = profile.as_ref() {
-                let sync_interval = if profile_has_focus_target(profile) || state.solo.is_active() {
-                    FOCUS_FEEDBACK_SYNC_INTERVAL
-                } else {
-                    FEEDBACK_SYNC_INTERVAL
-                };
+                let sync_interval =
+                    if profile.feedback_needs.focused_session || state.solo.is_active() {
+                        FOCUS_FEEDBACK_SYNC_INTERVAL
+                    } else {
+                        FEEDBACK_SYNC_INTERVAL
+                    };
 
                 if last_feedback_sync.elapsed() >= sync_interval {
                     last_feedback_sync = loop_started;
@@ -292,13 +266,10 @@ pub(crate) fn spawn_feedback_refresh_loop(
                     if let Err(error) = crate::profile_target_state::checkpoint(&state) {
                         run_logger::warn("profiles", "state_checkpoint_failed", &error);
                     }
-                    if profile_has_focus_target(profile)
-                        && !focused_sessions_match(
-                            &last_focused_session,
-                            &feedback_snapshot.focused_session,
-                        )
+                    if profile.feedback_needs.focused_session
+                        && !focused_sessions_match(&last_focused_session, &feedback_snapshot)
                     {
-                        last_focused_session = feedback_snapshot.focused_session.clone();
+                        last_focused_session = feedback_snapshot.clone();
                         let _ = app_handle.emit("focused_session_update", &last_focused_session);
                     }
                     let feedback_snapshot = state
@@ -408,17 +379,9 @@ pub(crate) fn spawn_feedback_refresh_loop(
                 .lock()
                 .map(|last_update| last_update.is_some())
                 .unwrap_or(false);
-            let active_profile_has_focus_target = state
-                .active_profile
-                .lock()
-                .ok()
-                .and_then(|profile| {
-                    profile
-                        .as_ref()
-                        .map(|snapshot| profile_has_focus_target(snapshot))
-                })
-                .unwrap_or(false);
-
+            let active_profile_has_focus_target = profile
+                .as_ref()
+                .is_some_and(|p| p.feedback_needs.focused_session);
             let next_sleep = if learn_active {
                 LEARN_COMMIT_CHECK_INTERVAL
             } else if osd_active {

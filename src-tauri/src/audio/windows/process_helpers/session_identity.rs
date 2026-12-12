@@ -8,13 +8,26 @@ pub(in crate::audio::windows) fn session_display_name(raw_name: Option<&str>) ->
 pub(in crate::audio::windows) fn session_identifier(
     control2: &IAudioSessionControl2,
     process_id: u32,
-) -> Option<String> {
-    let identifier = unsafe { control2.GetSessionIdentifier() }.ok()?;
-    let identifier = owned_pwstr_to_string(identifier)?;
-    if identifier.trim().is_empty() {
-        None
+) -> String {
+    unsafe { control2.GetSessionIdentifier() }
+        .ok()
+        .and_then(owned_pwstr_to_string)
+        .filter(|id| !id.trim().is_empty())
+        .map(|id| format!("{process_id}:{id}"))
+        .unwrap_or_else(|| format!("pid:{process_id}"))
+}
+
+pub(in crate::audio::windows) fn session_address(
+    control: &IAudioSessionControl2,
+    pid: u32,
+    device_id: &str,
+    default_id: Option<&str>,
+) -> String {
+    let id = session_identifier(control, pid);
+    if default_id == Some(device_id) {
+        id
     } else {
-        Some(format!("{}:{}", process_id, identifier))
+        format!("{device_id}|{id}")
     }
 }
 

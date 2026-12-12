@@ -1,20 +1,14 @@
-import {
-  appearanceFromLegacyTheme,
-  normalizeAppearanceSettings,
-  applyAppearanceToDocument,
-} from "../../../app/appearance.js";
+import { applyAppearanceToDocument } from "../../../app/appearance.js";
 import { parseHexColorInput } from "../appearance_controls.js";
 
 /** appearance presets workflow. */
 export function createAppearancePresets({
   appearanceBuiltInPresetIds,
   appearanceBuiltInPresets,
-  applyAppearance,
   applyAppearanceUpdate,
   clampNumber,
   elements,
-  getAppSettings,
-  setAppSettings,
+  settingsStore,
   sliderFillPercent,
   t,
 }) {
@@ -22,28 +16,11 @@ export function createAppearancePresets({
     return elements.settingsPanel?.querySelector?.(`#${id}`) || null;
   }
 
-  function currentAppearance() {
-    const settings = typeof getAppSettings === "function" ? getAppSettings() || {} : {};
-    const source =
-      settings.appearance && typeof settings.appearance === "object"
-        ? settings.appearance
-        : appearanceFromLegacyTheme(settings.ui_theme ?? settings.uiTheme);
-    return normalizeAppearanceSettings(source);
-  }
+  const currentAppearance = () => settingsStore.get().appearance;
 
-  function setAppearanceState(appearance, { apply = true } = {}) {
-    const normalized = normalizeAppearanceSettings(appearance);
-    const current = typeof getAppSettings === "function" ? getAppSettings() || {} : {};
-    if (typeof setAppSettings === "function") {
-      setAppSettings({ ...current, appearance: normalized });
-    }
-    if (apply) {
-      if (typeof applyAppearance === "function") {
-        applyAppearance(normalized);
-      } else {
-        applyAppearanceToDocument(normalized);
-      }
-    }
+  function setAppearanceState(appearance) {
+    const normalized = settingsStore.update({ appearance }).appearance;
+    applyAppearanceToDocument(normalized);
     return normalized;
   }
 

@@ -321,7 +321,7 @@ impl LoggerWorker {
     }
 }
 
-fn debug_logging_enabled() -> bool {
+pub(crate) fn debug_logging_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| {
         let configured = std::env::var("MIDIMASTER_LOG_LEVEL").ok();

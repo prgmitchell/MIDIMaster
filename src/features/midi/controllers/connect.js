@@ -7,52 +7,27 @@ export function createConnect({
   LEARN_POLL_MS,
   addBindingFromLearn,
   applyRoutes,
-  cancelLearnPanel,
-  clearUnavailableDeviceSelections,
   closeLearnPanel,
   closeRoutesPopover,
   connection,
   elements,
-  desiredRoutes,
   discardRouteDrafts,
   discovery,
-  ensureUnavailableRouteOptions,
   enumerateMidiDevices,
   getSavedMidiDeviceIds,
   invoke,
   learning,
-  onDisconnected,
-  onProfileDeviceSelected,
   openLearnPanel,
-  renderDeviceDropdowns,
+  renderRouteStatus,
   resolveDesiredRouteSet,
   routeView,
   routesEquivalent,
   setConnectedRoutes,
-  showMain,
   startAutoRefresh,
-  startWithResolvedDevice,
   stopAutoRefresh,
-  stopSessionRefresh,
   t,
   unresolvedRouteStatus,
 }) {
-  function populateSelect(select, placeholder, devices) {
-    if (!select) return;
-    select.replaceChildren();
-    for (const { id, name } of [{ id: "", name: placeholder }, ...devices]) {
-      const option = document.createElement("option");
-      option.value = id;
-      option.textContent = name;
-      select.appendChild(option);
-    }
-  }
-
-  function selectDevices(inputId, outputId) {
-    if (elements.midiSelect && inputId != null) elements.midiSelect.value = inputId;
-    if (elements.midiOutputSelect && outputId != null) elements.midiOutputSelect.value = outputId;
-  }
-
   async function refreshMidiDevices(options = {}) {
     try {
       const snapshot =
@@ -66,23 +41,13 @@ export function createConnect({
       const outputs = Array.isArray(snapshot.outputs) ? snapshot.outputs : [];
       const pref = normalizeMidiPreference(connection.currentProfilePreference);
       const empty = !inputs.length && !outputs.length;
-      const inputId = empty ? pref.inputDeviceId
-        : elements.midiSelect?.value || pref.inputDeviceId || connection.connectedInputId;
-      const outputId = empty ? pref.outputDeviceId
-        : elements.midiOutputSelect?.value || pref.outputDeviceId || connection.connectedOutputId;
-
-      populateSelect(elements.midiSelect, t("midi.selectInputDevice"), inputs);
-      populateSelect(elements.midiOutputSelect, t("midi.selectOutputDevice"), outputs);
-      ensureUnavailableRouteOptions(inputs, outputs);
-      selectDevices(inputId || null, outputId || null);
-
       const disconnected = !connection.connectedInputId && !connection.connectedOutputId;
       if (elements.midiStatus && (empty || disconnected)) {
         elements.midiStatus.textContent = empty
           ? t("midi.searchingDevices")
           : t("midi.foundDevices", { inputs: inputs.length, outputs: outputs.length });
       }
-      renderDeviceDropdowns();
+      renderRouteStatus();
       if (empty || (disconnected && pref.inputDeviceId && pref.outputDeviceId)) {
         startAutoRefresh(refreshMidiDevices);
       } else {
@@ -93,62 +58,9 @@ export function createConnect({
       if (elements.midiStatus) {
         elements.midiStatus.textContent = t("midi.error", { message: error });
       }
-      renderDeviceDropdowns();
+      renderRouteStatus();
       startAutoRefresh(refreshMidiDevices);
       return { inputs: [], outputs: [] };
-    }
-  }
-
-  async function connectSelected() {
-    const inputId = elements.midiSelect ? elements.midiSelect.value : "";
-    const outputId = elements.midiOutputSelect ? elements.midiOutputSelect.value : "";
-    if (!inputId || !outputId) {
-      if (elements.midiStatus) {
-        elements.midiStatus.textContent = t("bindings.selectBothDevices");
-      }
-      renderDeviceDropdowns();
-      return;
-    }
-    const inputs = discovery.lastDeviceSnapshot.inputs || [];
-    const outputs = discovery.lastDeviceSnapshot.outputs || [];
-    const input = inputs.find((device) => device.id === inputId);
-    const output = outputs.find((device) => device.id === outputId);
-    const routes = desiredRoutes();
-    routes[0] = {
-      ...routes[0],
-      inputDeviceId: inputId,
-      outputDeviceId: outputId,
-      inputDeviceName: input?.name || connection.connectedInputName || inputId,
-      outputDeviceName: output?.name || connection.connectedOutputName || outputId,
-      enabled: true,
-    };
-    await applyRoutes(routes, { source: "manual" });
-  }
-
-  async function disconnect() {
-    connection.waitingForStartupDevice = false;
-    stopSessionRefresh();
-    stopAutoRefresh();
-    cancelLearnPanel();
-    const displayInputName = connection.connectedInputName;
-    const displayOutputName = connection.connectedOutputName;
-    await invoke("stop_midi_device").catch(() => {});
-    setConnectedRoutes([]);
-    if (typeof showMain === "function") {
-      showMain(displayInputName, displayOutputName, { connected: false });
-    }
-    // User intentionally entered manual selection flow; do not auto-reconnect
-    // to the profile's preferred device until they explicitly connect or a profile sync occurs.
-    connection.suspendProfileAutoReconnect = true;
-    connection.currentProfilePreference = normalizeMidiPreference({ routes: [], configured: true });
-    discardRouteDrafts();
-    if (typeof onProfileDeviceSelected === "function") {
-      await onProfileDeviceSelected(connection.currentProfilePreference);
-    }
-    if (elements.midiStatus) elements.midiStatus.textContent = t("midi.notConnected");
-    await refreshMidiDevices();
-    if (typeof onDisconnected === "function") {
-      onDisconnected();
     }
   }
 
@@ -197,14 +109,20 @@ export function createConnect({
     if (!output) {
       connection.waitingForStartupDevice = inputs.length <= 1;
       if (elements.midiStatus) elements.midiStatus.textContent = t("bindings.selectDevicesSentence");
-      renderDeviceDropdowns();
+      renderRouteStatus();
       return { connected: false, reason: "missing_saved" };
     }
 
     connection.waitingForStartupDevice = false;
     const preference = connection.currentProfilePreference;
     try {
-      const result = await startWithResolvedDevice(input, output, { auto: true });
+      const result = await applyRoutes([{
+        inputDeviceId: input.id,
+        outputDeviceId: output.id,
+        inputDeviceName: input.name || "",
+        outputDeviceName: output.name || "",
+        enabled: true,
+      }], { source: "auto", auto: true, fromProfile: false });
       if (!result.connected && connection.currentProfilePreference === preference) {
         connection.waitingForStartupDevice = true;
       }
@@ -213,7 +131,7 @@ export function createConnect({
     } catch (error) {
       if (connection.currentProfilePreference === preference) connection.waitingForStartupDevice = true;
       if (elements.midiStatus) elements.midiStatus.textContent = t("midi.connectFailed", { message: error });
-      renderDeviceDropdowns();
+      renderRouteStatus();
       return { connected: false, reason: "auto_select_connect_failed" };
     }
   }
@@ -244,7 +162,6 @@ export function createConnect({
     return connectResolvedRoutes(resolved, "auto");
   }
 
-  // Only startup preselects devices and clears the connection if a complete route set fails.
   async function connectResolvedRoutes(resolved, source) {
     const profile = source === "profile";
     const partial = resolved.routes.some(
@@ -260,10 +177,6 @@ export function createConnect({
 
     try {
       const routes = routesFromResolvedPreferences(resolved);
-      if (!partial && !profile) {
-        const first = routes.find((route) => route.enabled !== false) || routes[0] || {};
-        selectDevices(first.inputDeviceId || "", first.outputDeviceId || "");
-      }
       const result = await applyRoutes(routes, options);
       if (!partial) return profile ? { ...result, handled: true } : result;
       const connected = Boolean(result?.connected);
@@ -272,7 +185,7 @@ export function createConnect({
     } catch (error) {
       if (!profile && !partial) setConnectedRoutes([]);
       if (elements.midiStatus) elements.midiStatus.textContent = t("midi.connectFailed", { message: error });
-      renderDeviceDropdowns();
+      renderRouteStatus();
       if (profile) return { handled: true, connected: false, reason: "connect_failed" };
       return partial ? { connected: false, reason: "saved_missing_connect_failed" } : { connected: false };
     }
@@ -286,7 +199,6 @@ export function createConnect({
       closeRoutesPopover({ discard: false });
     }
     connection.currentProfilePreference = pref;
-    connection.suspendProfileAutoReconnect = false;
     if (pref.routes.length === 0) {
       if (pref.configured) {
         await applyRoutes([], { source: "profile", fromProfile: true });
@@ -301,12 +213,7 @@ export function createConnect({
         connection.connectedRoutes,
       )
     ) {
-      // Profile switch can leave the visible dropdown on a previously selected
-      // unavailable device even when the active connection already matches this profile.
-      // Force UI selection back to the profile's connected pair.
-      selectDevices(pref.inputDeviceId, pref.outputDeviceId);
-      clearUnavailableDeviceSelections();
-      renderDeviceDropdowns();
+      renderRouteStatus();
       return { handled: true, connected: true, unchanged: true };
     }
 
@@ -323,8 +230,6 @@ export function createConnect({
 
   return {
     refreshMidiDevices,
-    connectSelected,
-    disconnect,
     startLearnBinding,
     loadMidiDevicesWithRetry,
     attemptAutoConnect,

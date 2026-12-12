@@ -1,3 +1,33 @@
+const noteAndCc = `<option value="Note">Note</option><option value="ControlChange">CC</option>`;
+const meter = `<option value="ChannelPressure" data-i18n="bindings.ledMackieMeter">Mackie meter</option>`;
+const pitchBend = `<option value="PitchBend" data-i18n="bindings.pitchBend">Pitch Bend</option>`;
+const disabled = `<option value="Disabled" data-i18n="bindings.feedbackDisabled">Disabled</option>`;
+const existingLed = `<option value="Existing" data-i18n="bindings.ledExistingFeedback">Existing</option>
+  <option value="Automatic" data-i18n="bindings.ledAutomatic">Automatic</option>`;
+
+// Only the permanent LED can inherit a mapping or detect one from the hardware.
+export function outputAddressFields(kind, additional = false) {
+  const label = { feedback: "Feedback", led: "LED", indicator: "Indicator" }[kind];
+  const attrs = (id, field, text, key) => additional
+    ? `data-output-${field}`
+    : `id="binding-config-${kind}-${id}" aria-label="${label} ${text}" data-i18n-aria-label="bindings.${kind}${key}"`;
+  let options = noteAndCc;
+  if (kind === "feedback") options = disabled + noteAndCc + pitchBend;
+  if (kind === "led") options = additional ? disabled + noteAndCc + meter : existingLed + meter + noteAndCc;
+  return `<label class="binding-config-indicator-field">
+    <span data-i18n="bindings.indicatorType">Type</span>
+    <select ${attrs("msg-type", "type", "message type", "MessageType")} class="binding-config-light-select">${options}</select>
+  </label>
+  <label class="binding-config-indicator-field">
+    <span data-i18n="bindings.indicatorChannel">Channel</span>
+    <input ${attrs("channel", "channel", "channel", "ChannelLabel")} type="number" min="1" max="16" step="1" inputmode="numeric" />
+  </label>
+  <label class="binding-config-indicator-field">
+    <span data-i18n="bindings.indicatorControl">Control</span>
+    <input ${attrs("controller", "control", "control", "ControlLabel")} type="number" min="0" max="127" step="1" inputmode="numeric" />
+  </label>`;
+}
+
 // Shared configuration markup for faders, buttons, and their specialized editors.
 export const bindingsTemplate = `<div id="binding-config-panel" class="target-panel hidden">
     <div class="target-panel-content binding-config-content">
@@ -42,21 +72,7 @@ export const bindingsTemplate = `<div id="binding-config-panel" class="target-pa
                   <span class="binding-config-toggle-title" data-i18n="bindings.indicatorOutput">Indicator output</span>
                   <span class="binding-config-toggle-help" data-i18n="bindings.indicatorOutputHelp">MIDI address that receives LED feedback.</span>
                 </div>
-                <label class="binding-config-indicator-field">
-                  <span data-i18n="bindings.indicatorType">Type</span>
-                  <select id="binding-config-indicator-msg-type" class="binding-config-light-select" aria-label="Indicator message type" data-i18n-aria-label="bindings.indicatorMessageType">
-                    <option value="Note">Note</option>
-                    <option value="ControlChange">CC</option>
-                  </select>
-                </label>
-                <label class="binding-config-indicator-field">
-                  <span data-i18n="bindings.indicatorChannel">Channel</span>
-                  <input id="binding-config-indicator-channel" type="number" min="1" max="16" step="1" inputmode="numeric" aria-label="Indicator channel" data-i18n-aria-label="bindings.indicatorChannelLabel" />
-                </label>
-                <label class="binding-config-indicator-field">
-                  <span data-i18n="bindings.indicatorControl">Control</span>
-                  <input id="binding-config-indicator-controller" type="number" min="0" max="127" step="1" inputmode="numeric" aria-label="Indicator control" data-i18n-aria-label="bindings.indicatorControlLabel" />
-                </label>
+                ${outputAddressFields("indicator")}
                 <div class="binding-config-indicator-actions">
                   <button id="binding-config-indicator-learn" type="button" class="binding-config-button binding-config-button--primary binding-config-icon-button" aria-label="Learn indicator output" title="Learn indicator output" data-i18n-aria-label="bindings.learnIndicatorOutput" data-i18n-title="bindings.learnIndicatorOutput">
                     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -75,26 +91,33 @@ export const bindingsTemplate = `<div id="binding-config-panel" class="target-pa
               </div>
             </section>
 
-            <section id="binding-config-macro-summary-section" class="binding-config-section binding-config-section--macro-summary hidden">
-              <div class="binding-config-title-row">
-                <span class="binding-config-title" data-i18n="macro.title">Macro</span>
-                <div class="binding-config-title-actions">
-                  <button id="binding-config-macro-edit" type="button" class="binding-config-button binding-config-button--primary" data-i18n="macro.edit">Edit Macro</button>
-                </div>
-              </div>
-              <div id="binding-config-macro-summary" class="binding-config-macro-summary"></div>
-            </section>
-
             <section id="binding-config-macro-section" class="binding-config-section binding-config-section--macro hidden">
-              <div class="binding-config-title-row">
-                <span class="binding-config-title" data-i18n="macro.title">Macro</span>
-                <div class="binding-config-title-actions">
-                  <button id="binding-config-macro-add-action" type="button" class="binding-config-button binding-config-button--secondary" data-i18n="macro.step.action">Action</button>
-                  <button id="binding-config-macro-add-wait" type="button" class="binding-config-button binding-config-button--secondary" data-i18n="macro.step.wait">Wait</button>
-                  <button id="binding-config-macro-add-parallel" type="button" class="binding-config-button binding-config-button--secondary" data-i18n="macro.step.parallelGroup">Parallel</button>
+              <div class="binding-config-macro-designer">
+                <div class="binding-config-macro-designer-header">
+                  <label class="binding-config-macro-name-field">
+                    <span data-i18n="macro.name">Macro Name</span>
+                    <input id="binding-config-macro-name" type="text" maxlength="80" />
+                  </label>
+                  <div class="binding-config-macro-add-group">
+                    <span class="binding-config-macro-add-label" data-i18n="macro.addStep">Add Step</span>
+                    <div class="binding-config-title-actions binding-config-macro-add-actions">
+                      <button id="binding-config-macro-add-action" type="button" class="binding-config-button binding-config-button--secondary" data-i18n="macro.addAction">Add Action</button>
+                      <button id="binding-config-macro-add-wait" type="button" class="binding-config-button binding-config-button--secondary" data-i18n="macro.addWait">Add Wait</button>
+                      <button id="binding-config-macro-add-parallel" type="button" class="binding-config-button binding-config-button--secondary" data-i18n="macro.addParallel">Add Parallel</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="binding-config-macro-designer-body">
+                  <div class="binding-config-macro-steps-panel">
+                    <div class="binding-config-macro-panel-title">
+                      <span data-i18n="macro.steps">Macro Steps</span>
+                      <span id="binding-config-macro-count" class="binding-config-macro-count"></span>
+                    </div>
+                    <div id="binding-config-macro-list" class="binding-config-macro-list binding-config-macro-timeline"></div>
+                  </div>
+                  <div id="binding-config-macro-properties" class="binding-config-macro-properties-panel"></div>
                 </div>
               </div>
-              <div id="binding-config-macro-list" class="binding-config-macro-list"></div>
             </section>
 
             <section id="binding-config-soundboard-section" class="binding-config-section binding-config-section--soundboard hidden">
@@ -235,23 +258,7 @@ export const bindingsTemplate = `<div id="binding-config-panel" class="target-pa
                   <span class="binding-config-toggle-title" data-i18n="bindings.feedbackOutput">Feedback output</span>
                   <span class="binding-config-toggle-help" data-i18n="bindings.feedbackOutputHelp">Note, CC, or Pitch Bend address that receives fader feedback.</span>
                 </div>
-                <label class="binding-config-indicator-field">
-                  <span data-i18n="bindings.indicatorType">Type</span>
-                  <select id="binding-config-feedback-msg-type" class="binding-config-light-select" aria-label="Feedback message type" data-i18n-aria-label="bindings.feedbackMessageType">
-                    <option value="Disabled" data-i18n="bindings.feedbackDisabled">Disabled</option>
-                    <option value="Note">Note</option>
-                    <option value="ControlChange">CC</option>
-                    <option value="PitchBend" data-i18n="bindings.pitchBend">Pitch Bend</option>
-                  </select>
-                </label>
-                <label class="binding-config-indicator-field">
-                  <span data-i18n="bindings.indicatorChannel">Channel</span>
-                  <input id="binding-config-feedback-channel" type="number" min="1" max="16" step="1" inputmode="numeric" aria-label="Feedback channel" data-i18n-aria-label="bindings.feedbackChannelLabel" />
-                </label>
-                <label class="binding-config-indicator-field">
-                  <span data-i18n="bindings.indicatorControl">Control</span>
-                  <input id="binding-config-feedback-controller" type="number" min="0" max="127" step="1" inputmode="numeric" aria-label="Feedback control" data-i18n-aria-label="bindings.feedbackControlLabel" />
-                </label>
+                ${outputAddressFields("feedback")}
                 <div class="binding-config-indicator-actions">
                   <button id="binding-config-feedback-learn" type="button" class="binding-config-button binding-config-button--primary binding-config-icon-button" aria-label="Learn feedback output" title="Learn feedback output" data-i18n-aria-label="bindings.learnFeedbackOutput" data-i18n-title="bindings.learnFeedbackOutput">
                     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -281,24 +288,7 @@ export const bindingsTemplate = `<div id="binding-config-panel" class="target-pa
               </div>
               <span id="binding-config-led-help" class="binding-config-toggle-help" data-i18n="bindings.ledExistingFeedbackHelp">Keeps your existing LED feedback unchanged.</span>
               <div class="binding-config-led-fields">
-                <label class="binding-config-indicator-field">
-                  <span data-i18n="bindings.indicatorType">Type</span>
-                  <select id="binding-config-led-msg-type" class="binding-config-light-select" aria-label="LED message type" data-i18n-aria-label="bindings.ledMessageType">
-                    <option value="Existing" data-i18n="bindings.ledExistingFeedback">Existing</option>
-                    <option value="Automatic" data-i18n="bindings.ledAutomatic">Automatic</option>
-                    <option value="ChannelPressure" data-i18n="bindings.ledMackieMeter">Mackie meter</option>
-                    <option value="Note">Note</option>
-                    <option value="ControlChange">CC</option>
-                  </select>
-                </label>
-                <label class="binding-config-indicator-field">
-                  <span data-i18n="bindings.indicatorChannel">Channel</span>
-                  <input id="binding-config-led-channel" type="number" min="1" max="16" step="1" inputmode="numeric" aria-label="LED channel" data-i18n-aria-label="bindings.ledChannelLabel" />
-                </label>
-                <label class="binding-config-indicator-field">
-                  <span data-i18n="bindings.indicatorControl">Control</span>
-                  <input id="binding-config-led-controller" type="number" min="0" max="127" step="1" inputmode="numeric" aria-label="LED control" data-i18n-aria-label="bindings.ledControlLabel" />
-                </label>
+                ${outputAddressFields("led")}
               </div>
             </div>
               </div>

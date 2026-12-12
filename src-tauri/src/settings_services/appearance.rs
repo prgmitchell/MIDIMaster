@@ -90,18 +90,8 @@ pub fn import_appearance_theme(
     imported.id = unique_theme_id(&appearance.custom_themes, &imported.name);
 
     appearance.active_theme_id = imported.id.clone();
-    appearance.accent_color = imported.accent_color.clone();
-    appearance.color_temperature = imported.color_temperature;
-    appearance.corner_radius = imported.corner_radius;
-    appearance.animations = imported.animations;
-    appearance.background_effects = imported.background_effects;
-    appearance.effect_intensity = imported.effect_intensity;
-    appearance.surface_contrast = imported.surface_contrast;
-    appearance.icon_glow = imported.icon_glow;
-    appearance.transparency = imported.transparency;
-    appearance.font_family = imported.font_family.clone();
-    appearance.font_size = imported.font_size;
-    appearance.text_rendering = imported.text_rendering.clone();
+    // The theme owns its token overrides. Preserve the app's separate tokens.
+    appearance.style = imported.style.clone();
     appearance.custom_themes.push(imported);
     let appearance = normalize_appearance_settings(appearance)?;
 

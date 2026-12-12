@@ -1,9 +1,7 @@
 import { normalizeMacroName } from "../../core/binding_model.js";
 export { normalizeMacroName };
 import {
-  MACRO_MAX_PARALLEL_STEPS,
-  MACRO_MAX_TOP_LEVEL_STEPS,
-  MACRO_MAX_WAIT_MS,
+  createMacroNormalizer,
   normalizeAutoHotkeyScriptMapping,
   normalizeHotkeyMapping,
   normalizeMacroActionState,
@@ -100,34 +98,11 @@ export function normalizeMacroDraftActionStep(step, { includeKind = false } = {}
   return draft;
 }
 
-export function normalizeMacroDraftStep(step) {
-  if (!step || typeof step !== "object") return null;
-  const kind = String(step.kind || "action");
-  if (kind === "wait") {
-    const durationMs = Math.round(Number(step.duration_ms ?? step.durationMs ?? 0));
-    return {
-      kind: "wait",
-      duration_ms: Math.min(MACRO_MAX_WAIT_MS, Math.max(0, Number.isFinite(durationMs) ? durationMs : 0)),
-    };
-  }
-  if (kind === "parallel") {
-    const steps = (Array.isArray(step.steps) ? step.steps : [])
-      .map((child) => normalizeMacroDraftActionStep(child))
-      .slice(0, MACRO_MAX_PARALLEL_STEPS);
-    return {
-      kind: "parallel",
-      steps: steps.length > 0 ? steps : [defaultMacroParallelActionStep()],
-    };
-  }
-  return normalizeMacroDraftActionStep(step, { includeKind: true });
-}
-
-export function normalizeMacroDraftSteps(steps) {
-  return (Array.isArray(steps) ? steps : [])
-    .map(normalizeMacroDraftStep)
-    .filter(Boolean)
-    .slice(0, MACRO_MAX_TOP_LEVEL_STEPS);
-}
+export const { normalizeStep: normalizeMacroDraftStep, normalizeSteps: normalizeMacroDraftSteps } =
+  createMacroNormalizer(normalizeMacroDraftActionStep, () => ({
+    kind: "parallel",
+    steps: [defaultMacroParallelActionStep()],
+  }));
 
 export function prepareMacroDraftBinding(binding, { preservePlaceholders = false } = {}) {
   if (!binding || typeof binding !== "object") return;

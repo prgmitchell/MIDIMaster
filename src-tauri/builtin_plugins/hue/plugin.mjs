@@ -432,21 +432,6 @@ function createHueWriteScheduler({
     isIdle
   };
 }
-function createHueWriteSchedulerForTests(options) {
-  return createHueWriteScheduler(options);
-}
-var hueTestUtils = {
-  clampHueBri,
-  volumeToHueBri,
-  hueVolumeFromState,
-  normalizeHueButtonAction,
-  hueButtonActionDefinition,
-  huePowerWriteBody,
-  createHueButtonActionOption,
-  hueStateFeedbackForBinding,
-  hueFeedbackUpdatesForKey,
-  hueTargetKey
-};
 var ui = {
   statusText: null,
   statusDot: null,
@@ -1852,7 +1837,5 @@ async function activate(ctx) {
   });
 }
 export {
-  activate,
-  createHueWriteSchedulerForTests,
-  hueTestUtils
+  activate
 };

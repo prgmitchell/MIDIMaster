@@ -534,6 +534,7 @@
   "settings.cannotUndo": "Questa azione non può essere annullata.",
   "settings.resetAppDataDescription": "I profili, i binding, le selezioni dei dispositivi e le impostazioni delle app salvate verranno ripristinate in modo predefinito.",
   "settings.resetAppDataConfirmMessage": "Questo ripristina profili, binding, selezioni dei dispositivi e le impostazioni delle app salvate per default. Questa azione non può essere annullata.",
+  "settings.resetFailed": "Il ripristino non è stato completato. Alcuni dati potrebbero essere già cambiati.\n\n{message}",
   "settings.midiDeviceInventory": "Inventario dispositivi MIDI",
   "settings.midiDeviceInventoryDescription": "When enabled, shares app version, privacy notice version, MIDI input/output names, local MIDI port IDs, selected routes, and counts.",
   "settings.midiDeviceInventoryToggle": "Share inventory",

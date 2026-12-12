@@ -1,12 +1,7 @@
 import { parseLabelParts, tagVariant } from "../ui/label_tags.js";
 
-export function isExplicitOsdPayload(payload, isOsdWindow) {
-  return !isOsdWindow || payload?.osd_enabled === true;
-}
-
 export function createOsdFeature({
   osdElement,
-  isOsdWindow,
   osdDebugAlways,
   getOsdSettings,
   resolveOsdTarget,
@@ -276,7 +271,7 @@ export function createOsdFeature({
       }
     }
     if (typeof payload !== "object") return;
-    if (!isExplicitOsdPayload(payload, isOsdWindow)) return;
+    if (payload?.osd_enabled !== true) return;
 
     const settings = getSettings() || {};
     if (!settings.enabled) return;

@@ -102,7 +102,6 @@ export function createMidiFeature({
   let uiBound = false;
 
   const connection = {
-    suspendProfileAutoReconnect: false,
     waitingForStartupDevice: false,
     applyInFlight: false,
     queuedApply: null,
@@ -117,14 +116,8 @@ export function createMidiFeature({
   const routeEditor = createMidiRouteDraftController();
   const routeView = {
     routeEditorApplyInFlight: false,
-    inputStatusEl: null,
-    inputStatusDisplayEl: null,
-    outputStatusEl: null,
-    outputStatusDisplayEl: null,
-    outputRouteShellEl: null,
-    routesButtonEl: null,
-    routesPopoverEl: null,
-    deviceDocClickBound: false,
+    routesButtonEl: elements.midiRoutesButton,
+    routesPopoverEl: elements.midiRoutesPopover,
   };
 
   const routePolicy = createMidiRoutePolicy();
@@ -150,8 +143,8 @@ export function createMidiFeature({
     if (uiBound) return;
     uiBound = true;
     availability.startAvailabilityMonitor();
-    popover.ensureDeviceDropdowns();
-    popover.renderDeviceDropdowns();
+    popover.bindRoutesPopover();
+    popover.renderRouteStatus();
     lifetime.listen(elements.learnPanel, "click", (event) => {
       if (event.target === elements.learnPanel) {
         cancelLearnPanel();
@@ -163,7 +156,7 @@ export function createMidiFeature({
       midiActions.startLearnBinding();
     });
     lifetime.listen(window, "midimaster:locale-changed", () => {
-      popover.renderDeviceDropdowns();
+      popover.renderRouteStatus();
       if (
         elements.learnPanel &&
         !elements.learnPanel.classList.contains("hidden") &&
@@ -177,7 +170,7 @@ export function createMidiFeature({
   function completeInitialDeviceLoad() {
     if (!discovery.initialDeviceLoadPending) return;
     discovery.initialDeviceLoadPending = false;
-    popover.renderDeviceDropdowns();
+    popover.renderRouteStatus();
   }
 
   const routeUi = { elements, routeEditor, routeView, t };
@@ -186,8 +179,6 @@ export function createMidiFeature({
   const routes = createRouteState({
     ...routeUi,
     connection,
-    findDeviceBySavedIdentity: (...args) => devices.findDeviceBySavedIdentity(...args),
-    renderDeviceDropdowns: (...args) => popover.renderDeviceDropdowns(...args),
     routePolicy,
   });
 
@@ -237,7 +228,7 @@ export function createMidiFeature({
     onConnected,
     reconcileMidiRoutes,
     refreshSessions,
-    renderDeviceDropdowns: popover.renderDeviceDropdowns,
+    renderRouteStatus: popover.renderRouteStatus,
     routeWithResolvedNames: devices.routeWithResolvedNames,
     startSessionRefresh,
     stopSessionRefresh,
@@ -257,7 +248,7 @@ export function createMidiFeature({
       autoSelectStartupDevice: (snapshot) => midiActions.autoSelectStartupDevice(snapshot),
       canReconcileMidi: () => canReconcileMidi() && !learning.session?.active,
       refreshMidiDevices: (...args) => midiActions.refreshMidiDevices(...args),
-      renderDeviceDropdowns: popover.renderDeviceDropdowns,
+      renderRouteStatus: popover.renderRouteStatus,
       routeWithResolvedNames: devices.routeWithResolvedNames,
       stopSessionRefresh,
       t,
@@ -267,8 +258,6 @@ export function createMidiFeature({
     ...routeConnection,
     openLearnPanel,
     closeLearnPanel,
-    cancelLearnPanel,
-    stopSessionRefresh,
     ...routes,
     ...popover,
     ...availability,
@@ -304,8 +293,6 @@ export function createMidiFeature({
     openLearnPanel,
     closeLearnPanel,
     cancelLearnPanel,
-    connectSelected: midiActions.connectSelected,
-    disconnect: midiActions.disconnect,
     syncToProfileDevice: midiActions.syncToProfileDevice,
     completeInitialDeviceLoad,
     getDesiredMidiPreference: routes.getDesiredMidiPreference,

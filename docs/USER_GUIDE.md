@@ -70,6 +70,8 @@ You can drag bindings to reorder them. The order is saved to your profile.
   - Fader position maps directly to volume (0.0 to 1.0).
 - `Relative`:
   - Control sends increments/decrements (useful for endless encoders).
+  - Each step changes volume by two percentage points. For example, five steps up from 50% reach 60%.
+  - If the audio target reports its current volume, the encoder starts from that level even when feedback output is disabled.
 
 ### Fader and Knob Feedback
 

@@ -260,13 +260,7 @@ impl SoundboardService {
         let mut errors = Vec::new();
         if mapping.send_to_monitor {
             let key = destination_player_key(binding_id, "monitor");
-            match self.play_destination(
-                &key,
-                &mapping,
-                mapping.output_device_id.as_deref(),
-                normalize_volume(mapping.volume),
-                false,
-            ) {
+            match self.play_monitor(&key, &mapping) {
                 Ok(()) => successes += 1,
                 Err(error) => errors.push(format!("Monitor: {error}")),
             }
@@ -295,13 +289,7 @@ impl SoundboardService {
         let mapping = mapping
             .normalized()
             .ok_or_else(|| "Select an audio file for this Soundboard action".to_string())?;
-        self.play_destination(
-            PREVIEW_PLAYER_KEY,
-            &mapping,
-            mapping.output_device_id.as_deref(),
-            normalize_volume(mapping.volume),
-            false,
-        )
+        self.play_monitor(PREVIEW_PLAYER_KEY, &mapping)
     }
 
     pub fn set_virtual_bus_gain_db(&self, gain_db: f32) {
@@ -413,14 +401,8 @@ impl SoundboardService {
         }
     }
 
-    fn play_destination(
-        &self,
-        key: &str,
-        mapping: &SoundboardMapping,
-        output_device_id: Option<&str>,
-        volume: f32,
-        virtual_route: bool,
-    ) -> Result<(), String> {
+    fn play_monitor(&self, key: &str, mapping: &SoundboardMapping) -> Result<(), String> {
+        let output_device_id = mapping.output_device_id.as_deref();
         let source = prepare_playback_source(mapping)?;
 
         let mut playback = self
@@ -435,17 +417,13 @@ impl SoundboardService {
             .map(|(key, _)| key.clone())
             .collect();
         for failed_key in failed_outputs {
-            let failed_players: Vec<String> = playback
-                .players
-                .iter()
-                .filter(|(_, player)| player.output_key == failed_key)
-                .map(|(key, _)| key.clone())
-                .collect();
-            for player_key in failed_players {
-                if let Some(player) = playback.players.remove(&player_key) {
-                    player.player.stop();
+            playback.players.retain(|_, player| {
+                if player.output_key != failed_key {
+                    return true;
                 }
-            }
+                player.player.stop();
+                false
+            });
             playback.outputs.remove(&failed_key);
         }
         playback.players.retain(|_, player| !player.player.empty());
@@ -484,14 +462,9 @@ impl SoundboardService {
             .get(output_key)
             .ok_or_else(|| "Playback device is unavailable".to_string())?;
         let player = Player::connect_new(output.sink.mixer());
-        player.set_volume(volume);
+        player.set_volume(normalize_volume(mapping.volume));
         player.set_speed(mapping.speed);
-        if virtual_route {
-            let meter = self.virtual_level.clone();
-            player.append(MeteredSource::new(source, meter, volume));
-        } else {
-            player.append(source);
-        }
+        player.append(source);
         playback.players.insert(
             key.to_string(),
             ActivePlayer {

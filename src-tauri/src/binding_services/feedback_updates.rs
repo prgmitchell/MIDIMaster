@@ -83,7 +83,7 @@ pub fn set_binding_feedback(
     };
     let profile_bindings = &profile.bindings;
 
-    let binding = match profile_bindings.iter().find(|b| b.id == binding_id) {
+    let binding = match profile.binding_by_id(&binding_id) {
         Some(b) => b,
         None => return Ok(()),
     };
@@ -259,8 +259,7 @@ pub fn set_integration_connection_state(
     }
     let profile = state.active_snapshot()?;
     if let Some(profile) = profile {
-        state.sync_feedback_values(&profile);
-        state.send_idle_button_light_feedback_values(&profile);
+        state.refresh_feedback(&profile, false);
     }
     Ok(())
 }

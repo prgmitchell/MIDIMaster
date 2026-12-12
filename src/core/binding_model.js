@@ -10,18 +10,7 @@ export {
   normalizeOpenApplicationMapping,
   normalizeAutoHotkeyScriptMapping,
 } from "./action_mappings.js";
-import { normalizeRelativeFormat } from "./relative_midi.js";
 import { normalizeFaderOutputs, normalizeFeedbackMode } from "./fader_outputs.js";
-export {
-  normalizeRelativeFormat,
-  decodeRelativeTwosComplement,
-  decodeRelativeBinaryOffset,
-  decodeRelativeSignMagnitude,
-  updateRelativeAutoDetection,
-  detectRelativeFormatAuto,
-  decodeRelativeDeltaAutoFallback,
-  decodeRelativeDelta,
-} from "./relative_midi.js";
 import { normalizeFaderCurve, presetCurvePoints, normalizeCustomCurvePoints } from "./fader_curves.js";
 export {
   normalizeFaderCurve,
@@ -42,6 +31,10 @@ const MACRO_ACTION_ROLES = new Set(["value", "command", "state", "momentary"]);
 const MACRO_ACTIONS = new Set(
   Object.keys(ACTION_CATALOG).filter((action) => ACTION_CATALOG[action].macroAllowed !== false),
 );
+
+export function normalizeRelativeFormat(raw) {
+  return ["TwosComplement", "BinaryOffset", "SignMagnitude"].includes(raw) ? raw : "Auto";
+}
 
 export function normalizeMacroName(raw) {
   return String(raw || "")
@@ -227,21 +220,15 @@ export function mappedButtonLightFeedbackValue(binding) {
   return mappedButtonLightVisualActive(binding) ? 1 : 0;
 }
 
-function integrationVisualBehavior(integration) {
-  if (!integration || typeof integration !== "object") return null;
-  const integrationId = String(integration.integration_id || "").toLowerCase();
-  const kind = String(integration.kind || "").toLowerCase();
+function isStatefulIntegration(target) {
+  const integration = integrationFromTarget(target);
+  if (!integration) return false;
   const data = integration.data || {};
   const actionKind = String(data.action_kind || "").toLowerCase();
-  if (actionKind === "stateful") return "stateful";
-  if (actionKind === "momentary") return "momentary";
-  if (integrationId === "obs" && kind === "action") {
-    return String(data.action || "").startsWith("Toggle") ? "stateful" : "momentary";
-  }
-  if (integrationId === "obs" && (kind === "scene" || kind === "media")) {
-    return "momentary";
-  }
-  return null;
+  if (actionKind === "stateful" || actionKind === "momentary") return actionKind === "stateful";
+  return String(integration.integration_id).toLowerCase() === "obs" &&
+    String(integration.kind).toLowerCase() === "action" &&
+    String(data.action || "").startsWith("Toggle");
 }
 
 export function buttonVisualBehavior(binding) {
@@ -253,16 +240,7 @@ export function buttonVisualBehavior(binding) {
   if (action === "Macro") return "momentary";
   if (action === "ToggleMute" || action === "ToggleEffect") return "stateful";
 
-  let momentaryIntegration = false;
-  for (const target of targets) {
-    const behavior = integrationVisualBehavior(integrationFromTarget(target));
-    if (behavior === "stateful") return "stateful";
-    if (behavior === "momentary") momentaryIntegration = true;
-  }
-  if (momentaryIntegration) return "momentary";
-
-  if (action === "SetMainOutputDevice") return "momentary";
-  return "momentary";
+  return targets.some(isStatefulIntegration) ? "stateful" : "momentary";
 }
 
 function activeFromNumeric(value) {
@@ -377,53 +355,44 @@ export function normalizeMacroActionStep(step) {
   return normalizeMacroActionFields(step);
 }
 
-function normalizeMacroDraftActionStep(step) {
-  return normalizeMacroActionFields(step, { draft: true });
-}
-
-function normalizeMacroStepMode(step, { draft = false } = {}) {
-  if (!step || typeof step !== "object") return null;
-  const kind = String(step.kind || "action");
-  if (kind === "wait") {
-    const durationMs = Math.round(Number(step.duration_ms ?? step.durationMs ?? 0));
-    return {
-      kind: "wait",
-      duration_ms: Math.min(MACRO_MAX_WAIT_MS, Math.max(0, Number.isFinite(durationMs) ? durationMs : 0)),
-    };
+// The same structure has three policies: saved steps drop invalid actions,
+// model drafts preserve empty groups, and the editor supplies placeholders.
+export function createMacroNormalizer(normalizeAction, emptyGroup) {
+  function normalizeStep(step) {
+    if (!step || typeof step !== "object") return null;
+    const kind = String(step.kind || "action");
+    if (kind === "wait") {
+      const duration = Math.round(Number(step.duration_ms ?? step.durationMs ?? 0));
+      return {
+        kind: "wait",
+        duration_ms: Number.isFinite(duration) ? Math.min(MACRO_MAX_WAIT_MS, Math.max(0, duration)) : 0,
+      };
+    }
+    if (kind === "parallel") {
+      const children = Array.isArray(step.steps) ? step.steps : [];
+      const steps = children.map((child) => normalizeAction(child)).filter(Boolean).slice(0, MACRO_MAX_PARALLEL_STEPS);
+      return steps.length ? { kind, steps } : emptyGroup();
+    }
+    const action = normalizeAction(step);
+    return action ? { kind: "action", ...action } : null;
   }
-  if (kind === "parallel") {
-    const normalizeAction = draft ? normalizeMacroDraftActionStep : normalizeMacroActionStep;
-    const steps = (Array.isArray(step.steps) ? step.steps : [])
-      .map(normalizeAction)
-      .filter(Boolean)
-      .slice(0, MACRO_MAX_PARALLEL_STEPS);
-    return draft || steps.length > 0 ? { kind: "parallel", steps } : null;
+
+  function normalizeSteps(steps) {
+    if (!Array.isArray(steps)) return [];
+    return steps.map(normalizeStep).filter(Boolean).slice(0, MACRO_MAX_TOP_LEVEL_STEPS);
   }
-  const actionStep = draft ? normalizeMacroDraftActionStep(step) : normalizeMacroActionStep(step);
-  return actionStep ? { kind: "action", ...actionStep } : null;
+
+  return { normalizeStep, normalizeSteps };
 }
 
-export function normalizeMacroStep(step) {
-  return normalizeMacroStepMode(step);
-}
+export const { normalizeStep: normalizeMacroStep, normalizeSteps: normalizeMacroSteps } =
+  createMacroNormalizer(normalizeMacroActionStep, () => null);
 
-export function normalizeMacroSteps(steps) {
-  return (Array.isArray(steps) ? steps : [])
-    .map(normalizeMacroStep)
-    .filter(Boolean)
-    .slice(0, MACRO_MAX_TOP_LEVEL_STEPS);
-}
-
-export function normalizeMacroDraftStep(step) {
-  return normalizeMacroStepMode(step, { draft: true });
-}
-
-export function normalizeMacroDraftSteps(steps) {
-  return (Array.isArray(steps) ? steps : [])
-    .map(normalizeMacroDraftStep)
-    .filter(Boolean)
-    .slice(0, MACRO_MAX_TOP_LEVEL_STEPS);
-}
+export const { normalizeStep: normalizeMacroDraftStep, normalizeSteps: normalizeMacroDraftSteps } =
+  createMacroNormalizer(
+    (step) => normalizeMacroActionFields(step, { draft: true }),
+    () => ({ kind: "parallel", steps: [] }),
+  );
 
 export function normalizeBinding(binding) {
   if (!binding || typeof binding !== "object") return binding;

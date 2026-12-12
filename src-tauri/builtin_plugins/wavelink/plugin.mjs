@@ -307,17 +307,6 @@ function createMainOutputCycleOption(outputDevices, iconDataUrl = null) {
     })
   };
 }
-var wavelinkTestUtils = {
-  shouldSyncMuteFeedback,
-  outputDeviceName,
-  outputDeviceId,
-  outputId,
-  normalizeOutputDevice,
-  validOutputDevices,
-  outputDeviceMatchesMainOutput,
-  nextMainOutputDevice,
-  createMainOutputCycleOption
-};
 var ui = {
   statusText: null,
   statusDot: null,
@@ -2225,6 +2214,5 @@ async function activate(ctx) {
   });
 }
 export {
-  activate,
-  wavelinkTestUtils
+  activate
 };

@@ -20,7 +20,6 @@ import {
   ui,
   setStatus,
 } from "./protocol.js";
-export { obsTestUtils } from "./protocol.js";
 
 export async function activate(ctx) {
   const iconDataUrl = await readPluginIcon(ctx, "OBSLogo.png", "image/png");

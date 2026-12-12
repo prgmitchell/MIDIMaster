@@ -20,7 +20,7 @@ export function createConfigEvents({
   elements,
   editorState,
   endMacroDrag,
-  ensureMacroConfigDom,
+  bindMacroControls,
   getConfigBinding,
   hotkeyLearn,
   listState,
@@ -82,7 +82,7 @@ export function createConfigEvents({
       if (event.target === elements.bindingConfigPanel) close();
     });
     lifetime.listen(elements.bindingConfigClose, "click", close);
-    ensureMacroConfigDom();
+    bindMacroControls();
     lifetime.listen(elements.bindingConfigCancel, "click", close);
     lifetime.listen(elements.bindingConfigSave, "click", async () => {
       try {

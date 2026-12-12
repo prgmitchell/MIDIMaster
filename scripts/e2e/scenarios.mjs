@@ -154,6 +154,54 @@ export const scenarios = [
     },
   ],
   [
+    "plugin button visuals match native action and LED behavior",
+    async (app) => {
+      const fixture = new URL("../../src-tauri/tests/fixtures/integration-buttons.json", import.meta.url);
+      const examples = JSON.parse(await readFile(fixture, "utf8"));
+      const actual = await app.eval(`(async () => {
+        const { buttonVisualBehavior } = await import("./core/binding_model.js");
+        return ${JSON.stringify(examples)}.map(([target]) =>
+          buttonVisualBehavior({ control_kind: "Button", action: "Volume", targets: [target] }));
+      })()`);
+      assert.deepEqual(actual, examples.map(([, expected]) => expected));
+    },
+  ],
+  [
+    "back-to-back MIDI profile requests finish in order and return to the original profile",
+    async (app) => {
+      const original = (await app.invoke("get_active_profile")).name;
+      const other = "Performance 2";
+      assert.notEqual(original, other);
+      // Native activation precedes the label update and MIDI reconciliation.
+      await eventually(
+        () => app.eval(`!document.querySelector(".app-shell").inert &&
+          document.querySelector("#profile-current").textContent === ${JSON.stringify(original)}`),
+        "previous profile finished loading",
+      );
+      await app.eval(`(() => {
+        const label = document.querySelector("#profile-current");
+        window.__profileChanges = [label.textContent];
+        window.__profileObserver = new MutationObserver(() => {
+          const names = window.__profileChanges;
+          if (names.at(-1) !== label.textContent) names.push(label.textContent);
+        });
+        window.__profileObserver.observe(label, { childList: true });
+        return Promise.all(${JSON.stringify([other, original])}.map(name =>
+          window.__TAURI__.event.emit("profile_switch_requested", { name })));
+      })()`);
+      try {
+        await eventually(
+          () => app.eval('window.__profileChanges.length > 1 && !document.querySelector(".app-shell").inert'),
+          "MIDI profile selection",
+        );
+        assert.deepEqual(await app.eval("window.__profileChanges"), [original, other, original]);
+        assert.equal((await app.invoke("get_active_profile")).name, original);
+      } finally {
+        await app.eval("window.__profileObserver.disconnect(); delete window.__profileObserver; delete window.__profileChanges");
+      }
+    },
+  ],
+  [
     "plugin filesystem commands reject directory escapes and reserved names",
     async (app) => {
       for (const pluginId of [

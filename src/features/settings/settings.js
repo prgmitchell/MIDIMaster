@@ -23,7 +23,6 @@ import {
 
 export function createSettingsFeature({
   invoke,
-  listen,
   dom,
   i18n,
   getOsdSettings,
@@ -31,7 +30,6 @@ export function createSettingsFeature({
   getMonitorOptions,
   setMonitorOptions,
   settingsStore,
-  applyAppearance,
   showAlert,
   onUpdateAvailableClick,
   onMidiDeviceInventoryConsentChanged,
@@ -48,8 +46,6 @@ export function createSettingsFeature({
   }
   const lifetime = createUiLifetime();
   const elements = dom && typeof dom === "object" ? dom : {};
-  const getAppSettings = () => settingsStore.get();
-  const setAppSettings = (next) => settingsStore.update(next);
   let uiBound = false;
   const t = (key, params = {}) =>
     i18n && typeof i18n.t === "function" ? i18n.t(key, params) : String(key || "");
@@ -68,7 +64,6 @@ export function createSettingsFeature({
 
   const viewState = {
     settingsDocClickBound: false,
-    settingsNavIndicatorRaf: 0,
     osdAppearanceRaf: 0,
     osdPreviewResizeObserver: null,
   };
@@ -90,13 +85,12 @@ export function createSettingsFeature({
   });
   const updater = createUpdaterController({
     invoke,
-    listen,
     dom: elements,
     translate: t,
-    getSettings: getAppSettings,
+    getSettings: settingsStore.get,
   });
   const { render: renderUpdateUi, checkForUpdates, ensureAutoUpdateCheck, installAvailableUpdate,
-    bindEvents: bindUpdaterEvents, loadCurrentVersion: loadCurrentAppVersion } = updater;
+    loadCurrentVersion: loadCurrentAppVersion } = updater;
 
   function sliderFillPercent(inputEl, value) {
     if (!inputEl) return 0;
@@ -108,11 +102,11 @@ export function createSettingsFeature({
   }
 
   const appearance = {
-    elements, invoke, getAppSettings, setAppSettings, sliderFillPercent, t,
+    elements, invoke, settingsStore, sliderFillPercent, t,
     applyAppearanceUpdate: (...args) => editor.applyAppearanceUpdate(...args),
   };
   const presets = createAppearancePresets({
-    ...appearance, appearanceBuiltInPresetIds, appearanceBuiltInPresets, applyAppearance, clampNumber,
+    ...appearance, appearanceBuiltInPresetIds, appearanceBuiltInPresets, clampNumber,
   });
   const picker = createColorPicker({
     ...appearance, appearanceEl: presets.appearanceEl, appearanceColorPickerState, colorPickerSwatches: COLOR_PICKER_SWATCHES,
@@ -142,14 +136,14 @@ export function createSettingsFeature({
   });
   const preferences = createPreferences({
     ...appearance, applyTranslations, i18n, languageOptions, renderSettingsSelectDropdown, renderUpdateUi,
-    setAppearanceState: presets.setAppearanceState, settingsStore, showSettingsAlert,
+    showSettingsAlert,
   });
 
   function bindUi() {
     if (uiBound) return;
     uiBound = true;
     virtualAudio.bindUi();
-    navigation.bindUi(lifetime);
+    navigation.bindUi();
     osdSettings.bindUi({ lifetime, getMonitorOptions, renderMonitorDropdownOptions });
     preferences.bindUi({ lifetime, invoke, ensureAutoUpdateCheck, onMidiDeviceInventoryConsentChanged });
     bindAppearanceControls({ lifetime, panel: elements.settingsPanel, presets, editor, picker,
@@ -175,30 +169,45 @@ export function createSettingsFeature({
     dropdowns.scheduleSettingsControlSync();
   }
 
+  let pageRevision = 0;
+  function leavePage() {
+    pageRevision++;
+    virtualAudio.setActive(false);
+  }
+
+  async function enterPage() {
+    const revision = pageRevision;
+    await osdSettings.loadOsdSettings();
+    await loadMonitorOptions();
+    await preferences.loadAppSettings();
+    await loadCurrentAppVersion();
+    // A late Settings load must never restart polling after navigation.
+    if (revision !== pageRevision) return;
+    preferences.syncAppSettingsUI(settingsStore.get());
+    ensureAutoUpdateCheck();
+    navigation.openSettingsPanel();
+    renderAllSettingsSelectDropdowns();
+    syncOsdAppearanceControls();
+  }
+
   return {
     bindUi,
-    openSettingsPanel: navigation.openSettingsPanel,
-    closeSettingsPanel: navigation.closeSettingsPanel,
+    enterPage,
+    leavePage,
     loadMonitorOptions,
     loadOsdSettings: osdSettings.loadOsdSettings,
     applyOsdSettings: osdSettings.applyOsdSettings,
     loadAppSettings: preferences.loadAppSettings,
-    loadCurrentAppVersion,
     syncAppSettingsUI: preferences.syncAppSettingsUI,
-    persistAppSettings: preferences.persistAppSettings,
     checkForUpdates,
-    ensureAutoUpdateCheck,
     installAvailableUpdate,
-    bindUpdaterEvents,
+    applyUpdateStatus: updater.applyStatusEvent,
     activateSettingsSection: navigation.activateSettingsSection,
-    renderAllSettingsSelectDropdowns,
-    syncOsdAppearanceControls,
     syncAppearanceControls,
     dispose: () => {
+      pageRevision++;
       lifetime.dispose();
-      updater.dispose();
       virtualAudio.dispose();
-      cancelAnimationFrame(viewState.settingsNavIndicatorRaf);
       cancelAnimationFrame(viewState.osdAppearanceRaf);
       viewState.osdPreviewResizeObserver?.disconnect();
     },

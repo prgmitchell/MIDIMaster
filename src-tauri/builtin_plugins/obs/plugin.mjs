@@ -279,18 +279,6 @@ function makeSourceFilterButtonAction(sourceName, filterName, iconDataUrl = null
     targetOption: makeSourceFilterTargetOption(sourceName, filterName, iconDataUrl)
   };
 }
-var obsTestUtils = {
-  LOCAL_WRITE_QUIET_MS,
-  rememberLocalMuteIntent,
-  forgetLocalMuteIntent,
-  shouldIgnoreLocalMuteEcho,
-  inputMuteFeedbackBindingIds,
-  obsDisconnectedFeedbackUpdates,
-  sourceFilterKey,
-  normalizeSourceFilters,
-  makeSourceFilterToggleTarget,
-  makeSourceFilterButtonAction
-};
 function isOsdWindow() {
   try {
     return new URLSearchParams(window.location.search).get("osd") === "1";
@@ -914,7 +902,7 @@ function createConnection({
     if (state.requestId > 1e6) state.requestId = 1;
     return state.requestId;
   }
-  function getSettings() {
+  function readStoredSettings() {
     let host = "localhost";
     let port = 4455;
     let password = "";
@@ -928,13 +916,15 @@ function createConnection({
       }
     } catch {
     }
-    const hostEl = ui.hostInput;
-    const portEl = ui.portInput;
-    const passEl = ui.passwordInput;
-    if (hostEl && hostEl.value) host = hostEl.value;
-    if (portEl && portEl.value) port = Number(portEl.value);
-    if (passEl && passEl.value != null) password = passEl.value;
     return { host, port, password };
+  }
+  function getSettings() {
+    const stored = readStoredSettings();
+    return {
+      host: ui.hostInput?.value || stored.host,
+      port: ui.portInput?.value ? Number(ui.portInput.value) : stored.port,
+      password: ui.passwordInput?.value ?? stored.password
+    };
   }
   function saveObsSettingsToStorage() {
     const current = getSettings();
@@ -944,19 +934,7 @@ function createConnection({
     }
   }
   function loadObsSettingsFromStorage() {
-    let host = "localhost";
-    let port = 4455;
-    let password = "";
-    try {
-      const stored = localStorage.getItem("obsSettings");
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed.host) host = String(parsed.host);
-        if (parsed.port) port = Number(parsed.port);
-        if (parsed.password != null) password = String(parsed.password);
-      }
-    } catch {
-    }
+    const { host, port, password } = readStoredSettings();
     if (ui.hostInput) ui.hostInput.value = host;
     if (ui.portInput) ui.portInput.value = String(port);
     if (ui.passwordInput) ui.passwordInput.value = password;
@@ -1792,6 +1770,5 @@ async function activate(ctx) {
   });
 }
 export {
-  activate,
-  obsTestUtils
+  activate
 };

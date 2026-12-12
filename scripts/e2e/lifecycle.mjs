@@ -53,19 +53,28 @@ export const lifecycle = [
           scheme: "dark",
           base_preset_id: "dark",
           accent_color: "#0099ff",
+          animations: false,
+          corner_radius: 90,
+          tokens: { "--accent": "#ff0055" },
         },
       });
-      assert.equal(
-        JSON.parse(await readFile(path, "utf8")).theme.accent_color,
-        "#0099ff",
-      );
+      const saved = JSON.parse(await readFile(path, "utf8")).theme;
+      assert.equal(saved.accent_color, "#0099ff");
+      assert.equal(saved.corner_radius, 16);
+      assert.equal(saved.font_size, 14);
+      assert.equal(saved.animations, false);
+      assert.equal(saved.background_effects, true);
+      assert.equal(saved.style, undefined);
       await app.chooseFile(path);
       const imported = await app.invoke("import_appearance_theme");
-      assert.ok(
-        imported.custom_themes.some(
-          (t) => t.name === "E2E Theme" && t.accent_color === "#0099ff",
-        ),
-      );
+      const custom = imported.custom_themes.find(t => t.name === "E2E Theme");
+      assert.deepEqual(custom.tokens, { "--accent": "#ff0055" });
+      assert.deepEqual(imported.tokens, before.tokens);
+      for (const [key, value] of Object.entries(saved)) {
+        if (["id", "name", "scheme", "base_preset_id", "tokens"].includes(key)) continue;
+        assert.equal(imported[key], value, key);
+        assert.equal(custom[key], value, key);
+      }
       await writeFile(path, "x".repeat(256 * 1024 + 1));
       await app.chooseFile(path);
       await assert.rejects(app.invoke("import_appearance_theme"), /too large/);

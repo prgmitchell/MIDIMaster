@@ -102,25 +102,26 @@ pub(super) fn unique_curve_preset_id(existing: &[FaderCurvePreset], candidate: &
     id
 }
 
+fn normalize_style(style: &mut AppearanceStyle, fallback: &str) {
+    style.accent_color = normalize_hex_color(&style.accent_color, fallback);
+    style.color_temperature = style.color_temperature.clamp(0.0, 100.0);
+    style.corner_radius = style.corner_radius.clamp(0.0, 16.0);
+    style.effect_intensity = style.effect_intensity.clamp(0.0, 100.0);
+    style.surface_contrast = style.surface_contrast.clamp(0.0, 100.0);
+    style.icon_glow = style.icon_glow.clamp(0.0, 100.0);
+    style.transparency = style.transparency.clamp(0.0, 80.0);
+    style.font_family =
+        normalize_choice(&style.font_family, SUPPORTED_FONT_FAMILIES, "bahnschrift");
+    style.font_size = style.font_size.clamp(11.0, 18.0);
+    style.text_rendering =
+        normalize_choice(&style.text_rendering, SUPPORTED_TEXT_RENDERING, "auto");
+}
+
 pub(super) fn normalize_appearance_settings(
     mut appearance: AppAppearanceSettings,
 ) -> Result<AppAppearanceSettings, String> {
     appearance.active_theme_id = normalize_id(&appearance.active_theme_id, "system");
-    appearance.accent_color = normalize_hex_color(&appearance.accent_color, "#5aa7ff");
-    appearance.color_temperature = appearance.color_temperature.clamp(0.0, 100.0);
-    appearance.corner_radius = appearance.corner_radius.clamp(0.0, 16.0);
-    appearance.effect_intensity = appearance.effect_intensity.clamp(0.0, 100.0);
-    appearance.surface_contrast = appearance.surface_contrast.clamp(0.0, 100.0);
-    appearance.icon_glow = appearance.icon_glow.clamp(0.0, 100.0);
-    appearance.transparency = appearance.transparency.clamp(0.0, 80.0);
-    appearance.font_family = normalize_choice(
-        &appearance.font_family,
-        SUPPORTED_FONT_FAMILIES,
-        "bahnschrift",
-    );
-    appearance.font_size = appearance.font_size.clamp(11.0, 18.0);
-    appearance.text_rendering =
-        normalize_choice(&appearance.text_rendering, SUPPORTED_TEXT_RENDERING, "auto");
+    normalize_style(&mut appearance.style, "#5aa7ff");
     appearance.tokens = normalize_appearance_tokens(appearance.tokens)?;
 
     let mut custom_themes = Vec::new();
@@ -154,25 +155,12 @@ pub(super) fn normalize_appearance_theme(
     theme.name = normalize_theme_name(&theme.name);
     theme.scheme = normalize_choice(&theme.scheme, &["dark", "light"], "dark");
     theme.base_preset_id = normalize_id(&theme.base_preset_id, &theme.scheme);
-    theme.accent_color = normalize_hex_color(
-        &theme.accent_color,
-        if theme.scheme == "light" {
-            "#2f78d4"
-        } else {
-            "#5aa7ff"
-        },
-    );
-    theme.color_temperature = theme.color_temperature.clamp(0.0, 100.0);
-    theme.corner_radius = theme.corner_radius.clamp(0.0, 16.0);
-    theme.effect_intensity = theme.effect_intensity.clamp(0.0, 100.0);
-    theme.surface_contrast = theme.surface_contrast.clamp(0.0, 100.0);
-    theme.icon_glow = theme.icon_glow.clamp(0.0, 100.0);
-    theme.transparency = theme.transparency.clamp(0.0, 80.0);
-    theme.font_family =
-        normalize_choice(&theme.font_family, SUPPORTED_FONT_FAMILIES, "bahnschrift");
-    theme.font_size = theme.font_size.clamp(11.0, 18.0);
-    theme.text_rendering =
-        normalize_choice(&theme.text_rendering, SUPPORTED_TEXT_RENDERING, "auto");
+    let fallback = if theme.scheme == "light" {
+        "#2f78d4"
+    } else {
+        "#5aa7ff"
+    };
+    normalize_style(&mut theme.style, fallback);
     theme.tokens = normalize_appearance_tokens(theme.tokens)?;
     Ok(theme)
 }

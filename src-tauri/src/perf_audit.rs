@@ -224,42 +224,16 @@ pub(crate) fn perf_audit_snapshot(state: State<AppState>) -> Result<PerfAuditSna
 
 #[tauri::command]
 pub(crate) fn perf_audit_reset(state: State<AppState>) -> Result<(), String> {
-    state.cancel_activity_button_light_holds();
+    let mut dispatch = state
+        .midi_dispatch
+        .lock()
+        .map_err(|_| "MIDI dispatch lock poisoned")?;
     state
         .midi_event_queue
         .lock()
-        .map_err(|_| "MIDI queue lock poisoned".to_string())?
+        .map_err(|_| "MIDI queue lock poisoned")?
         .audit_reset();
-    state
-        .binding_state
-        .lock()
-        .map_err(|_| "Binding state lock poisoned".to_string())?
-        .clear();
-    state
-        .feedback_values
-        .lock()
-        .map_err(|_| "Feedback state lock poisoned".to_string())?
-        .clear();
-    state
-        .binding_action_values
-        .lock()
-        .map_err(|_| "Action state lock poisoned".to_string())?
-        .clear();
-    state
-        .last_mute_input_active
-        .lock()
-        .map_err(|_| "Input state lock poisoned".to_string())?
-        .clear();
-    state
-        .mute_transition_until
-        .lock()
-        .map_err(|_| "Mute transition lock poisoned".to_string())?
-        .clear();
-    state
-        .last_target_mute_state
-        .lock()
-        .map_err(|_| "Mute state lock poisoned".to_string())?
-        .clear();
+    state.forget_controls(&mut dispatch, |_| true);
     reset_metrics();
     Ok(())
 }
@@ -299,12 +273,7 @@ pub(crate) async fn perf_audit_inject_midi(
             tokio::time::sleep_until(deadline).await;
         }
         let event = injection::injected_event(sequence, control_count, &normalized_kind);
-        state
-            .midi_event_queue
-            .lock()
-            .map_err(|_| "MIDI queue lock poisoned".to_string())?
-            .enqueue(event);
-        crate::background_tasks::notify_midi_event_queued();
+        state.enqueue_midi(event)?;
     }
 
     let queue = state

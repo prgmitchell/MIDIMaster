@@ -1,5 +1,5 @@
 use crate::app_settings::{AppSettings, AppSettingsStore};
-use crate::audio::target_state::{feedback_sync_needs, target_snapshot};
+use crate::audio::target_state::target_snapshot;
 use crate::audio::AudioBackend;
 use crate::bindings::{BindingKey, BindingState};
 use crate::device_target::{parse_device_target, DeviceTargetKind};
@@ -7,7 +7,7 @@ use crate::durable_json_store::StorageRecoveryNotices;
 use crate::feedback;
 use crate::midi::MidiManager;
 use crate::midi_event_queue::MidiEventQueue;
-use crate::model::{self, MidiEvent, OsdSettings, Profile};
+use crate::model::{self, OsdSettings, Profile};
 use crate::profile_snapshot::ProfileSnapshot;
 use crate::profile_store::ProfileStore;
 use crate::run_logger;
@@ -80,35 +80,29 @@ pub(crate) fn focused_application_name() -> Option<String> {
 pub(crate) struct AppState {
     pub(crate) audio: Box<dyn AudioBackend>,
     pub(crate) audio_feedback: Mutex<crate::audio_feedback::AudioFeedbackState>,
-    pub(crate) midi: Arc<Mutex<MidiManager>>,
-    pub(crate) midi_dispatch_lock: Mutex<()>,
-    pub(crate) midi_event_queue: Arc<Mutex<MidiEventQueue>>,
+    pub(crate) midi: Mutex<MidiManager>,
+    pub(crate) midi_dispatch: Mutex<crate::runtime_midi::MidiDispatch>,
+    pub(crate) midi_ready: tokio::sync::Notify,
+    pub(crate) midi_event_queue: Mutex<MidiEventQueue>,
     pub(crate) profile_store: ProfileStore,
     pub(crate) app_settings_store: AppSettingsStore,
     pub(crate) active_profile: Mutex<Option<Arc<ProfileSnapshot>>>,
     pub(crate) profile_target_state: Mutex<crate::profile_target_state::Runtime>,
-    pub(crate) binding_state: Arc<Mutex<HashMap<BindingKey, BindingState>>>,
-    pub(crate) feedback_values: Arc<Mutex<HashMap<BindingKey, f32>>>,
-    pub(crate) binding_action_values: Arc<Mutex<HashMap<BindingKey, f32>>>,
+    pub(crate) binding_state: Mutex<HashMap<BindingKey, BindingState>>,
+    pub(crate) feedback_values: Mutex<HashMap<BindingKey, f32>>,
+    pub(crate) binding_action_values: Mutex<HashMap<BindingKey, f32>>,
     pub(crate) integration_connection_states: Mutex<HashMap<String, bool>>,
-    pub(crate) activity_button_light_generations: Arc<Mutex<HashMap<BindingKey, u64>>>,
     pub(crate) running_macros: Arc<Mutex<std::collections::HashSet<String>>>,
     pub(crate) soundboard: Arc<SoundboardService>,
     pub(crate) virtual_audio: Arc<VirtualAudioRuntime>,
-    pub(crate) last_mute_input_active: Mutex<HashMap<BindingKey, bool>>,
     pub(crate) focus_volume_failure_logs: Mutex<HashMap<String, Instant>>,
-    pub(crate) mute_transition_until: Mutex<HashMap<BindingKey, Instant>>,
-    pub(crate) last_target_mute_state: Mutex<HashMap<BindingKey, bool>>,
+    pub(crate) mute_history: Mutex<HashMap<BindingKey, feedback::MuteHistory>>,
     pub(crate) solo: crate::solo::SoloRuntime,
     pub(crate) midi_learning: Mutex<crate::midi_learning::MidiLearning>,
     pub(crate) osd_last_update: Mutex<Option<Instant>>,
     pub(crate) osd_settings: Mutex<OsdSettings>,
     pub(crate) app_settings: Mutex<AppSettings>,
     pub(crate) storage_recovery_notices: StorageRecoveryNotices,
-}
-
-pub(crate) struct FeedbackSyncSnapshot {
-    pub(crate) focused_session: Option<model::SessionInfo>,
 }
 
 impl AppState {
@@ -137,26 +131,24 @@ impl AppState {
 
         Self {
             audio,
-            midi: Arc::new(Mutex::new(MidiManager::new())),
-            midi_dispatch_lock: Mutex::new(()),
-            midi_event_queue: Arc::new(Mutex::new(MidiEventQueue::default())),
+            midi: Mutex::new(MidiManager::new()),
+            midi_dispatch: Mutex::default(),
+            midi_ready: tokio::sync::Notify::new(),
+            midi_event_queue: Mutex::new(MidiEventQueue::default()),
             profile_store,
             app_settings_store,
             active_profile: Mutex::new(None),
             profile_target_state: Mutex::new(Default::default()),
-            binding_state: Arc::new(Mutex::new(HashMap::new())),
-            feedback_values: Arc::new(Mutex::new(HashMap::new())),
+            binding_state: Mutex::new(HashMap::new()),
+            feedback_values: Mutex::new(HashMap::new()),
             audio_feedback: Mutex::new(Default::default()),
-            binding_action_values: Arc::new(Mutex::new(HashMap::new())),
+            binding_action_values: Mutex::new(HashMap::new()),
             integration_connection_states: Mutex::new(HashMap::new()),
-            activity_button_light_generations: Arc::new(Mutex::new(HashMap::new())),
             running_macros: Arc::new(Mutex::new(std::collections::HashSet::new())),
             soundboard,
             virtual_audio,
-            last_mute_input_active: Mutex::new(HashMap::new()),
             focus_volume_failure_logs: Mutex::new(HashMap::new()),
-            mute_transition_until: Mutex::new(HashMap::new()),
-            last_target_mute_state: Mutex::new(HashMap::new()),
+            mute_history: Mutex::default(),
             solo: crate::solo::SoloRuntime::default(),
             midi_learning: Mutex::new(Default::default()),
             osd_last_update: Mutex::new(None),
@@ -166,8 +158,20 @@ impl AppState {
         }
     }
 
-    pub(crate) fn profile_snapshot(profile: Profile) -> Arc<ProfileSnapshot> {
-        Arc::new(ProfileSnapshot::new(profile))
+    /// The caller holds active_profile and has completed the durable write.
+    pub(crate) fn publish_profile(
+        &self,
+        active: &mut Option<Arc<ProfileSnapshot>>,
+        profile: Profile,
+    ) -> Arc<ProfileSnapshot> {
+        let snapshot = Arc::new(ProfileSnapshot::new(profile));
+        let mut queue = self
+            .midi_event_queue
+            .lock()
+            .unwrap_or_else(|err| err.into_inner());
+        queue.set_profile(Some(snapshot.clone()));
+        *active = Some(snapshot.clone());
+        snapshot
     }
 
     /// Release the lock before looking up targets or performing I/O.
@@ -180,13 +184,9 @@ impl AppState {
     }
 
     pub(crate) fn active_binding(&self, id: &str) -> Result<Option<model::Binding>, String> {
-        Ok(self.active_snapshot()?.and_then(|profile| {
-            profile
-                .bindings
-                .iter()
-                .find(|binding| binding.id == id)
-                .cloned()
-        }))
+        Ok(self
+            .active_snapshot()?
+            .and_then(|profile| profile.binding_by_id(id).cloned()))
     }
 
     pub(crate) fn set_integration_connection_state(
@@ -246,15 +246,6 @@ impl AppState {
             return Some(value);
         }
         binding.button_light_feedback_value(input_active, state_active)
-    }
-
-    pub(crate) fn button_light_hold_feedback_value(
-        &self,
-        binding: &model::Binding,
-        input_active: bool,
-    ) -> Option<f32> {
-        let value = self.button_light_feedback_value(binding, Some(input_active), None)?;
-        (value > 0.5).then_some(value)
     }
 
     fn clear_focus_volume_failure_log(&self, binding_id: &str) {
@@ -327,50 +318,6 @@ impl AppState {
         // Reserved for applying non-persistent app settings at runtime.
     }
 
-    pub(crate) fn binding_matches_aux(
-        mapping: &model::AuxiliaryControl,
-        event: &MidiEvent,
-    ) -> bool {
-        mapping.device_id == event.device_id
-            && mapping.channel == event.channel
-            && mapping.controller == event.controller
-            && mapping.msg_type == event.msg_type
-    }
-
-    pub(crate) fn resolve_target_mute_state(
-        event_value: u8,
-        current_muted: bool,
-        behavior: model::MuteBehavior,
-        previous_input_active: Option<bool>,
-    ) -> Option<bool> {
-        let input_active = event_value > 0;
-        match behavior {
-            model::MuteBehavior::ToggleOnPress => {
-                if event_value == 0 {
-                    None
-                } else {
-                    Some(!current_muted)
-                }
-            }
-            model::MuteBehavior::SetFromValue => {
-                if let Some(previous_input_active) = previous_input_active {
-                    if previous_input_active == input_active {
-                        return None;
-                    }
-                    Some(!current_muted)
-                } else if input_active == current_muted {
-                    None
-                } else {
-                    Some(!current_muted)
-                }
-            }
-        }
-    }
-
-    pub(crate) fn apply_midi_event(&self, app: &AppHandle, event: MidiEvent) -> Result<(), String> {
-        crate::runtime_midi::apply_midi_event(self, app, event)
-    }
-
     pub(crate) fn activity_button_light_input_active(&self, key: &BindingKey) -> bool {
         self.binding_state
             .lock()
@@ -401,14 +348,9 @@ impl AppState {
 
         let key = BindingKey::from_binding(binding);
         let normalized = value.clamp(0.0, 1.0);
-        let now = Instant::now();
-        let idle_update = now.checked_sub(Duration::from_secs(1)).unwrap_or(now);
-
         if let Ok(mut states) = self.binding_state.lock() {
             let is_note = matches!(key.msg_type, model::MidiMessageType::Note);
-            let state = states
-                .entry(key)
-                .or_insert_with(|| BindingState::new(normalized, idle_update));
+            let state = states.entry(key).or_default();
             if !state.user_active(is_note) {
                 state.last_value = normalized;
             }
@@ -458,277 +400,25 @@ impl AppState {
             .unwrap_or(false)
     }
 
-    pub(crate) fn cancel_activity_button_light_holds(&self) {
-        if let Ok(mut generations) = self.activity_button_light_generations.lock() {
-            generations.clear();
+    /// Call under midi_dispatch. A new mapping must not inherit a previous
+    /// control's debounce, encoder format, mute edge, value or pending LED.
+    pub(crate) fn forget_controls(
+        &self,
+        dispatch: &mut crate::runtime_midi::MidiDispatch,
+        remove: impl Fn(&BindingKey) -> bool,
+    ) {
+        dispatch.forget(&remove);
+        if let Ok(mut queue) = self.midi_event_queue.lock() {
+            queue.discard(&remove);
         }
-    }
-
-    pub(crate) fn sync_feedback_values(&self, profile: &Profile) -> FeedbackSyncSnapshot {
-        let needs = feedback_sync_needs(profile);
-        let sessions = if needs.sessions {
-            match self.audio.list_session_states() {
-                Ok(sessions) => sessions,
-                Err(_) => {
-                    return FeedbackSyncSnapshot {
-                        focused_session: None,
-                    }
-                }
-            }
-        } else {
-            Vec::new()
-        };
-        let focused_session = if needs.focused_session {
-            self.audio.focused_session_state().ok().flatten()
-        } else {
-            None
-        };
-        let playback_devices = if needs.playback_devices {
-            self.audio.list_playback_devices().unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        let recording_devices = if needs.recording_devices {
-            self.audio.list_recording_devices().unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        crate::profile_target_state::observe_audio(
-            self,
-            profile,
-            &sessions,
-            focused_session.as_ref(),
-            &playback_devices,
-            &recording_devices,
-        );
-        let mut feedback = match self.feedback_values.lock() {
-            Ok(feedback) => feedback,
-            Err(_) => {
-                return FeedbackSyncSnapshot {
-                    focused_session: None,
-                }
-            }
-        };
-        let mut mute_transition_until = match self.mute_transition_until.lock() {
-            Ok(map) => map,
-            Err(_) => {
-                return FeedbackSyncSnapshot {
-                    focused_session: None,
-                }
-            }
-        };
-        let mut last_target_mute_state = match self.last_target_mute_state.lock() {
-            Ok(map) => map,
-            Err(_) => {
-                return FeedbackSyncSnapshot {
-                    focused_session: None,
-                }
-            }
-        };
-        let now = Instant::now();
-        let mut relative_volume_state_updates = Vec::new();
-
-        // Clear disabled outputs before rebuilding enabled feedback so a disabled
-        // custom destination cannot erase a later binding that shares the address.
-        for binding in &profile.bindings {
-            if binding.has_value_feedback() || binding.has_any_led_feedback() {
-                continue;
-            }
-            let key = BindingKey::from_binding(binding);
-            let output_key = feedback::binding_feedback_control_key(binding);
-            feedback.remove(&key);
-            feedback.remove(&output_key);
-        }
-
-        for binding in &profile.bindings {
-            let key = BindingKey::from_binding(binding);
-            for (assign_control, value) in feedback::assign_buttons_feedback(binding) {
-                feedback.insert(assign_control, value);
-            }
-            if !binding.has_value_feedback() && !binding.has_any_led_feedback() {
-                continue;
-            }
-            let output_key = feedback::binding_feedback_control_key(binding);
-            if !self.binding_has_available_target(binding) {
-                if binding.is_button_binding() {
-                    feedback.insert(key.clone(), 0.0);
-                    if binding.feedback_enabled && output_key != key {
-                        feedback.insert(output_key, 0.0);
-                    }
-                } else {
-                    feedback.remove(&key);
-                    if binding.feedback_enabled && output_key != key {
-                        feedback.remove(&output_key);
-                    }
-                }
-                continue;
-            }
-            let input_active = self.activity_button_light_input_active(&key);
-            let cached_state_active = if binding.uses_stateful_toggle_feedback() {
-                self.binding_action_value(&key).map(|value| value > 0.5)
-            } else {
-                None
-            };
-            let idle_feedback_value =
-                self.button_light_feedback_value(binding, Some(input_active), cached_state_active);
-
-            let primary_target = binding.primary_target_ref();
-            if matches!(
-                binding.action,
-                model::BindingAction::MediaPlayPause
-                    | model::BindingAction::MediaNextTrack
-                    | model::BindingAction::MediaPrevTrack
-                    | model::BindingAction::MediaStop
-                    | model::BindingAction::Hotkey
-                    | model::BindingAction::OpenApplication
-                    | model::BindingAction::RunAutoHotkeyScript
-                    | model::BindingAction::SwitchProfile
-                    | model::BindingAction::SetDefaultDevice
-            ) {
-                if let Some(value) = idle_feedback_value {
-                    let output_key = feedback::binding_feedback_control_key(binding);
-                    feedback.insert(key.clone(), value);
-                    if binding.feedback_enabled && output_key != key {
-                        feedback.insert(output_key, value);
-                    }
-                }
-                continue;
-            }
-
-            let snapshot = target_snapshot(
-                primary_target,
-                &sessions,
-                focused_session.as_ref(),
-                &playback_devices,
-                &recording_devices,
-            );
-            let current_target_muted = snapshot.muted;
-            if let Some(muted) = current_target_muted {
-                for (_, control, _) in binding
-                    .modifier_controls()
-                    .filter(|(kind, _, _)| *kind == model::FaderModifierKind::Mute)
-                {
-                    let address = crate::bindings::BindingKey::from_aux(control);
-                    if address != key && address != output_key {
-                        feedback.insert(address, if muted { 1.0 } else { 0.0 });
-                    }
-                }
-            }
-            let value = if binding.action == model::BindingAction::ToggleMute {
-                snapshot.muted.map(|muted| if muted { 1.0 } else { 0.0 })
-            } else {
-                snapshot.value
-            };
-
-            if let Some(mut val) = value {
-                self.set_binding_action_value(&key, val);
-                if binding.action == model::BindingAction::Volume
-                    && binding.mode == model::MidiMode::Relative
-                {
-                    relative_volume_state_updates.push((binding.clone(), val));
-                }
-                if binding.action != model::BindingAction::ToggleMute {
-                    if let Some(muted) = current_target_muted {
-                        if let Some(previous_muted) = last_target_mute_state.get(&key).cloned() {
-                            if previous_muted != muted {
-                                mute_transition_until
-                                    .insert(key.clone(), now + Duration::from_millis(700));
-                            }
-                        }
-                        last_target_mute_state.insert(key.clone(), muted);
-                    }
-
-                    if let Some(until) = mute_transition_until.get(&key).cloned() {
-                        if now < until {
-                            if let Some(previous_val) = feedback.get(&key).cloned() {
-                                val = previous_val;
-                            }
-                        } else {
-                            mute_transition_until.remove(&key);
-                        }
-                    }
-                } else {
-                    last_target_mute_state.insert(key.clone(), val > 0.5);
-                }
-
-                let state_active = if binding.action == model::BindingAction::ToggleMute {
-                    Some(val > 0.5)
-                } else {
-                    cached_state_active
-                };
-                let feedback_value = self
-                    .button_light_feedback_value(binding, Some(input_active), state_active)
-                    .unwrap_or(val);
-                feedback.insert(key.clone(), feedback_value);
-                if binding.feedback_enabled && output_key != key {
-                    feedback.insert(output_key, feedback_value);
-                }
-            } else if let Some(value) = idle_feedback_value {
-                feedback.insert(key.clone(), value);
-                if binding.feedback_enabled && output_key != key {
-                    feedback.insert(output_key, value);
-                }
+        fn forget<T>(map: &Mutex<HashMap<BindingKey, T>>, remove: &impl Fn(&BindingKey) -> bool) {
+            if let Ok(mut values) = map.lock() {
+                values.retain(|key, _| !remove(key));
             }
         }
-
-        drop(last_target_mute_state);
-        drop(mute_transition_until);
-        drop(feedback);
-
-        for (binding, value) in relative_volume_state_updates {
-            self.sync_relative_volume_binding_state(&binding, value);
-        }
-
-        FeedbackSyncSnapshot { focused_session }
-    }
-
-    pub(crate) fn send_idle_button_light_feedback_values(&self, profile: &Profile) {
-        self.cancel_activity_button_light_holds();
-
-        if let Ok(mut feedback_values) = self.feedback_values.lock() {
-            for binding in &profile.bindings {
-                let key = BindingKey::from_binding(binding);
-                let state_active = if binding.uses_stateful_toggle_feedback() {
-                    self.binding_action_value(&key).map(|value| value > 0.5)
-                } else {
-                    None
-                };
-                if let Some(value) =
-                    self.button_light_feedback_value(binding, Some(false), state_active)
-                {
-                    feedback_values.insert(key.clone(), value);
-                    let output_key = feedback::button_light_feedback_control_key(binding);
-                    if output_key != key {
-                        feedback_values.insert(output_key, value);
-                    }
-                }
-            }
-        }
-
-        if let Ok(mut midi) = self.midi.lock() {
-            for binding in &profile.bindings {
-                let key = BindingKey::from_binding(binding);
-                let state_active = if binding.uses_stateful_toggle_feedback() {
-                    self.binding_action_value(&key).map(|value| value > 0.5)
-                } else {
-                    None
-                };
-                let Some(value) =
-                    self.button_light_feedback_value(binding, Some(false), state_active)
-                else {
-                    continue;
-                };
-                let _ = midi.send_binding_light_feedback(binding, value);
-            }
-        }
-
-        for binding in &profile.bindings {
-            feedback::send_assign_button_feedback(
-                self,
-                binding,
-                true,
-                &format!("assign_idle:{}", binding.id),
-            );
-        }
+        forget(&self.binding_state, &remove);
+        forget(&self.feedback_values, &remove);
+        forget(&self.binding_action_values, &remove);
+        forget(&self.mute_history, &remove);
     }
 }

@@ -299,40 +299,6 @@ function parsePresetLines(raw) {
     return match ? { slot: Number(match[1]) - 1, label: match[2] } : null;
   }).filter((entry) => entry && entry.slot >= 0 && entry.slot <= 255).slice(0, 256);
 }
-var voicemeeterTestUtils = {
-  gainFromNormalized,
-  normalizedFromGain,
-  normalizeContinuous,
-  denormalizeContinuous,
-  parameterKey,
-  shouldAcceptRemoteValue,
-  bindingUiSignature,
-  shouldPollMeters,
-  pollingInterval,
-  meterPollDue,
-  shouldMarkDisconnected,
-  shouldRenderConnectionTransition,
-  profileSettingsFromEvent,
-  buttonAction,
-  parameterButtonBehavior,
-  isOneShotVoicemeeterTarget,
-  targetUsesPersistentFeedback,
-  parameterOption,
-  deviceSlotKey,
-  assignableDevices,
-  deviceVerificationResult,
-  verifyDeviceAssignment,
-  deviceFeedbackMatches,
-  capabilitiesForEdition: (code) => ({
-    strip_count: code === 1 ? 3 : code === 2 ? 5 : 8,
-    physical_strip_count: code === 1 ? 2 : code === 2 ? 3 : 5,
-    bus_count: code === 1 ? 2 : code === 2 ? 5 : 8,
-    physical_bus_count: code === 1 ? 1 : code === 2 ? 3 : 5
-  }),
-  routeProperties,
-  parseNumberedAliases,
-  parsePresetLines
-};
 function isOsdWindow() {
   try {
     return new URLSearchParams(window.location.search).get("osd") === "1";
@@ -1236,6 +1202,5 @@ async function activate(ctx) {
   });
 }
 export {
-  activate,
-  voicemeeterTestUtils
+  activate
 };

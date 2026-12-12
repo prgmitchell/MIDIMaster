@@ -59,3 +59,17 @@ pub(crate) fn set_default_device(device_id: &str) -> Option<Result<()>> {
         Ok(())
     })
 }
+
+pub(crate) fn set_device_volume(device_id: &str, volume: f32) -> Option<Result<()>> {
+    with_fixture(|fixture, path| {
+        let (kind, raw_id) = parse_device_target(device_id);
+        let device = fixture
+            .devices(kind)
+            .iter_mut()
+            .find(|device| device.id == raw_id)
+            .ok_or_else(|| anyhow!("Device not found"))?;
+        device.volume = volume.clamp(0.0, 1.0);
+        fs::write(path, serde_json::to_vec(fixture)?)?;
+        Ok(())
+    })
+}

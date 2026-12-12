@@ -3,6 +3,7 @@ import {
   stripUnavailableSuffix,
   unavailableDeviceLabel,
   hasDuplicateInputRoute,
+  findConnectedAliveDevice,
 } from "../device_preferences.js";
 import {
   renderLabelWithBadges,
@@ -18,19 +19,7 @@ export function createDeviceOptions({
   updateRouteFromSelect,
 }) {
   function findDeviceBySavedIdentity(devices, id, savedName) {
-    const list = Array.isArray(devices) ? devices : [];
-    const deviceId = String(id || "").trim();
-    const deviceName = stripUnavailableSuffix(savedName || "");
-    if (deviceId && deviceName) {
-      return list.find((device) => device.id === deviceId && device.name === deviceName) || null;
-    }
-    if (deviceId) {
-      return list.find((device) => device.id === deviceId) || null;
-    }
-    if (deviceName) {
-      return list.find((device) => device.name === deviceName) || null;
-    }
-    return null;
+    return findConnectedAliveDevice(devices, String(id || "").trim(), stripUnavailableSuffix(savedName || ""));
   }
 
   function deviceOptionLabel(devices, id, fallbackName, kind) {
@@ -165,5 +154,5 @@ export function createDeviceOptions({
     return wrapper;
   }
 
-  return { findDeviceBySavedIdentity, routeWithResolvedNames, buildRouteSelect, getDeviceMappingLabel };
+  return { routeWithResolvedNames, buildRouteSelect, getDeviceMappingLabel };
 }

@@ -1,5 +1,5 @@
 import { t } from "./app/i18n.js";
-import { createReleaseCard } from "./features/updates/release_card.js";
+import { createReleaseCard, rememberSkippedVersion } from "./features/updates/release_card.js";
 
 export function setupUpdateNotificationWindow({
   params = new URLSearchParams(window.location.search),
@@ -38,7 +38,7 @@ export function setupUpdateNotificationWindow({
     onInstall: installUpdate,
     onClose: closeWindow,
     onSkip: () => {
-      rememberSkippedVersion();
+      rememberSkippedVersion(latestVersion);
       closeWindow();
     },
   });
@@ -65,15 +65,6 @@ export function setupUpdateNotificationWindow({
     latestVersion = String(payload.latest_version || payload.latestVersion || latestVersion || "").trim();
     currentVersion = String(payload.current_version || payload.currentVersion || currentVersion || "").trim();
     setRelease(latestVersion, currentVersion);
-  }
-
-  function rememberSkippedVersion() {
-    if (!latestVersion) return;
-    try {
-      localStorage.setItem("updaterSkippedVersion", latestVersion);
-    } catch {
-      // Ignore storage failures; closing still dismisses this prompt.
-    }
   }
 
   async function closeWindow() {

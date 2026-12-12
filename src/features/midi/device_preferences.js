@@ -121,26 +121,19 @@ export function findDeviceMatch(devices, deviceId, deviceName) {
 // and DO NOT fall back to id-only when a saved name is present (can bind to wrong device).
 export function preferredDeviceMatch(devices, deviceId, deviceName) {
   const list = Array.isArray(devices) ? devices : [];
-  const hasId = Boolean(deviceId);
-  const hasName = Boolean(deviceName);
-  const byId = hasId ? list.find((device) => device.id === deviceId) : null;
-  const nameMatches = hasName ? list.filter((device) => device.name === deviceName) : [];
-  const byUniqueName = nameMatches.length === 1 ? nameMatches[0] : null;
-
-  if (hasId && hasName) {
-    const exact = list.find((device) => device.id === deviceId && device.name === deviceName);
-    if (exact) return { match: exact, status: "exact" };
-    if (byUniqueName) return { match: byUniqueName, status: "name" };
-    return { match: null, status: nameMatches.length > 1 ? "ambiguous" : "unavailable" };
+  if (deviceId) {
+    const exact = list.find(device => device.id === deviceId && (!deviceName || device.name === deviceName));
+    if (exact) return { match: exact, status: deviceName ? "exact" : "id" };
   }
-
-  if (byId) return { match: byId, status: "id" };
-  if (byUniqueName) return { match: byUniqueName, status: "name" };
-  return { match: null, status: nameMatches.length > 1 ? "ambiguous" : "unavailable" };
+  const named = deviceName ? list.filter(device => device.name === deviceName) : [];
+  if (named.length === 1) return { match: named[0], status: "name" };
+  return { match: null, status: named.length ? "ambiguous" : "unavailable" };
 }
 
-export function findPreferredDevice(devices, deviceId, deviceName) {
-  return preferredDeviceMatch(devices, deviceId, deviceName).match;
+export function availableMidiRoutes(routes, { inputs, outputs }) {
+  return routes.filter(route => route.enabled !== false
+    && preferredDeviceMatch(inputs, route.inputDeviceId, route.inputDeviceName).match
+    && preferredDeviceMatch(outputs, route.outputDeviceId, route.outputDeviceName).match);
 }
 
 export function findConnectedAliveDevice(devices, expectedId, expectedName) {

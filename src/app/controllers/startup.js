@@ -1,3 +1,5 @@
+import { skippedVersionKey } from "../../features/updates/release_card.js";
+import { applyAppearanceToDocument } from "../appearance.js";
 import { t, initI18n, applyTranslations } from "../i18n.js";
 import { performanceAudit } from "../performance_audit_api.js";
 import { hasMidiPreference } from "../../core/midi_preferences.js";
@@ -5,7 +7,6 @@ import { scheduleRetry } from "../bootstrap.js";
 
 /** startup workflow. */
 export function createStartup({
-  applyGlobalAppearance,
   applyOsdAppearanceAttributes,
   bindSystemAppearanceListener,
   bindTauriApi,
@@ -16,7 +17,6 @@ export function createStartup({
   getSavedMidiDeviceIds,
   hydrateClientPreferences,
   invoke,
-  loadStoredAppearance,
   mainScreen,
   maybePromptMidiDeviceInventoryConsent,
   midiStatus,
@@ -226,9 +226,6 @@ export function createStartup({
       scheduleRetry(() => init(), 200);
       return;
     }
-    await features.settings.bindUpdaterEvents().catch((error) => {
-      diagnosticError("updater_listener_failed", error);
-    });
     diagnosticInfo("setup_listeners_start");
     await setupListeners().catch((error) => {
       diagnosticError("setup_listeners_failed", error);
@@ -241,7 +238,7 @@ export function createStartup({
       diagnosticError("i18n_init_failed", error);
     });
     applyTranslations();
-    applyGlobalAppearance(settingsStore.get().appearance || loadStoredAppearance());
+    applyAppearanceToDocument(settingsStore.get().appearance);
     bindSystemAppearanceListener();
     diagnosticInfo("hydrate_client_preferences_start");
     await hydrateClientPreferences(loadedSettings);
@@ -261,7 +258,7 @@ export function createStartup({
     try {
       const resetSkipOnceKey = "updaterResetSkipOnce";
       if (localStorage.getItem(resetSkipOnceKey) !== "1") {
-        localStorage.removeItem("updaterSkippedVersion");
+        localStorage.removeItem(skippedVersionKey);
         localStorage.setItem(resetSkipOnceKey, "1");
       }
     } catch {
@@ -269,14 +266,13 @@ export function createStartup({
     }
     if (settingsStore.get().autoCheckUpdates !== false) {
       features.settings
-        ?.checkForUpdates?.({ silent: true })
+        ?.checkForUpdates?.()
         .then((info) => {
           if (!info || !info.available) return;
           if (startupState.storageRecoveryNoticeShown) return;
           const latest = String(info.latestVersion || "").trim();
           const current = String(info.currentVersion || "").trim();
           if (!latest) return;
-          const skippedVersionKey = "updaterSkippedVersion";
           try {
             if (localStorage.getItem(skippedVersionKey) === latest) return;
           } catch {

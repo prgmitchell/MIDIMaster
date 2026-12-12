@@ -3,6 +3,7 @@ import {
   normalizeMidiPreference as toClientMidiDevicePreference,
 } from "../../../core/midi_preferences.js";
 import { fromOsdSettings, DEFAULT_OSD_SETTINGS } from "../../../core/osd_settings.js";
+import { createProfileWriteQueue } from "../write_queue.js";
 
 /** profile loading workflow. */
 export function createProfileLoading({
@@ -31,11 +32,14 @@ export function createProfileLoading({
   t,
   setProfileLoadingBusy = () => {},
 }) {
+  // A transition flushes the current profile's writes and may enqueue new ones
+  // during MIDI reconciliation. It needs its own queue to avoid waiting on itself.
+  const transitions = createProfileWriteQueue();
   let pendingOperations = 0;
-  const withBusy = (operation) => async (...args) => {
+  const enqueue = (operation) => async (...args) => {
     if (++pendingOperations === 1) setProfileLoadingBusy(true);
     try {
-      return await operation(...args);
+      return await transitions.run(() => operation(...args));
     } finally {
       if (--pendingOperations === 0) setProfileLoadingBusy(false);
     }
@@ -47,14 +51,18 @@ export function createProfileLoading({
       render = true,
       startPlugins = true,
       syncMidi = true,
+      importedProfile,
+      fromMidi = false,
     } = options && typeof options === "object" ? options : {};
     const n = normalizeProfileName(name);
-    if (!n) return;
+    // Evaluate after earlier switches finish. A quick A → B → A must return to A.
+    if (!n || (fromMidi && n === getActiveProfileName())) return;
     await flushProfileSave();
     // The target state controller captures the checkpoint, so load_profile must skip it.
-    if (options.checkpoint !== false) await targetState.beforeSwitch();
+    await targetState.beforeSwitch();
     let profile;
     try {
+      if (importedProfile) await invoke("save_profile", { profile: importedProfile, activate: false });
       profile = await invoke("load_profile", { name: n, captureCurrent: false });
     } catch (error) {
       targetState.resume();
@@ -107,6 +115,7 @@ export function createProfileLoading({
         midiDevicePreferenceSet: Boolean(profile.midi_device_preference_set || midiPref.configured),
       });
     }
+    if (fromMidi || importedProfile) await refreshProfiles(profile.name);
     return profile;
   }
 
@@ -145,8 +154,9 @@ export function createProfileLoading({
   }
 
   return {
-    loadProfileByName: withBusy(loadProfileByName),
-    deleteProfileByName: withBusy(deleteProfileByName),
-    createProfileByName: withBusy(createProfileByName),
+    loadProfileByName: enqueue(loadProfileByName),
+    deleteProfileByName: enqueue(deleteProfileByName),
+    createProfileByName: enqueue(createProfileByName),
+    flushTransitions: transitions.flush,
   };
 }

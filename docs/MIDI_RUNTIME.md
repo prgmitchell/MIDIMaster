@@ -1,0 +1,48 @@
+# MIDI runtime audit and design
+
+The runtime should give the same result for a turn of an encoder whether the window renders one frame or ten. Rust resolves the control and applies each accepted movement. The window displays the resulting position. A plugin or device can subsequently report its actual state.
+
+## Design priorities
+
+1. Preserve the user's intent under load. A later fader position can replace an earlier position. Five turns of an encoder are five changes. Press and release are separate events.
+2. Give each decision one owner. The editor describes a mapping. The native runtime interprets it and owns its history. Audio devices and plugins own the observed result. The UI can drop intermediate frames without changing the action.
+3. Keep stored profiles and the plugin protocol compatible. The runtime can build indexes from existing profiles on activation. Requiring a profile migration or a coordinated plugin release would add recovery work for users without improving input handling.
+
+## Findings
+
+| User-visible problem | Cause in the previous implementation | Change |
+| --- | --- | --- |
+| Fast turns could move farther down than up. | The queue preserved CC 127 but combined repeated CC 1. Those bytes can mean −1 and +1 on the same encoder. | The active mapping determines which messages require ordering. |
+| A slider could disagree with the audio. | JavaScript decoded relative messages again after animation-frame batching. It also tracked its own starting level and encoder format. | The renderer batches resolved positions. It still receives raw values for live previews. |
+| The first move to zero could do nothing. | A new binding looked like a recent input at zero. The jitter filter could also reject the last step from 1 to 0. | A fresh binding has no input timestamp. Absolute CC endpoints pass the jitter filter. |
+| Short taps could leave lights on. | Debounce could reject the release. Removing and recreating a retry counter could let an old task match a later press. | A held button can release during debounce. The dispatcher owns one replaceable deadline per control. |
+| Disabling output could make an encoder jump in volume. | Polling skipped bindings without hardware output before updating their relative starting level. | The input baseline and mute modifiers update independently of motor and LED output. |
+| Changing profiles or reconnecting one controller could disturb other controls. | Profile loads retained per-control history, while route changes cleared it globally. | Profile activation retires previous input history. Route changes retire affected ports. |
+| Pressing a second profile button during a switch could leave the first profile selected. | A busy flag discarded the second request before the first load finished. | Profile operations run in order and check the current name when each request begins. |
+| An integration button could look momentary in the window but behave as a toggle on the controller. | Separate rules for dispatch, input feedback and lighting gave different precedence to explicit plugin metadata and older OBS conventions. | One native rule classifies each target. The editor and runtime run the same examples in their tests. |
+
+## Ownership and timing
+
+1. [ProfileSnapshot](../src-tauri/src/profile_snapshot.rs) indexes binding IDs, exact controls, unique fallback controls and modifiers. A successful profile write publishes the same immutable snapshot to readers and the input queue. The device callback takes only the queue lock.
+2. [MidiEventQueue](../src-tauri/src/midi_event_queue.rs) retains ordered deltas, button and modifier events. It can replace continuous positions for the same control. The two queues share sequence ordering and remain bounded. Overload can still drop input and is counted in diagnostics.
+3. [The dispatcher](../src-tauri/src/runtime_midi.rs) handles learning, resolves a mapping, filters input and executes actions. The dispatch lock covers each drained batch and changes to control ownership. [Button retries](../src-tauri/src/runtime_midi/button_state.rs) use the same loop and sleep until the next deadline or input. Program Change has no release, so an activity indicator uses a 100 ms pulse.
+4. [Feedback synchronization](../src-tauri/src/feedback/sync.rs) reads audio outside the profile lock and checks the snapshot before updating cached control values. Mute transitions can hold a motor position for 700 ms without changing the encoder's logical baseline.
+5. [The renderer](../src/app/controllers/midi_display.js) uses the optional `mapped` field of `midi_event` for the profile, binding ID, button flag, position and toggle result. Raw-only input can update a preview without moving a mapped slider. A position records accepted input. It does not acknowledge an external device or plugin write.
+6. [Profile loading](../src/features/profiles/controllers/profile_loading.js) serializes selection, creation, deletion and the save-and-load part of import. A transition flushes pending edits, captures current target state, activates a profile and waits for its MIDI routes. This queue is separate from [profile writes](../src/features/profiles/write_queue.js) because a transition may itself need to write a routing change.
+7. [Integration targets](../src-tauri/src/model/target_types.rs) declare momentary or stateful button behavior through `action_kind`. Legacy OBS targets can infer it from the action. This controls which edges the host forwards and how it interprets feedback. Plugins implement their own actions.
+
+## Verification
+
+Run `cargo test --manifest-path src-tauri/Cargo.toml --lib --locked` for input filtering, encoder formats, route migration, queue ordering and retry cancellation. Run `npm test` on Windows for the real Tauri and WebView2 workflows.
+
+The encoder scenario starts a simulated endpoint at 50% with hardware feedback off. MIDI values 1, 2, 3, 4 and 5 represent fifteen positive steps. The test checks five applied actions, no combined deltas, 80% endpoint volume and an 80% slider.
+
+The profile scenario sends two consecutive switch requests through Tauri and checks the displayed sequence and the final native profile. Both suites read the [same integration examples](../src-tauri/tests/fixtures/integration-buttons.json) to check protocol values, hardware light behavior and window visuals.
+
+For hardware validation, connect two surfaces, hold an activity button on one, reconnect the other and release the button. Verify that the first LED stops refreshing and the other surface receives its own feedback. Repeat with a separate indicator, a latched mute button and a motorized fader. Check the volume against the actual device or plugin after an external change.
+
+## Remaining design work
+
+- Profile operations span the renderer's write queue, native profile commands and target checkpoints. A profile revision on writes and asynchronous observations would distinguish two loads of the same name. Test an old plugin callback arriving during a reload before changing that contract.
+- Native actions and hardware retries run on the same dispatcher. A slow integration or audio call can delay later input. Measure queue delay with live controllers before introducing more workers. Any split must preserve ordering for actions that affect the same target.
+- Extend the shared button examples to mixed plugin and local targets, then check import and edit round trips. The editor and Rust still describe mapping completeness separately. A useful acceptance test is that every mapping the editor marks complete survives a save and reload with the same behavior.

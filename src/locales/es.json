@@ -534,6 +534,7 @@
   "settings.cannotUndo": "Esta acción no se puede deshacer.",
   "settings.resetAppDataDescription": "Los perfiles, enlaces, selecciones de dispositivos y ajustes de aplicaciones guardados serán restaurados a defectos.",
   "settings.resetAppDataConfirmMessage": "Esto restaurará perfiles, encuadernaciones, selecciones de dispositivos y ajustes de aplicaciones guardados a defectos. Esta acción no se puede deshacer.",
+  "settings.resetFailed": "No se completó el restablecimiento. Es posible que algunos datos ya hayan cambiado.\n\n{message}",
   "settings.midiDeviceInventory": "Inventario de dispositivos MIDI",
   "settings.midiDeviceInventoryDescription": "When enabled, shares app version, privacy notice version, MIDI input/output names, local MIDI port IDs, selected routes, and counts.",
   "settings.midiDeviceInventoryToggle": "Share inventory",

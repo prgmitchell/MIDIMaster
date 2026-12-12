@@ -1,6 +1,17 @@
 import { applyTranslations, getLocale, t } from "../../app/i18n.js";
 import { loadRelease, releaseUrl, renderReleaseNotes, versionNumber } from "./release_notes.js";
 
+export const skippedVersionKey = "updaterSkippedVersion";
+
+export function rememberSkippedVersion(version) {
+  if (!version) return;
+  try {
+    localStorage.setItem(skippedVersionKey, version);
+  } catch {
+    // The prompt must still close if storage is unavailable.
+  }
+}
+
 export function createReleaseCard({ invoke, onClose, onSkip, onInstall }) {
   const card = document.createElement("article");
   card.className = "release-card";

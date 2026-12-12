@@ -534,6 +534,7 @@
   "settings.cannotUndo": "이 동작은 undone일 수 없습니다.",
   "settings.resetAppDataDescription": "프로파일, 바인딩, 장치 선택 및 저장된 앱 설정은 기본적으로 복원됩니다.",
   "settings.resetAppDataConfirmMessage": "이것은 프로파일, 바인딩, 장치 선택 및 기본으로 저장된 앱 설정을 복원합니다. 이 동작은 undone일 수 없습니다.",
+  "settings.resetFailed": "초기화가 완료되지 않았습니다. 일부 데이터가 이미 변경되었을 수 있습니다.\n\n{message}",
   "settings.midiDeviceInventory": "MIDI ?? ????",
   "settings.midiDeviceInventoryDescription": "When enabled, shares app version, privacy notice version, MIDI input/output names, local MIDI port IDs, selected routes, and counts.",
   "settings.midiDeviceInventoryToggle": "Share inventory",

@@ -7,9 +7,9 @@ import {
 } from "../../../core/binding_model.js";
 import {
   defaultMacroActionStep,
+  normalizeMacroName,
   defaultMacroWaitStep,
   defaultMacroParallelStep,
-  prepareMacroDraftBinding,
   normalizeMacroDraftSteps,
   clearMacroActionStep,
 } from "../macro_draft.js";
@@ -23,183 +23,41 @@ import {
 /** macro config workflow. */
 export function createMacroConfig({
   lifetime,
-  createBindingConfigButton,
   elements,
   getConfigBinding,
-  macroPathForFirstStep,
   macroState,
   normalizeMacroSelectedPath,
   renderConfigModal,
   renderConfigPreview,
   renderMacroEditor,
-  t,
-  wireMacroButton,
 }) {
-  function wireMacroConfigControls() {
-    wireMacroButton(elements.bindingConfigBack, (event) => {
+  function bindMacroControls() {
+    lifetime.listen(elements.bindingConfigMacroName, "input", (event) => {
+      const binding = getConfigBinding();
+      if (binding?.action !== "Macro") return;
+      binding.macro_name = normalizeMacroName(event.target.value);
+      renderConfigPreview();
+    });
+    lifetime.listen(elements.bindingConfigBack, "click", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      closeMacroConfigPage();
+      macroState.pageOpen = false;
+      macroState.selectedPath = null;
+      renderConfigModal();
     });
-    wireMacroButton(elements.bindingConfigMacroAddAction, () => {
-      updateMacroDraft(
-        (steps) => {
+    for (const [button, createStep] of [
+      [elements.bindingConfigMacroAddAction, defaultMacroActionStep],
+      [elements.bindingConfigMacroAddWait, defaultMacroWaitStep],
+      [elements.bindingConfigMacroAddParallel, defaultMacroParallelStep],
+    ]) {
+      lifetime.listen(button, "click", () => {
+        updateMacroDraft((steps) => {
           if (steps.length >= MACRO_MAX_TOP_LEVEL_STEPS) return;
-          steps.push(defaultMacroActionStep());
+          steps.push(createStep());
           macroState.selectedPath = { type: "top", index: steps.length - 1 };
-        },
-        { scrollSelected: true },
-      );
-    });
-    wireMacroButton(elements.bindingConfigMacroAddWait, () => {
-      updateMacroDraft(
-        (steps) => {
-          if (steps.length >= MACRO_MAX_TOP_LEVEL_STEPS) return;
-          steps.push(defaultMacroWaitStep());
-          macroState.selectedPath = { type: "top", index: steps.length - 1 };
-        },
-        { scrollSelected: true },
-      );
-    });
-    wireMacroButton(elements.bindingConfigMacroAddParallel, () => {
-      updateMacroDraft(
-        (steps) => {
-          if (steps.length >= MACRO_MAX_TOP_LEVEL_STEPS) return;
-          steps.push(defaultMacroParallelStep());
-          macroState.selectedPath = { type: "top", index: steps.length - 1 };
-        },
-        { scrollSelected: true },
-      );
-    });
-    wireMacroButton(elements.bindingConfigMacroEdit, (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      openMacroConfigPage();
-    });
-  }
-
-  function ensureMacroConfigDom() {
-    const panel = elements.bindingConfigPanel;
-    const main = panel?.querySelector?.(".binding-config-main-column");
-    const header = panel?.querySelector?.(".target-panel-header");
-
-    if (panel) {
-      elements.bindingConfigBack ||= panel.querySelector("#binding-config-back");
-      elements.bindingConfigMacroSummarySection ||= panel.querySelector(
-        "#binding-config-macro-summary-section",
-      );
-      elements.bindingConfigMacroSummary ||= panel.querySelector("#binding-config-macro-summary");
-      elements.bindingConfigMacroEdit ||= panel.querySelector("#binding-config-macro-edit");
-      elements.bindingConfigMacroSection ||= panel.querySelector("#binding-config-macro-section");
-      elements.bindingConfigMacroList ||= panel.querySelector("#binding-config-macro-list");
-      elements.bindingConfigMacroAddAction ||= panel.querySelector("#binding-config-macro-add-action");
-      elements.bindingConfigMacroAddWait ||= panel.querySelector("#binding-config-macro-add-wait");
-      elements.bindingConfigMacroAddParallel ||= panel.querySelector("#binding-config-macro-add-parallel");
+        }, { scrollSelected: true });
+      });
     }
-
-    if (!elements.bindingConfigBack && header) {
-      const back = document.createElement("button");
-      back.id = "binding-config-back";
-      back.type = "button";
-      back.className = "target-panel-back binding-config-back hidden";
-      back.setAttribute("aria-label", t("common.back"));
-      back.dataset.i18nAriaLabel = "common.back";
-      back.innerHTML =
-        '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 6l-6 6 6 6" /></svg>';
-      header.insertBefore(back, elements.bindingConfigTitle || header.firstChild);
-      elements.bindingConfigBack = back;
-    }
-
-    if (main && !elements.bindingConfigMacroSummarySection) {
-      const summarySection = document.createElement("section");
-      summarySection.id = "binding-config-macro-summary-section";
-      summarySection.className = "binding-config-section binding-config-section--macro-summary hidden";
-
-      const titleRow = document.createElement("div");
-      titleRow.className = "binding-config-title-row";
-      const title = document.createElement("span");
-      title.className = "binding-config-title";
-      title.textContent = t("macro.title");
-      title.dataset.i18n = "macro.title";
-      const actions = document.createElement("div");
-      actions.className = "binding-config-title-actions";
-      const edit = createBindingConfigButton("binding-config-macro-edit", t("macro.edit"), "primary");
-      edit.dataset.i18n = "macro.edit";
-      actions.appendChild(edit);
-      titleRow.appendChild(title);
-      titleRow.appendChild(actions);
-
-      const summary = document.createElement("div");
-      summary.id = "binding-config-macro-summary";
-      summary.className = "binding-config-macro-summary";
-      summarySection.appendChild(titleRow);
-      summarySection.appendChild(summary);
-
-      main.insertBefore(summarySection, elements.bindingConfigCurveSection || null);
-      elements.bindingConfigMacroSummarySection = summarySection;
-      elements.bindingConfigMacroSummary = summary;
-      elements.bindingConfigMacroEdit = edit;
-    }
-
-    if (main && !elements.bindingConfigMacroSection) {
-      const macroSection = document.createElement("section");
-      macroSection.id = "binding-config-macro-section";
-      macroSection.className = "binding-config-section binding-config-section--macro hidden";
-
-      const titleRow = document.createElement("div");
-      titleRow.className = "binding-config-title-row";
-      const title = document.createElement("span");
-      title.className = "binding-config-title";
-      title.textContent = t("macro.title");
-      title.dataset.i18n = "macro.title";
-      const actions = document.createElement("div");
-      actions.className = "binding-config-title-actions";
-      const addAction = createBindingConfigButton("binding-config-macro-add-action", t("macro.step.action"));
-      const addWait = createBindingConfigButton("binding-config-macro-add-wait", t("macro.step.wait"));
-      const addParallel = createBindingConfigButton(
-        "binding-config-macro-add-parallel",
-        t("macro.step.parallelGroup"),
-      );
-      addAction.dataset.i18n = "macro.step.action";
-      addWait.dataset.i18n = "macro.step.wait";
-      addParallel.dataset.i18n = "macro.step.parallelGroup";
-      actions.appendChild(addAction);
-      actions.appendChild(addWait);
-      actions.appendChild(addParallel);
-      titleRow.appendChild(title);
-      titleRow.appendChild(actions);
-
-      const list = document.createElement("div");
-      list.id = "binding-config-macro-list";
-      list.className = "binding-config-macro-list";
-      macroSection.appendChild(titleRow);
-      macroSection.appendChild(list);
-
-      main.insertBefore(macroSection, elements.bindingConfigCurveSection || null);
-      elements.bindingConfigMacroSection = macroSection;
-      elements.bindingConfigMacroList = list;
-      elements.bindingConfigMacroAddAction = addAction;
-      elements.bindingConfigMacroAddWait = addWait;
-      elements.bindingConfigMacroAddParallel = addParallel;
-    }
-
-    wireMacroConfigControls();
-  }
-
-  function openMacroConfigPage() {
-    const binding = getConfigBinding();
-    if (!binding || binding.action !== "Macro") return;
-    ensureMacroConfigDom();
-    prepareMacroDraftBinding(binding, { preservePlaceholders: true });
-    normalizeMacroSelectedPath(binding, macroState.selectedPath || macroPathForFirstStep(binding));
-    macroState.pageOpen = true;
-    renderConfigModal();
-  }
-
-  function closeMacroConfigPage() {
-    macroState.pageOpen = false;
-    macroState.selectedPath = null;
-    renderConfigModal();
   }
 
   function updateMacroDraft(mutator, options = {}) {
@@ -323,26 +181,14 @@ export function createMacroConfig({
   function buildMacroStateSelect(step, onChange) {
     const select = document.createElement("select");
     select.className = "binding-config-macro-select";
-    const isMute = step.action === "ToggleMute";
-    const options = isMute
-      ? [
-          ["Toggle", "Toggle"],
-          ["Mute", "Mute"],
-          ["Unmute", "Unmute"],
-        ]
-      : [
-          ["Toggle", "Toggle"],
-          ["On", "On"],
-          ["Off", "Off"],
-        ];
-    options.forEach(([value, label]) => {
+    const options = step.action === "ToggleMute" ? ["Toggle", "Mute", "Unmute"] : ["Toggle", "On", "Off"];
+    for (const value of options) {
       const option = document.createElement("option");
-      option.value = value;
-      option.textContent = label;
+      option.textContent = value;
       select.appendChild(option);
-    });
-    select.value = options.some(([value]) => value === step.state) ? step.state : "Toggle";
-    lifetime.listen(select, "change", () => {
+    }
+    select.value = options.includes(step.state) ? step.state : "Toggle";
+    select.addEventListener("change", () => {
       step.state = select.value;
       onChange({ rerender: false });
     });
@@ -350,7 +196,7 @@ export function createMacroConfig({
   }
 
   return {
-    ensureMacroConfigDom,
+    bindMacroControls,
     updateMacroDraft,
     commitMacroDraftEdit,
     setMacroActionTargetFromTargetSelect,

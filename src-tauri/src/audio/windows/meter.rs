@@ -109,13 +109,7 @@ impl WindowsMeter {
                     continue;
                 }
                 let _ = visit_audio_sessions::<()>(&device, |control, volume, pid| {
-                    let base_id =
-                        session_identifier(control, pid).unwrap_or_else(|| format!("pid:{pid}"));
-                    let session_id = if default_id.as_ref() == Some(&id) {
-                        base_id
-                    } else {
-                        format!("{id}|{base_id}")
-                    };
+                    let session_id = session_address(control, pid, &id, default_id.as_deref());
                     let session_targets: Vec<_> = targets
                         .iter()
                         .filter(|target| match target {

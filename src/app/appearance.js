@@ -268,37 +268,7 @@ export function applyAppearanceToDocument(appearance, options = {}) {
   return resolved;
 }
 
-export function makeCustomThemeFromAppearance(appearance, options = {}) {
-  const resolved = resolveAppearance(appearance, options);
-  const { activeThemeId, customThemes: existing, ...style } = resolved.settings;
-  const baseName = normalizeName(options.name, "Custom Theme");
-  let name = baseName;
-  let suffix = 1;
-  const existingNames = new Set(existing.map((theme) => theme.name.toLowerCase()));
-  while (existingNames.has(name.toLowerCase())) {
-    suffix += 1;
-    name = `${baseName} ${suffix}`;
-  }
-  const idBase = normalizeId(name, "custom-theme");
-  let id = idBase;
-  let idSuffix = 1;
-  const existingIds = new Set([...Object.keys(BUILT_IN_PRESETS), ...existing.map((theme) => theme.id)]);
-  while (existingIds.has(id)) {
-    idSuffix += 1;
-    id = `${idBase}-${idSuffix}`;
-  }
-  return {
-    id,
-    name,
-    scheme: resolved.scheme,
-    basePresetId: BUILT_IN_PRESETS[activeThemeId]?.base || resolved.scheme,
-    ...style,
-    accentColor: resolved.accentColor,
-    tokens: {},
-  };
-}
-
-export function applyAppearancePatch(appearance, patch, options = {}) {
+export function applyAppearancePatch(appearance, patch) {
   const settings = normalizeAppearanceSettings(appearance);
   const next = normalizeAppearanceSettings({ ...settings, ...(patch || {}) });
   const { activeThemeId, customThemes, ...style } = next;

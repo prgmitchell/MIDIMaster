@@ -113,7 +113,6 @@ export function createBindingDomIndex() {
     register,
     get,
     values,
-    volumeEntries: () => volumes().entries,
     volumeEntry: (bindingId) => volumes().byId.get(key(bindingId)) || null,
     matchVolumeTargets,
     clear,

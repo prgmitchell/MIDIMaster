@@ -1,8 +1,9 @@
 use crate::bindings::BindingKey;
-use crate::model::{self, MidiEvent, Profile};
+use crate::model::{self, FaderModifierKind, MidiEvent};
+use crate::profile_snapshot::ProfileSnapshot;
 use crate::{app_state::focused_application_name, AppState};
 use crate::{binding_actions, feedback, run_logger};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use tauri::{AppHandle, Emitter};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,30 +61,18 @@ fn apply_assign_transition(
 }
 
 pub(super) fn handle_aux_or_unmatched(
+    dispatch: &mut super::MidiDispatch,
     state: &AppState,
     app: &AppHandle,
-    profile: &Profile,
+    profile: &ProfileSnapshot,
     key: &BindingKey,
     event: &MidiEvent,
 ) -> Result<(), String> {
-    let aux_match = profile.bindings.iter().find_map(|candidate| {
-        for (kind, mapping, mode) in candidate.modifier_controls() {
-            if AppState::binding_matches_aux(mapping, event) {
-                let role = match kind {
-                    model::FaderModifierKind::Mute => "mute",
-                    model::FaderModifierKind::Solo => "solo",
-                    model::FaderModifierKind::Assign => "assign",
-                };
-                return Some((candidate.clone(), role, mapping.clone(), mode.clone()));
-            }
-        }
-        None
-    });
-
-    if let Some((owner, role, aux_mapping, assign_mode)) = aux_match {
-        if role == "solo" {
+    if let Some((owner, role, aux_mapping, assign_mode)) = profile.find_modifier(key) {
+        dispatch.cancel_light(key);
+        if role == FaderModifierKind::Solo {
             if event.value == 0 {
-                state.solo.send_feedback(state, &owner);
+                state.solo.send_feedback(state, owner);
             }
             let _ = app.emit("binding_solo_input", serde_json::json!({
                 "binding_id": owner.id, "value": event.value,
@@ -94,13 +83,13 @@ pub(super) fn handle_aux_or_unmatched(
         }
         let mut targets = owner.normalized_targets();
         targets.retain(|t| *t != model::BindingTarget::Unset);
-        if role == "mute" && targets.is_empty() {
+        if role == FaderModifierKind::Mute && targets.is_empty() {
             return Ok(());
         }
-        if role == "mute" && !state.binding_has_available_target(&owner) {
+        if role == FaderModifierKind::Mute && !state.binding_has_available_target(owner) {
             feedback::send_feedback_to_control(
                 state,
-                &crate::bindings::BindingKey::from_aux(&aux_mapping),
+                &crate::bindings::BindingKey::from_aux(aux_mapping),
                 feedback::FeedbackSendOptions {
                     value: 0.0,
                     silent: false,
@@ -112,48 +101,24 @@ pub(super) fn handle_aux_or_unmatched(
         }
 
         if event.value == 0
-            && (role != "mute" || aux_mapping.mute_behavior == model::MuteBehavior::ToggleOnPress)
+            && (role != FaderModifierKind::Mute
+                || aux_mapping.mute_behavior == model::MuteBehavior::ToggleOnPress)
         {
-            if role == "mute" {
-                let fallback_muted = state
-                    .feedback_values
-                    .lock()
-                    .ok()
-                    .and_then(|feedback| feedback.get(key).cloned())
-                    .map(|v| v > 0.5)
-                    .unwrap_or(false);
-                let muted_now = targets
-                    .first()
-                    .and_then(|target| state.current_target_mute_state(target))
-                    .unwrap_or(fallback_muted);
-                let midi_arc = state.midi.clone();
-                let control = BindingKey::from_aux(&aux_mapping);
-                tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(Duration::from_millis(20)).await;
-                    if let Ok(mut midi) = midi_arc.lock() {
-                        let _ = midi.with_forced_feedback(true, |midi| {
-                            midi.send_feedback(&control, if muted_now { 1.0 } else { 0.0 })
-                        });
-                    }
-                });
-            } else if role == "assign" {
-                let current_owner = state
-                    .active_binding(&owner.id)
-                    .ok()
-                    .flatten()
-                    .unwrap_or_else(|| owner.clone());
+            if role == FaderModifierKind::Mute {
+                dispatch.restore_latch(key, Some(current_mute(state, key, &targets)));
+            } else if role == FaderModifierKind::Assign {
                 feedback::send_assign_button_feedback(
                     state,
-                    &current_owner,
+                    owner,
                     true,
-                    &format!("assign_release:{}", current_owner.id),
+                    &format!("assign_release:{}", owner.id),
                 );
             }
             return Ok(());
         }
 
-        if role == "assign" {
-            let transition = resolve_assign_transition(&assign_mode, !targets.is_empty());
+        if role == FaderModifierKind::Assign {
+            let transition = resolve_assign_transition(assign_mode, !targets.is_empty());
             let new_target = if transition == AssignTransition::ClearTargets {
                 None
             } else {
@@ -231,12 +196,11 @@ pub(super) fn handle_aux_or_unmatched(
                         .profile_store
                         .save_configuration(updated_profile.clone())
                         .map_err(|err| err.to_string())?;
-                    *guard = Some(AppState::profile_snapshot(updated_profile.clone()));
-                    state.sync_feedback_values(&updated_profile);
-                    state.send_idle_button_light_feedback_values(&updated_profile);
+                    let snapshot = state.publish_profile(&mut guard, updated_profile);
+                    drop(guard);
+                    state.refresh_feedback(&snapshot, false);
                 }
             }
-            drop(guard);
 
             if let Some(updated_targets) = updated_targets {
                 #[cfg(feature = "perf-audit")]
@@ -253,49 +217,18 @@ pub(super) fn handle_aux_or_unmatched(
             return Ok(());
         }
 
-        let fallback_muted = state
-            .feedback_values
-            .lock()
-            .ok()
-            .and_then(|feedback| feedback.get(key).cloned())
-            .map(|v| v > 0.5)
-            .unwrap_or(false);
-        let current_muted = targets
-            .first()
-            .and_then(|target| state.current_target_mute_state(target))
-            .unwrap_or(fallback_muted);
-        let previous_input_active =
-            if aux_mapping.mute_behavior == model::MuteBehavior::SetFromValue {
-                state
-                    .last_mute_input_active
-                    .lock()
-                    .ok()
-                    .and_then(|inputs| inputs.get(key).copied())
-            } else {
-                None
-            };
-        let Some(next_muted) = AppState::resolve_target_mute_state(
-            event.value,
-            current_muted,
-            aux_mapping.mute_behavior.clone(),
-            previous_input_active,
+        let Some(next_muted) = dispatch.toggle(
+            key,
+            &aux_mapping.mute_behavior,
+            event.value > 0,
+            current_mute(state, key, &targets),
         ) else {
-            if aux_mapping.mute_behavior == model::MuteBehavior::SetFromValue {
-                if let Ok(mut inputs) = state.last_mute_input_active.lock() {
-                    inputs.insert(key.clone(), event.value > 0);
-                }
-            }
             return Ok(());
         };
-        if aux_mapping.mute_behavior == model::MuteBehavior::SetFromValue {
-            if let Ok(mut inputs) = state.last_mute_input_active.lock() {
-                inputs.insert(key.clone(), event.value > 0);
-            }
-        }
         let outcome = binding_actions::execute_target_action(
             app,
             state,
-            &owner,
+            owner,
             &model::BindingAction::ToggleMute,
             if next_muted { 1.0 } else { 0.0 },
             binding_actions::ActionExecutionContext::local("bindings"),
@@ -324,7 +257,7 @@ pub(super) fn handle_aux_or_unmatched(
             );
         }
         state.set_binding_action_value(
-            &BindingKey::from_binding(&owner),
+            &BindingKey::from_binding(owner),
             if next_muted { 1.0 } else { 0.0 },
         );
 
@@ -343,7 +276,7 @@ pub(super) fn handle_aux_or_unmatched(
         super::actions::emit_mute_updates(
             state,
             app,
-            &owner,
+            owner,
             &outcome.applied_target_indices,
             next_muted,
         );
@@ -359,4 +292,16 @@ pub(super) fn handle_aux_or_unmatched(
         ),
     );
     Ok(())
+}
+
+fn current_mute(state: &AppState, key: &BindingKey, targets: &[model::BindingTarget]) -> bool {
+    targets
+        .first()
+        .and_then(|target| state.current_target_mute_state(target))
+        .unwrap_or_else(|| {
+            state
+                .feedback_values
+                .lock()
+                .is_ok_and(|feedback| feedback.get(key).is_some_and(|v| *v > 0.5))
+        })
 }

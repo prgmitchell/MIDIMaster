@@ -142,12 +142,13 @@ export function createProfilesFeature(services) {
     importProfileFromFile: (...args) => transfers.importProfileFromFile(...args),
   });
   const transfers = createImportExport({
-    ...profile, ...persistence, buildImportedProfileName, refreshProfiles, loadProfileByName: loading.loadProfileByName,
+    ...profile, ...persistence, buildImportedProfileName, loadProfileByName: loading.loadProfileByName,
   });
 
   return {
     dispose: async () => {
       lifetime.dispose();
+      await loading.flushTransitions();
       await persistence.flushProfileSave();
       await targetState.dispose();
     },

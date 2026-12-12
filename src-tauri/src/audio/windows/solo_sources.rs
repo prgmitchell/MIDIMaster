@@ -32,11 +32,9 @@ pub(super) fn list_sources() -> Result<Vec<SoloAudioSource>> {
             None
         };
         visit_audio_sessions::<()>(&device, |control, simple, process_id| {
-            let base_id = session_identifier(control, process_id)
-                .unwrap_or_else(|| format!("pid:{process_id}"));
             // Qualify even the default endpoint: changing the Windows default
             // while Solo is active must not change the restoration address.
-            let id = format!("{device_id}|{base_id}");
+            let id = session_address(control, process_id, &device_id, None);
             let session = session_info_from_control(
                 control,
                 simple,

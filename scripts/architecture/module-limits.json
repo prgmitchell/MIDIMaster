@@ -5,17 +5,9 @@
       "maxLines": 995,
       "reason": "Composition root explicitly wires existing feature contracts and cross-feature callbacks. Seven audit lines record completion of profile MIDI synchronization, including its pending save. State and workflows are separate modules. Avoid hiding this wiring in a generic service locator; new business rules belong in the owning controller. MIDI reconciliation wiring also coordinates profile saves and editor activity without moving workflow logic into the composition root."
     },
-    "src-tauri/src/app_state.rs": {
-      "maxLines": 856,
-      "reason": "Existing application state owns shared locks and coordinated runtime state. Keep synchronization ownership visible in one place; domain operations belong in binding/settings services and MIDI modules. The MIDI dispatch gate and initialization keep queued events on the same side of an atomic route/profile transition."
-    },
     "src-tauri/src/audio/windows.rs": {
       "maxLines": 1099,
       "reason": "Existing Windows audio backend owns COM interfaces and audio-session locking. Process identity, package metadata and icon extraction have separate modules; the COM owner remains together to preserve apartment and lifetime boundaries."
-    },
-    "src-tauri/src/commands/midi.rs": {
-      "maxLines": 868,
-      "reason": "Existing MIDI route commands preserve preflight, transaction, rollback and disconnect ordering. Connection management and feedback transport are separate midi modules; route transaction extraction needs its own installed-device validation."
     },
     "src-tauri/src/commands/virtual_audio.rs": {
       "maxLines": 656,

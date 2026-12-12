@@ -70,6 +70,8 @@ const browser = spawn(
   [
     "--headless",
     "--disable-gpu",
+    // Repaint full tiles so differently timed DOM mounts use the same edge antialiasing.
+    "--disable-partial-raster",
     "--disable-extensions",
     "--disable-background-networking",
     "--disable-component-update",

@@ -319,7 +319,7 @@ fn append_integration_volume_target(
     {
         let button_kind = midi_input
             .filter(|_| binding.is_button_binding())
-            .and_then(|_| integration_volume_button_action_kind(integration_id, kind, data));
+            .and_then(|_| target.integration_button_kind());
         if button_kind.is_some() {
             outcome.integration_button_feedback_owned = true;
             if midi_input.and_then(|input| input.button_event).is_none() {
@@ -345,8 +345,7 @@ fn append_integration_volume_target(
         });
         if let Some(input) = midi_input {
             grouped_target["button_event"] = serde_json::json!(button_kind.and(input.button_event));
-            grouped_target["button_action_kind"] =
-                serde_json::json!(button_kind.map(IntegrationButtonActionKind::as_str));
+            grouped_target["button_action_kind"] = serde_json::json!(button_kind);
             grouped_target["button_input_active"] = serde_json::json!(input.active);
         }
         integration_volume_batches
