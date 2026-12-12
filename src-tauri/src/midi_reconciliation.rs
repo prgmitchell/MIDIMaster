@@ -28,6 +28,23 @@ pub(crate) fn same_connection(left: &MidiDeviceRoute, right: &MidiDeviceRoute) -
         && compatible(&left.output_device_name, &right.output_device_name)
 }
 
+/// A plugin may publish its only initial sample before the MIDI port opens.
+/// Keep it while waiting for that same route, never across a reassignment.
+pub(crate) fn opening_existing_assignment(
+    input: &str,
+    saved: &[MidiDeviceRoute],
+    desired: &[MidiDeviceRoute],
+) -> bool {
+    desired.iter().any(|next| {
+        next.enabled
+            && next.input_id() == Some(input)
+            && (saved.is_empty()
+                || saved
+                    .iter()
+                    .any(|old| old.enabled && same_connection(old, next)))
+    })
+}
+
 fn source_index(saved: &[MidiDeviceRoute], next: &MidiDeviceRoute) -> Option<usize> {
     let matches = saved
         .iter()

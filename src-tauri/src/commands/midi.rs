@@ -1,4 +1,6 @@
-use crate::midi_reconciliation::{reconciled_profile, safe_routes, same_connection};
+use crate::midi_reconciliation::{
+    opening_existing_assignment, reconciled_profile, safe_routes, same_connection,
+};
 use crate::run_logger;
 use crate::{
     midi::MidiConnectionHealth,
@@ -223,8 +225,16 @@ pub fn start_midi_device_routes(
         })
         .filter_map(|r| r.input_id().map(str::to_string))
         .collect::<std::collections::HashSet<_>>();
+    let mut retired = std::collections::HashSet::new();
     for id in &affected {
-        midi.stop_route(id);
+        // A first open has no old events to discard. Preserve early plugin
+        // feedback and input arriving from the newly opened handle.
+        if midi.stop_route(id).is_some()
+            || force.unwrap_or(false)
+            || !opening_existing_assignment(id, &saved, &desired)
+        {
+            retired.insert(id.as_str());
+        }
     }
     midi.allow_single_route_fallback = original
         .as_ref()
@@ -303,8 +313,10 @@ pub fn start_midi_device_routes(
     let snapshot = profile_guard.clone();
     drop(midi);
     drop(profile_guard);
-    if !affected.is_empty() {
-        state.forget_controls(&mut dispatch, |key| affected.contains(&key.device_id));
+    if !retired.is_empty() {
+        state.forget_controls(&mut dispatch, |key| {
+            retired.contains(key.device_id.as_str())
+        });
     }
     if let Some(profile) = snapshot.as_ref().filter(|_| connections_changed) {
         state.refresh_feedback(profile, false);

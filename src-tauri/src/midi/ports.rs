@@ -1,6 +1,7 @@
+use super::driver::{MidiInput, MidiInputPort, MidiOutput, MidiOutputPort};
 use crate::{model::DeviceInfo, run_logger};
 use anyhow::{anyhow, Result};
-use midir::{MidiIO, MidiInput, MidiInputPort, MidiOutput, MidiOutputPort};
+use midir::MidiIO;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
     Mutex, OnceLock,

@@ -1,5 +1,5 @@
 use super::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 struct OutputValue {
     input: String,
@@ -11,9 +11,34 @@ struct OutputValue {
 /// One current value per physical address. A reconnect invalidates delivery
 /// without losing the latest desired state, including auxiliary indicators.
 #[derive(Default)]
-pub(super) struct OutputFeedback(BTreeMap<(u8, u8), OutputValue>);
+pub(super) struct OutputFeedback {
+    values: BTreeMap<(u8, u8), OutputValue>,
+    startup_replays: VecDeque<Instant>,
+}
 
 impl OutputFeedback {
+    pub(super) fn connected(&mut self, now: Instant) {
+        // A port can accept writes before its controller (or network peer) is
+        // listening. Retry only after a real open, using the current values.
+        self.invalidate(None);
+        self.startup_replays = [2, 10, 30]
+            .map(|secs| now + Duration::from_secs(secs))
+            .into();
+    }
+
+    fn replay_if_due(&mut self, now: Instant) -> bool {
+        // A delayed poll or a resume from sleep needs just one replay.
+        let mut due = false;
+        while self.startup_replays.front().is_some_and(|at| *at <= now) {
+            self.startup_replays.pop_front();
+            due = true;
+        }
+        if due {
+            self.invalidate(None);
+        }
+        due
+    }
+
     pub(super) fn stage(
         &mut self,
         input: &str,
@@ -30,7 +55,7 @@ impl OutputFeedback {
                 _ => bytes[1],
             };
             let entry = self
-                .0
+                .values
                 .entry((status, address))
                 .or_insert_with(|| OutputValue {
                     input: input.to_owned(),
@@ -53,7 +78,7 @@ impl OutputFeedback {
     }
 
     pub(super) fn invalidate(&mut self, input: Option<&str>) {
-        for entry in self.0.values_mut() {
+        for entry in self.values.values_mut() {
             if input.is_none_or(|input| input == entry.input) {
                 entry.pending |= !entry.retire;
             }
@@ -61,18 +86,18 @@ impl OutputFeedback {
     }
 
     fn retire_profile(&mut self) {
-        self.0.retain(|_, value| {
+        self.values.retain(|_, value| {
             value.retire = true;
             value.pending
         });
     }
 
     pub(super) fn forget_input(&mut self, input: &str) {
-        self.0.retain(|_, value| value.input != input);
+        self.values.retain(|_, value| value.input != input);
     }
 
     fn pending(&self) -> bool {
-        self.0.values().any(|v| v.pending)
+        self.values.values().any(|v| v.pending)
     }
 
     pub(super) fn flush<E>(
@@ -80,11 +105,12 @@ impl OutputFeedback {
         mut send: impl FnMut(&[u8]) -> Result<(), E>,
     ) -> Result<(), E> {
         // Ordered CC addresses also write the X-Touch ring mode before its value.
-        for value in self.0.values_mut().filter(|v| v.pending) {
+        for value in self.values.values_mut().filter(|v| v.pending) {
             send(&value.bytes)?;
             value.pending = false;
         }
-        self.0.retain(|_, value| !value.retire || value.pending);
+        self.values
+            .retain(|_, value| !value.retire || value.pending);
         Ok(())
     }
 }
@@ -136,7 +162,7 @@ impl MidiManager {
     pub(crate) fn clear_feedback_history(&mut self) {
         self.feedback_revision = self.feedback_revision.wrapping_add(1);
         for output in self.output_routes.values_mut() {
-            output.feedback = OutputFeedback::default();
+            output.feedback.values.clear();
         }
     }
 
@@ -150,6 +176,7 @@ impl MidiManager {
     }
 
     pub(crate) fn refresh_pending_feedback(&mut self, periodic: bool) {
+        let now = Instant::now();
         for route in self.input_routes.values() {
             let reset = route.resync_requested.swap(false, Ordering::AcqRel);
             if reset || (periodic && route.periodic_feedback) {
@@ -158,14 +185,37 @@ impl MidiManager {
                     output
                         .feedback
                         .invalidate((!reset).then_some(route.input_device_id.as_str()));
+                    if reset {
+                        run_logger::info(
+                            "midi",
+                            "feedback_resync",
+                            &format!(
+                                "input_device_id={} output_device_id={} cached_messages={}",
+                                route.input_device_id,
+                                route.output_device_id,
+                                output.feedback.values.len()
+                            ),
+                        );
+                    }
                 }
             }
         }
         let pending: Vec<_> = self
             .output_routes
-            .iter()
-            .filter(|(_, output)| output.feedback.pending())
-            .map(|(id, _)| id.clone())
+            .iter_mut()
+            .filter_map(|(id, output)| {
+                if output.feedback.replay_if_due(now) {
+                    run_logger::info(
+                        "midi",
+                        "startup_feedback_replay",
+                        &format!(
+                            "output_device_id={id} cached_messages={}",
+                            output.feedback.values.len()
+                        ),
+                    );
+                }
+                output.feedback.pending().then(|| id.clone())
+            })
             .collect();
         for output in pending {
             let _ = self.flush_output_feedback(&output);

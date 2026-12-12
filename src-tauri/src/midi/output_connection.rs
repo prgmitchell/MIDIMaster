@@ -101,17 +101,19 @@ impl MidiManager {
                 if route.output_device_name != output_port_name {
                     route.feedback = OutputFeedback::default();
                 }
-                route.feedback.invalidate(None);
+                route.feedback.connected(Instant::now());
                 route.output_connection = Some(output_connection);
                 route.output_device_name = output_port_name.clone();
                 route.reconnect_failures = 0;
                 Self::clear_output_suspect(route);
             }
             None => {
+                let mut feedback = OutputFeedback::default();
+                feedback.connected(Instant::now());
                 self.output_routes.insert(
                     output_device_id.to_string(),
                     MidiOutputRoute {
-                        feedback: OutputFeedback::default(),
+                        feedback,
                         output_connection: Some(output_connection),
                         output_device_name: output_port_name.clone(),
                         last_reconnect_attempt: None,
