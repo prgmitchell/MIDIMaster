@@ -1,43 +1,92 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { eventually, pause } from "./desktop.mjs";
+import { binding, withSurface, receive, note } from "./midi-fixture.mjs";
+import { pluginPackage } from "./packages.mjs";
 
 export const stateTransitions = [
   [
     "periodic checkpoints save native state once and guard integration restores during Solo",
     async (app) => {
-      const calls = await app.eval(`(async () => {
-        const { createProfileTargetState } = await import("./features/profiles/controllers/target_state.js");
-        const target = { Integration: { integration_id: "test", kind: "volume" } };
-        const calls = [];
-        const bindings = [];
-        let solo = false;
-        const plugin = {
-          restoreTargetState() { calls.push("restore"); return true; },
-          captureTargetState() { calls.push("capture"); return { volume: 0.5 }; },
-        };
-        const state = createProfileTargetState({
-          getActiveProfileName: () => "test",
-          getBindings: () => bindings,
-          getPluginHost: () => ({ getIntegration: () => plugin }),
-          invoke: async (_, { targetStates }) => {
-            calls.push(targetStates.length);
-            return !solo;
+      const pluginId = "e2e-mixer";
+      const plugin = `export function activate(ctx) {
+        const mixer = window.e2eMixer = { online: false, calls: [] };
+        ctx.registerIntegration({
+          id: "e2e-mixer",
+          restoreTargetState(target, state) {
+            mixer.calls.push(["restore", state.volume]);
+            return mixer.online;
+          },
+          captureTargetState() {
+            mixer.calls.push(["capture"]);
+            return { volume: 0.5 };
           },
         });
-        try {
-          await state.loaded({});
-          bindings.push({ target });
-          solo = true;
-          await state.loaded({ target_states: [{ target, state: { volume: 0.2 } }] });
-          solo = false;
-          await state.tick();
-          return calls.slice();
-        } finally { await state.dispose(); }
-      })()`);
-      assert.deepEqual(calls, [0, 0, 0, "restore", "capture", 1]);
+      }`;
+      const archive = pluginPackage([["mixer.mjs", plugin]], { id: pluginId, entry: "mixer.mjs" });
+      await app.invoke("install_plugin_package", {
+        filename: "mixer.midimaster", bytesBase64: archive.toString("base64"),
+      });
+      const audio = join(app.data, "e2e-audio.json");
+      const session = (id) => ({ id, display_name: id, volume: 0.75, is_muted: false, is_master: false });
+      const target = { Integration: { integration_id: pluginId, kind: "volume", data: { id: "music" } } };
+      const control = { device_id: "midi:0", channel: 0, controller: 8, msg_type: "Note" };
+      const bindings = [
+        { ...binding("mixer", 1), targets: [target] },
+        {
+          ...binding("voice", 2), targets: [{ Session: { session_id: "voice" } }],
+          modifiers: [{ id: "solo", kind: "Solo", control }],
+        },
+      ];
+      const targetStates = [{ target, state: { volume: 0.25 } }];
+      await writeFile(audio, JSON.stringify({
+        playback: [], recording: [], sessions: [session("voice"), session("music")],
+      }));
+      try {
+        await withSurface(app, { bindings, targetStates }, async () => {
+          const solo = (active) => app.invoke("set_binding_solo", { bindingId: "voice", active });
+          const muted = async () => JSON.parse(await readFile(audio, "utf8")).sessions.map(s => s.is_muted);
+          const sample = () => app.eval(`({
+            calls: window.e2eMixer.calls,
+            checkpoints: window.__MIDIMASTER_PERF__.snapshot().entries.filter(
+              e => e.kind === "ipc" && e.name === "checkpoint_profile_state"
+            ).length,
+          })`);
+          await eventually(() => app.eval("window.e2eMixer?.calls.length > 0"), "pending mixer restore");
+          // Startup can checkpoint before the plugin is loaded. Measure a full
+          // periodic tick while the mixer is still unavailable.
+          const before = await sample();
+          await eventually(async () => (await sample()).calls.length > before.calls.length, "offline mixer retry");
+          await solo(true);
+          await receive(app, [note(8, 127)]);
+          assert.deepEqual(await muted(), [false, true]);
+          const pending = await sample();
+          assert.ok(pending.calls.every(([action, value]) => action === "restore" && value === 0.25));
+          assert.equal(pending.checkpoints - before.checkpoints, pending.calls.length - before.calls.length);
+          await app.eval("window.e2eMixer.online = true");
+          await eventually(
+            async () => (await sample()).checkpoints >= pending.checkpoints + 2,
+            "two checkpoints during Solo",
+          );
+          assert.deepEqual((await sample()).calls, pending.calls);
+          await solo(false);
+          await receive(app, [note(8, 0)]);
+          assert.deepEqual(await muted(), [false, false]);
+          await eventually(async () => {
+            const [saved] = JSON.parse(await readFile(join(app.data, "profiles.json"), "utf8"));
+            return saved.target_states?.some(e => e.target.Integration?.integration_id === pluginId &&
+              e.state.volume === 0.5);
+          }, "restored mixer state captured on disk");
+          assert.deepEqual((await sample()).calls.slice(pending.calls.length, pending.calls.length + 2), [
+            ["restore", 0.25], ["capture"],
+          ]);
+        });
+      } finally {
+        await unlink(audio);
+        await app.invoke("uninstall_plugin", { pluginId });
+      }
     },
   ],
   [

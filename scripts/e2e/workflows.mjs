@@ -15,45 +15,6 @@ async function configure(app, id) {
 
 export const workflows = [
   [
-    "a late control surface connects after startup and respects an explicitly empty route selection",
-    async (app) => {
-      const result = await app.eval(`(async () => {
-        const { createMidiFeature } = await import("./features/midi/midi.js");
-        const input = { id: "midi:0", name: "X-TOUCH" };
-        const synth = { id: "midi:0", name: "Microsoft GS Wavetable Synth" };
-        const output = { id: "midi:1", name: input.name };
-        let outputs = [synth];
-        const opened = [];
-        const feature = createMidiFeature({
-          invoke: async (command) => {
-            if (command === "list_midi_devices") return [input];
-            if (command === "list_midi_output_devices") return outputs;
-            if (command === "get_midi_route_health") return [];
-            throw new Error(command);
-          },
-          reconcileMidiRoutes: async ({ routes }) => {
-            opened.push(routes.map(route => route.output_device_id));
-            return { connectedRoutes: routes, complete: true };
-          },
-        });
-        try {
-          await feature.attemptAutoConnect({ inputs: [input], outputs });
-          await feature.checkAvailabilityNow();
-          const beforeReady = opened.length;
-          outputs = [synth, output];
-          await feature.checkAvailabilityNow();
-          await feature.checkAvailabilityNow();
-          await feature.syncToProfileDevice({ routes: [], configured: true });
-          await feature.checkAvailabilityNow();
-          return { beforeReady, opened };
-        } finally {
-          feature.dispose();
-        }
-      })()`);
-      assert.deepEqual(result, { beforeReady: 0, opened: [["midi:1"], []] });
-    },
-  ],
-  [
     "volume faders show the OSD after idle without taking focus",
     async (app) => {
       const settings = fromOsdSettings(await app.invoke("get_osd_settings"));
@@ -135,33 +96,6 @@ export const workflows = [
       await app.click('[data-curve="Linear"]');
       await app.click("#binding-config-save");
       await app.hidden("#binding-config-panel");
-    },
-  ],
-  [
-    "MIDI status lists live inputs while the profile retains missing and disabled routes",
-    async (app) => {
-      const result = await app.eval(`(async () => {
-        const { createMidiFeature } = await import("./features/midi/midi.js");
-        const inputs = [{ id: "one", name: "Keys" }, { id: "two", name: "Pads" }];
-        const output = { id: "out", name: "Lights" };
-        const routes = [...inputs, {id:"three", name:"Missing"}, {id:"four", name:"Disabled"}]
-          .map(({id, name}) => ({
-            inputDeviceId: id, inputDeviceName: name, enabled: id !== "four",
-            outputDeviceId: output.id, outputDeviceName: output.name,
-          }));
-        const status = document.querySelector("#midi-device").cloneNode(true);
-        const midi = createMidiFeature({
-          dom: { midiInputStatus: status },
-          invoke: async command => command === "list_midi_devices" ? inputs : [output],
-          reconcileMidiRoutes: async ({routes}) => ({connectedRoutes: routes, complete: true}),
-        });
-        try {
-          await midi.syncToProfileDevice({ routes, configured: true });
-          const desired = midi.getDesiredMidiPreference().routes;
-          return [status.title, ...desired.map(r => [r.inputDeviceName, r.enabled])];
-        } finally { midi.dispose(); }
-      })()`);
-      assert.deepEqual(result, ["Keys, Pads", ["Keys", true], ["Pads", true], ["Missing", true], ["Disabled", false]]);
     },
   ],
   [
@@ -260,36 +194,6 @@ export const workflows = [
         () => app.eval("document.documentElement.lang === 'en'"),
         "English translation",
       );
-    },
-  ],
-  [
-    "only a confirmed and successful native reset clears browser preferences",
-    async (app) => {
-      const outcomes = await app.eval(`(async () => {
-        const { resetAppData } = await import("./features/settings/controllers/preferences.js");
-        return Promise.all(["cancel", "failure", "success"].map(async outcome => {
-          const calls = [];
-          await resetAppData({
-            alerts: { showConfirm: () => outcome !== "cancel", showAlert: message => calls.push(message) },
-            invoke: async command => {
-              calls.push(command);
-              if (outcome === "failure") throw "storage error";
-            },
-            diagnosticError: event => calls.push(event),
-            t: (key, params) => params?.message ?? key,
-            browser: {
-              localStorage: { clear: () => calls.push("clear") },
-              location: { reload: () => calls.push("reload") },
-            },
-          });
-          return calls;
-        }));
-      })()`);
-      assert.deepEqual(outcomes, [
-        [],
-        ["reset_app_data", "reset_app_data_failed", "storage error"],
-        ["reset_app_data", "clear", "reload"],
-      ]);
     },
   ],
   [

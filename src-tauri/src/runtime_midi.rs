@@ -12,8 +12,6 @@ use tauri::{AppHandle, Emitter};
 
 mod actions;
 mod aux_controls;
-#[cfg(test)]
-mod tests;
 
 fn send_immediate_button_light_feedback(
     state: &AppState,

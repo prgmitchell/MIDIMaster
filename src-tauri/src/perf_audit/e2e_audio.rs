@@ -1,6 +1,7 @@
 //! Isolated audio endpoint boundary for desktop E2E. Routing and MIDI stay real.
+use crate::audio::SoloAudioSource;
 use crate::device_target::{parse_device_target, DeviceTargetKind};
-use crate::model::PlaybackDeviceInfo;
+use crate::model::{PlaybackDeviceInfo, SessionInfo};
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf, sync::Mutex};
@@ -11,6 +12,8 @@ static FIXTURE_LOCK: Mutex<()> = Mutex::new(());
 struct Fixture {
     playback: Vec<PlaybackDeviceInfo>,
     recording: Vec<PlaybackDeviceInfo>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sessions: Vec<SessionInfo>,
 }
 
 impl Fixture {
@@ -43,6 +46,37 @@ fn with_fixture<T>(apply: impl FnOnce(&mut Fixture, &PathBuf) -> Result<T>) -> O
 
 pub(crate) fn list_devices(kind: DeviceTargetKind) -> Option<Result<Vec<PlaybackDeviceInfo>>> {
     with_fixture(|fixture, _| Ok(fixture.devices(kind).clone()))
+}
+
+// Never enumerate or mute the operator's audio sessions during a Solo test.
+pub(crate) fn solo_sources() -> Result<Vec<SoloAudioSource>> {
+    with_fixture(|fixture, _| {
+        let device = fixture.playback.iter().find(|d| d.is_default);
+        Ok(fixture
+            .sessions
+            .iter()
+            .map(|session| SoloAudioSource {
+                session: session.clone(),
+                device_id: device.map(|d| d.id.clone()).unwrap_or_default(),
+                wave_link_channel_id: None,
+            })
+            .collect())
+    })
+    .unwrap_or_else(|| Ok(Vec::new()))
+}
+
+pub(crate) fn set_session_mute(id: &str, muted: bool) -> Result<()> {
+    with_fixture(|fixture, path| {
+        let session = fixture
+            .sessions
+            .iter_mut()
+            .find(|s| s.id == id)
+            .ok_or_else(|| anyhow!("Session not found"))?;
+        session.is_muted = muted;
+        fs::write(path, serde_json::to_vec(fixture)?)?;
+        Ok(())
+    })
+    .ok_or_else(|| anyhow!("Missing audio fixture"))?
 }
 
 pub(crate) fn set_default_device(device_id: &str) -> Option<Result<()>> {

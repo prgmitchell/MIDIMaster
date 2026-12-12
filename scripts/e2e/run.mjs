@@ -46,7 +46,7 @@ try {
       );
       await app.json(
         "failure-input.json",
-        await app.eval("window.__e2eInteractions").catch(() => []),
+        await app.eval("window.__e2eInteractions ?? []").catch(() => []),
       );
       throw error;
     }

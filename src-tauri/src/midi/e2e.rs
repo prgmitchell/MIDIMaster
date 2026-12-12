@@ -73,6 +73,12 @@ pub(crate) fn e2e_midi_input(
     input_device_id: String,
     messages: Vec<Vec<u8>>,
 ) -> Result<(), String> {
+    // Deliver this burst between dispatches, so the worker cannot drain half
+    // of it before the next driver callback. Match the route-change lock order.
+    let _dispatch = state
+        .midi_dispatch
+        .lock()
+        .map_err(|_| "Dispatch lock poisoned")?;
     let mut midi = state.midi.lock().map_err(|_| "MIDI lock poisoned")?;
     let callback = midi
         .input_routes
@@ -101,9 +107,15 @@ impl MidiOutput {
 
 type Packet = (String, u64, Vec<u8>);
 static OUTPUT: Mutex<Vec<Packet>> = Mutex::new(Vec::new());
+static FAIL_NEXT: Mutex<Option<Vec<u8>>> = Mutex::new(None);
 
 impl MidiOutputConnection {
     pub(super) fn send(&mut self, bytes: &[u8]) -> Result<()> {
+        let mut failure = FAIL_NEXT.lock().unwrap();
+        if failure.as_deref() == Some(bytes) {
+            *failure = None;
+            anyhow::bail!("Simulated MIDI write failure");
+        }
         OUTPUT.lock().unwrap().push((
             self.port.clone(),
             self.opened.elapsed().as_millis() as u64,
@@ -114,6 +126,9 @@ impl MidiOutputConnection {
 }
 
 #[tauri::command]
-pub(crate) fn e2e_midi_output() -> Vec<Packet> {
+pub(crate) fn e2e_midi_output(fail_next: Option<Vec<u8>>) -> Vec<Packet> {
+    if fail_next.is_some() {
+        *FAIL_NEXT.lock().unwrap() = fail_next;
+    }
     std::mem::take(&mut *OUTPUT.lock().unwrap())
 }

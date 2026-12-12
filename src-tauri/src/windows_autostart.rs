@@ -201,6 +201,10 @@ pub fn repair_windows_autostart_if_missing() -> Result<bool, String> {
 
 #[cfg(target_os = "windows")]
 fn delete_legacy_run_value() -> Result<(), String> {
+    // The desktop fixture redirects APPDATA, but the Windows registry is shared.
+    if cfg!(feature = "e2e") {
+        return Ok(());
+    }
     use windows::Win32::System::Registry::{
         RegCloseKey, RegDeleteValueW, RegOpenKeyExW, HKEY_CURRENT_USER, KEY_SET_VALUE,
     };

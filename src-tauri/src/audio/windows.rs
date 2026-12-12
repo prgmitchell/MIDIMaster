@@ -5,6 +5,7 @@ use crate::audio::AudioBackend;
 mod devices;
 #[path = "windows/meter.rs"]
 mod meter;
+#[cfg(not(feature = "e2e"))]
 mod solo_sources;
 use crate::device_target::{parse_device_target, DeviceTargetKind};
 use crate::model::{PlaybackDeviceInfo, SessionInfo};
@@ -218,6 +219,11 @@ impl AudioBackend for WindowsAudioBackend {
     }
 
     fn list_solo_sources(&self) -> Result<Vec<crate::audio::SoloAudioSource>> {
+        #[cfg(feature = "e2e")]
+        {
+            crate::perf_audit::e2e_audio::solo_sources()
+        }
+        #[cfg(not(feature = "e2e"))]
         solo_sources::list_sources()
     }
 
@@ -273,6 +279,9 @@ impl AudioBackend for WindowsAudioBackend {
     }
 
     fn focused_session_state(&self) -> Result<Option<SessionInfo>> {
+        if cfg!(feature = "e2e") {
+            return Ok(None);
+        }
         focused_session_with_visuals(false)
     }
 
@@ -301,6 +310,11 @@ impl AudioBackend for WindowsAudioBackend {
     }
 
     fn set_session_mute(&self, session_id: &str, muted: bool) -> Result<()> {
+        #[cfg(feature = "e2e")]
+        {
+            crate::perf_audit::e2e_audio::set_session_mute(session_id, muted)
+        }
+        #[cfg(not(feature = "e2e"))]
         write_session(session_id, AudioWrite::Mute(muted))
     }
 }

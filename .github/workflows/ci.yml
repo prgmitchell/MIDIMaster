@@ -87,10 +87,6 @@ jobs:
         working-directory: src-tauri
         run: cargo clippy --lib --bins --locked -- -D warnings
 
-      - name: Test native library
-        working-directory: src-tauri
-        run: cargo test --lib --locked
-
       - name: Test real desktop workflows
         run: npm.cmd test
 

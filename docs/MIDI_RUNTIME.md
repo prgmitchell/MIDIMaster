@@ -19,7 +19,8 @@ The runtime should give the same result for a turn of an encoder whether the win
 | Disabling output could make an encoder jump in volume. | Polling skipped bindings without hardware output before updating their relative starting level. | The input baseline and mute modifiers update independently of motor and LED output. |
 | Changing profiles or reconnecting one controller could disturb other controls. | Profile loads retained per-control history, while route changes cleared it globally. | Profile activation retires previous input history. Route changes retire affected ports. |
 | Pressing a second profile button during a switch could leave the first profile selected. | A busy flag discarded the second request before the first load finished. | Profile operations run in order and check the current name when each request begins. |
-| An integration button could look momentary in the window but behave as a toggle on the controller. | Separate rules for dispatch, input feedback and lighting gave different precedence to explicit plugin metadata and older OBS conventions. | One native rule classifies each target. The editor and runtime run the same examples in their tests. |
+| An integration button could look momentary in the window but behave as a toggle on the controller. | Separate rules for dispatch, input feedback and lighting gave different precedence to explicit plugin metadata and older OBS conventions. | One native rule classifies each target. A desktop workflow verifies the displayed state, plugin events and light together. |
+| A connected surface could start with dark lights or misplaced faders. | Plugin state could arrive before the first port opened. The driver could also accept writes while the surface was still starting. | Opening the saved route preserves those samples. Each newly opened output replays current feedback after 2, 10 and 30 seconds. |
 
 ## Ownership and timing
 
@@ -30,14 +31,17 @@ The runtime should give the same result for a turn of an encoder whether the win
 5. [The renderer](../src/app/controllers/midi_display.js) uses the optional `mapped` field of `midi_event` for the profile, binding ID, button flag, position and toggle result. Raw-only input can update a preview without moving a mapped slider. A position records accepted input. It does not acknowledge an external device or plugin write.
 6. [Profile loading](../src/features/profiles/controllers/profile_loading.js) serializes selection, creation, deletion and the save-and-load part of import. A transition flushes pending edits, captures current target state, activates a profile and waits for its MIDI routes. This queue is separate from [profile writes](../src/features/profiles/write_queue.js) because a transition may itself need to write a routing change.
 7. [Integration targets](../src-tauri/src/model/target_types.rs) declare momentary or stateful button behavior through `action_kind`. Legacy OBS targets can infer it from the action. This controls which edges the host forwards and how it interprets feedback. Plugins implement their own actions.
+8. [Output feedback](../src-tauri/src/midi/feedback_state.rs) keeps the latest bytes for each physical address. The startup retries use those bytes, combine missed deadlines into one replay and stop after the third deadline. The optional 10-second refresh remains per route.
 
 ## Verification
 
-Run `cargo test --manifest-path src-tauri/Cargo.toml --lib --locked` for input filtering, encoder formats, route migration, queue ordering and retry cancellation. Run `npm test` on Windows for the real Tauri and WebView2 workflows.
+Run `npm test` on Windows for the Tauri and WebView2 desktop suite. Use `npm run test:e2e -- --filter "^MIDI|startup replays"` for the controller scenarios. The [E2E driver](../src-tauri/src/midi/e2e.rs) supplies isolated MIDI ports, delivers raw input through the registered callback and records encoded output. The application opens routes, dispatches input and manages feedback on its normal timers.
+
+The startup scenario publishes plugin state before the output appears, discards early writes and checks the three retries with periodic refresh disabled. It changes volume between retries, checks the new motor and meter values, clicks Resync and exercises the mapped button.
 
 The encoder scenario starts a simulated endpoint at 50% with hardware feedback off. MIDI values 1, 2, 3, 4 and 5 represent fifteen positive steps. The test checks five applied actions, no combined deltas, 80% endpoint volume and an 80% slider.
 
-The profile scenario sends two consecutive switch requests through Tauri and checks the displayed sequence and the final native profile. Both suites read the [same integration examples](../src-tauri/tests/fixtures/integration-buttons.json) to check protocol values, hardware light behavior and window visuals.
+The profile scenario sends two consecutive switch requests through Tauri and checks the displayed sequence and the final native profile. The plugin button scenario uses [integration examples](../scripts/fixtures/integration-buttons.json) to check protocol values, MIDI light output and window visuals.
 
 For hardware validation, connect two surfaces, hold an activity button on one, reconnect the other and release the button. Verify that the first LED stops refreshing and the other surface receives its own feedback. Repeat with a separate indicator, a latched mute button and a motorized fader. Check the volume against the actual device or plugin after an external change.
 

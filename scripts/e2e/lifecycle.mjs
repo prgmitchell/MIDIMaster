@@ -3,6 +3,55 @@ import { readFile, writeFile, readdir, mkdir, rename, unlink, rmdir } from "node
 import { join } from "node:path";
 import { eventually } from "./desktop.mjs";
 
+// Run last. The app clears its own disposable WebView and profile stores.
+export async function resetPreferences(app) {
+  const path = join(app.data, "profiles.json");
+  const backup = join(app.root, "before-reset.json");
+  const profiles = await app.invoke("list_profiles");
+  const marker = () => app.eval("localStorage.getItem('e2e-preference')");
+  await app.eval("localStorage.setItem('e2e-preference', 'keep')");
+  await app.click("[data-page='settings']");
+  await app.click("[data-settings-section='maintenance']");
+  await app.click("#reset-app-data");
+  await app.click("#alert-cancel");
+  await app.hidden("#alert-overlay");
+  assert.equal(await marker(), "keep");
+  assert.deepEqual(await app.invoke("list_profiles"), profiles);
+
+  // An unreadable profile store makes the real native reset fail.
+  await rename(path, backup);
+  await mkdir(path);
+  try {
+    await app.click("#reset-app-data");
+    await app.click("#alert-ok");
+    await eventually(
+      () => app.query("#alert-message", "e.textContent.includes('Reset did not finish')"),
+      "native reset failure in the dialog",
+    );
+    assert.equal(await marker(), "keep");
+    await app.click("#alert-ok");
+    await app.hidden("#alert-overlay");
+  } finally {
+    await rmdir(path);
+    await rename(backup, path);
+  }
+
+  await app.click("#reset-app-data");
+  await app.shown("#alert-ok");
+  const previous = await app.eval("performance.timeOrigin");
+  // Schedule the click in the old page so reload cannot interrupt the CDP call.
+  await app.eval("setTimeout(() => document.querySelector('#alert-ok').click(), 0)");
+  await eventually(
+    () => app.eval(`performance.timeOrigin !== ${previous} &&
+      window.__MIDIMASTER_PERF__?.snapshot().entries.some(e => e.name === "bindings-usable")`
+    ).catch(() => false),
+    "app reload after reset",
+  );
+  assert.equal(await marker(), null);
+  assert.deepEqual(await app.invoke("list_profiles"), [{ name: "Default" }]);
+  assert.deepEqual((await app.invoke("get_active_profile")).bindings, []);
+}
+
 export const lifecycle = [
   [
     "profile deletion cancels safely and removes only the confirmed profile",

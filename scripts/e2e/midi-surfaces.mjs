@@ -1,108 +1,289 @@
 import assert from "node:assert/strict";
-import { readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { eventually, pause } from "./desktop.mjs";
-
-const synth = "Microsoft GS Wavetable Synth";
-const desk = { inputs: ["Desk"], outputs: [synth, "Desk"] };
-const route = {
-  input_device_id: "midi:0",
-  input_device_name: "Desk",
-  output_device_id: "midi:1",
-  output_device_name: "Desk",
-  enabled: true,
-  periodic_feedback: false,
-};
-
-function binding(id, controller, msg_type = "ControlChange", channel = 0) {
-  const button = msg_type === "Note";
-  return {
-    id,
-    name: id,
-    device_id: route.input_device_id,
-    control: { channel, controller, msg_type },
-    control_kind: button ? "Button" : "Continuous",
-    targets: [
-      {
-        Integration: {
-          integration_id: "perf-plugin",
-          kind: "channel",
-          data: { identifier: id, action_kind: button ? "stateful" : "continuous" },
-        },
-      },
-    ],
-    action: button ? "ToggleEffect" : "Volume",
-    mode: "Absolute",
-    deadzone: 0,
-    debounce_ms: 0,
-    feedback_enabled: true,
-  };
-}
-
-async function setPorts(app, ports) {
-  const file = join(app.data, "e2e-midi.json");
-  await writeFile(file + ".tmp", JSON.stringify(ports));
-  await rename(file + ".tmp", file);
-}
-
-// Start the real desktop from a saved profile. Only the driver and the
-// destination integration are synthetic. Restore the suite's files on exit.
-async function withSurface(app, { bindings, routes = [route], ports = desk }, run) {
-  const { name, osd_settings } = await app.invoke("get_active_profile");
-  const path = join(app.data, "profiles.json");
-  await app.stop();
-  const original = await readFile(path);
-  try {
-    await setPorts(app, ports);
-    await writeFile(
-      path,
-      JSON.stringify([
-        {
-          name,
-          bindings,
-          osd_settings: { ...osd_settings, enabled: false },
-          midi_device_preference: { routes },
-          midi_device_preference_set: true,
-        },
-      ]),
-    );
-    await app.start();
-    await eventually(
-      () => app.eval("window.__MIDIMASTER_PERF__.snapshot().entries.some(e => e.name === 'midi-ready')"),
-      "MIDI startup",
-    );
-    assert.deepEqual(
-      (await app.invoke("get_active_profile")).bindings.map((b) => b.id),
-      bindings.map((b) => b.id),
-    );
-    await run();
-  } finally {
-    await app.stop();
-    await writeFile(path, original);
-    await unlink(join(app.data, "e2e-midi.json"));
-    await app.start();
-  }
-}
-
-const send = (app, messages, inputDeviceId = route.input_device_id) =>
-  app.invoke("e2e_midi_input", { inputDeviceId, messages });
-const feedback = (app, bindingId, value) =>
-  app.invoke("set_binding_feedback", { bindingId, value, silent: true });
-
-async function receive(app, expected, timeout) {
-  const packets = [];
-  await eventually(
-    async () => {
-      packets.push(...(await app.invoke("e2e_midi_output")));
-      return expected.every((bytes) => packets.some(([, , raw]) => String(raw) === String(bytes)));
-    },
-    "MIDI output " + JSON.stringify(expected),
-    timeout,
-  );
-  return packets;
-}
+import {
+  synth,
+  desk,
+  route,
+  pads,
+  shared,
+  binding,
+  setPorts,
+  withSurface,
+  send,
+  feedback,
+  output,
+  snapshot,
+  cc,
+  note,
+  monitor,
+  receive,
+} from "./midi-fixture.mjs";
 
 export const midiSurfaces = [
+  [
+    "MIDI routing discovers a late first surface and respects a saved empty selection",
+    async (app) => {
+      const ports = { inputs: desk.inputs, outputs: [synth] };
+      await withSurface(app, { bindings: [], configured: false, ports, routes: [] }, async () => {
+        assert.deepEqual(await app.invoke("get_midi_route_health"), []);
+        await setPorts(app, desk);
+        await eventually(
+          async () => (await app.invoke("get_midi_route_health"))[0]?.connected,
+          "automatic connection when the output appears",
+        );
+        await eventually(
+          () => app.query("#midi-device", "e.title === 'Desk'"),
+          "connected surface in the toolbar",
+        );
+        assert.equal(
+          (await app.invoke("get_active_profile")).midi_device_preference.routes[0].output_device_id,
+          "midi:1",
+        );
+      });
+      await withSurface(app, { bindings: [], routes: [] }, async () => {
+        assert.deepEqual(await app.invoke("get_midi_route_health"), []);
+        assert.deepEqual((await app.invoke("get_active_profile")).midi_device_preference.routes, []);
+      });
+    },
+  ],
+  [
+    "MIDI routing shows live inputs only and never borrows a second controller's mapping",
+    async (app) => {
+      const routes = [
+        route,
+        pads,
+        { ...route, input_device_id: "midi:2", input_device_name: "Missing" },
+        { ...route, input_device_id: "midi:3", input_device_name: "Disabled", enabled: false },
+      ];
+      const fader = binding("fader", 1);
+      const button = { ...binding("pads", 2, "Note"), device_id: pads.input_device_id };
+      await withSurface(app, { bindings: [fader, button], ports: shared, routes }, async () => {
+        await eventually(
+          () => app.query("#midi-device", "e.title === 'Desk, Pads'"),
+          "both live controllers in the toolbar",
+        );
+        const profile = await app.invoke("get_active_profile");
+        assert.deepEqual(profile.midi_device_preference.routes, routes);
+        const events = await monitor(app);
+        await send(app, [cc(1, 88), note(2, 127)], pads.input_device_id);
+        const [wrong, correct] = await events(2);
+        assert.equal(wrong.mapped, undefined);
+        assert.equal(correct.mapped.binding_id, button.id);
+        await app.invoke("stop_midi_route", { inputDeviceId: route.input_device_id });
+        await assert.rejects(send(app, [cc(1, 42)]), /not connected/);
+        await send(app, [note(2, 0), cc(1, 98), note(2, 64), note(2, 0)], pads.input_device_id);
+        const rest = await events(4);
+        assert.deepEqual(
+          rest.map((e) => e.value),
+          [0, 98, 64, 0],
+        );
+        assert.equal(rest[1].mapped, undefined);
+        assert.equal(rest[2].mapped.toggle, false);
+        assert.deepEqual(
+          (await snapshot(app)).synthetic_targets.map((t) => t.binding_id),
+          [button.id],
+        );
+      });
+    },
+  ],
+  [
+    "MIDI routing migrates controls only after the replacement opens and leaves a held button intact",
+    async (app) => {
+      const fader = {
+        ...binding("fader", 1),
+        mute_control: { device_id: route.input_device_id, channel: 0, controller: 3 },
+      };
+      const hold = {
+        ...binding("hold", 2, "Note"),
+        device_id: pads.input_device_id,
+        action: "SetMainOutputDevice",
+        button_light_behavior: "Pressed",
+      };
+      await withSurface(
+        app,
+        { bindings: [fader, hold], ports: shared, routes: [route, pads] },
+        async (expectedProfileName) => {
+          const moved = { ...route, input_device_id: "midi:2" };
+          const apply = () =>
+            app.invoke("start_midi_device_routes", { routes: [moved, pads], expectedProfileName });
+          const assignments = async () => {
+            const profile = await app.invoke("get_active_profile");
+            const owner = profile.bindings[0];
+            return [
+              profile.midi_device_preference.routes[0].input_device_id,
+              owner.device_id,
+              owner.mute_control.device_id,
+            ];
+          };
+          await send(app, [note(2, 127)], pads.input_device_id);
+          await receive(app, [note(2, 127)]);
+          const failed = await apply();
+          assert.equal(failed.complete, false);
+          assert.deepEqual(
+            failed.connectedRoutes.map((r) => r.input_device_id),
+            [pads.input_device_id],
+          );
+          assert.deepEqual(await assignments(), Array(3).fill(route.input_device_id));
+          await setPorts(app, { ...shared, inputs: ["Other", "Pads", "Desk"] });
+          assert.equal((await apply()).complete, true);
+          assert.deepEqual(await assignments(), Array(3).fill(moved.input_device_id));
+          const persisted = () => readFile(join(app.data, "profiles.json"), "utf8");
+          const saved = await persisted();
+          assert.equal(
+            JSON.parse(saved).find((p) => p.name === expectedProfileName).bindings[0].device_id,
+            moved.input_device_id,
+          );
+          assert.equal((await apply()).complete, true);
+          assert.equal(await persisted(), saved);
+          await output(app);
+          await receive(app, [note(2, 127)], 1000);
+          await send(app, [note(2, 0)], pads.input_device_id);
+          await receive(app, [note(2, 0)]);
+          await send(app, [cc(1, 71), cc(3, 127), cc(3, 0)], moved.input_device_id);
+          await receive(app, [cc(1, 71), cc(3, 127)]);
+        },
+      );
+    },
+  ],
+  [
+    "MIDI ring feedback reconnects after a partial write and resyncs the latest value in order",
+    async (app) => {
+      const name = "X-TOUCH MINI";
+      const ring = binding("ring", 1);
+      await withSurface(
+        app,
+        {
+          bindings: [ring],
+          ports: { inputs: desk.inputs, outputs: [synth, name] },
+          routes: [{ ...route, output_device_name: name }],
+        },
+        async () => {
+          const mode = cc(1, 2);
+          const half = cc(9, 7);
+          const high = cc(9, 11);
+          // The driver accepts the mode byte and rejects the first value write.
+          await app.invoke("e2e_midi_output", { failNext: half });
+          await feedback(app, ring.id, 0.5);
+          assert.deepEqual(await output(app), [mode, mode, half]);
+          await feedback(app, ring.id, 0.8);
+          await feedback(app, ring.id, 0.8);
+          assert.deepEqual(await output(app), [high]);
+          await app.invoke("resync_midi_feedback", { inputDeviceId: route.input_device_id });
+          const replay = await receive(app, [mode, high]);
+          assert.deepEqual(
+            replay.map(([, , bytes]) => bytes),
+            [mode, high],
+          );
+        },
+      );
+    },
+  ],
+  [
+    "MIDI removal retries a failed light clear once and never relights it on resync",
+    async (app) => {
+      const light = binding("removed", 11, "Note");
+      const keep = binding("keep", 12, "Note");
+      await withSurface(app, { bindings: [light, keep] }, async (expectedProfile) => {
+        await feedback(app, light.id, 1);
+        await feedback(app, keep.id, 1);
+        await receive(app, [note(11, 127), note(12, 127)]);
+        const off = note(11, 0);
+        await app.invoke("e2e_midi_output", { failNext: off });
+        await app.invoke("edit_profile_bindings", { expectedProfile, edits: { removeIds: [light.id] } });
+        const cleared = await receive(app, [off, note(12, 127)]);
+        assert.deepEqual(
+          cleared.map(([, , m]) => m).filter((m) => m[1] === 11),
+          [off],
+        );
+        await app.invoke("resync_midi_feedback", { inputDeviceId: route.input_device_id });
+        const replay = await receive(app, [note(12, 127)]);
+        assert.ok(replay.every(([, , bytes]) => bytes[1] === 12));
+      });
+    },
+  ],
+  [
+    "MIDI shared outputs isolate periodic feedback and recover both meter strips on a Korg scene load",
+    async (app) => {
+      const bindings = [route, pads].map(({ input_device_id: device_id }, strip) => ({
+        ...binding("strip-" + strip, 224, "PitchBend", strip),
+        device_id,
+        led_enabled: true,
+        led_control: { device_id, channel: 0, controller: strip, msg_type: "ChannelPressure" },
+      }));
+      await withSurface(app, { bindings, ports: shared, routes: [route, pads] }, async () => {
+        // Leave both meter segments at zero so the hardware decay refresh is idle.
+        // Change both pitch bytes so a stale low byte would create an extra
+        // motor message if it were mistaken for part of the address.
+        await feedback(app, "strip-0", 1 / 3);
+        await feedback(app, "strip-0", 1 / 32);
+        await feedback(app, "strip-1", 1 / 64);
+        const a = [
+          [0xd0, 0],
+          [0xe0, 0, 4],
+        ];
+        const b = [
+          [0xd0, 16],
+          [0xe1, 0, 2],
+        ];
+        const both = [a[0], b[0], a[1], b[1]];
+        await receive(app, both);
+        await receive(app, both, 5000); // first automatic replay
+        const scene = [0xf0, 0x42, 0x4f, 0, 1, 0x37, 2, 0, 0, 0x4f, 4, 0xf7];
+        await send(app, [
+          cc(21, 127),
+          scene.slice(0, -1),
+          ...[
+            [1, 0x41],
+            [2, 0x50],
+            [5, 0x36],
+            [9, 0x14],
+            [10, 5],
+          ].map(([index, byte]) => scene.with(index, byte)),
+        ]);
+        await pause(1100);
+        assert.deepEqual(await output(app), []);
+        await send(app, [scene]);
+        const restored = await receive(app, both, 2500);
+        assert.deepEqual(
+          restored.map(([, , m]) => m),
+          both,
+        );
+        await app.click(".midi-routes-button");
+        await app.click("#midi-route-periodic-1");
+        await app.click("#midi-routes-apply");
+        await eventually(
+          async () =>
+            (await app.invoke("get_active_profile")).midi_device_preference.routes[1].periodic_feedback,
+          "periodic refresh saved for Pads",
+        );
+        await app.click("#midi-routes-cancel");
+        // The first 10 s tick can coincide with startup. The following tick
+        // is periodic only, before the final 30 s startup replay.
+        const periodic = [];
+        await eventually(
+          async () => {
+            periodic.push(...(await app.invoke("e2e_midi_output")).filter(([, ms]) => ms > 15000));
+            return periodic.length >= 2;
+          },
+          "only the enabled route refreshes",
+          22000,
+        );
+        assert.deepEqual(
+          periodic.map(([, , m]) => m),
+          b,
+        );
+        await app.invoke("stop_midi_route", { inputDeviceId: pads.input_device_id });
+        await send(app, [scene]);
+        // Changing the route set also restarts the live meter sampler.
+        const remaining = await receive(app, a);
+        for (const [, , bytes] of remaining) {
+          assert.deepEqual(bytes, bytes[0] === 0xd0 ? a[0] : a[1]);
+        }
+      });
+    },
+  ],
   [
     "startup replays current motor, meter and button feedback when the controller misses early writes",
     async (app) => {

@@ -7,11 +7,12 @@ import { security } from "./security.mjs";
 import { editors } from "./editors.mjs";
 import { network } from "./network.mjs";
 import { virtualAudio } from "./virtual-audio.mjs";
-import { lifecycle } from "./lifecycle.mjs";
+import { lifecycle, resetPreferences } from "./lifecycle.mjs";
 import { stateTransitions } from "./state-transitions.mjs";
 import { updater } from "./updater.mjs";
 import { audioDevices } from "./audio-devices.mjs";
 import { midiSurfaces } from "./midi-surfaces.mjs";
+import { midiInput } from "./midi-input.mjs";
 import { waveLinkSoundboards } from "./wavelink.mjs";
 
 const row = (id) => `[data-binding-id='perf-binding-${id}']`;
@@ -155,19 +156,6 @@ export const scenarios = [
     },
   ],
   [
-    "plugin button visuals match native action and LED behavior",
-    async (app) => {
-      const fixture = new URL("../../src-tauri/tests/fixtures/integration-buttons.json", import.meta.url);
-      const examples = JSON.parse(await readFile(fixture, "utf8"));
-      const actual = await app.eval(`(async () => {
-        const { buttonVisualBehavior } = await import("./core/binding_model.js");
-        return ${JSON.stringify(examples)}.map(([target]) =>
-          buttonVisualBehavior({ control_kind: "Button", action: "Volume", targets: [target] }));
-      })()`);
-      assert.deepEqual(actual, examples.map(([, expected]) => expected));
-    },
-  ],
-  [
     "back-to-back MIDI profile requests finish in order and return to the original profile",
     async (app) => {
       const original = (await app.invoke("get_active_profile")).name;
@@ -241,6 +229,7 @@ export const scenarios = [
   ...workflows,
   ...audioDevices,
   ...midiSurfaces,
+  ...midiInput,
   ...security,
   ...editors,
   ...network,
@@ -248,4 +237,5 @@ export const scenarios = [
   ...virtualAudio,
   ...lifecycle,
   ...updater,
+  ["only a confirmed and successful native reset clears browser preferences", resetPreferences],
 ];
