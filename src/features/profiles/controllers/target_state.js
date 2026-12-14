@@ -14,8 +14,9 @@ export function createProfileTargetState({
   let suspended = true;
   let disposed = false;
 
-  function targets() {
+  function targets({ captureOnly = false } = {}) {
     const found = new Map();
+    const host = getPluginHost?.();
     for (const binding of getBindings?.() || []) {
       if (
         !["Volume", "ToggleMute", "ToggleEffect"].includes(
@@ -27,7 +28,9 @@ export function createProfileTargetState({
         ? binding.targets
         : [binding.target]) {
         const integration = target?.Integration;
-        if (integration) found.set(integrationTargetKey(integration), target);
+        if (!integration) continue;
+        if (captureOnly && !host?.getIntegration?.(integration.integration_id)?.captureTargetState) continue;
+        found.set(integrationTargetKey(integration), target);
       }
     }
     return found;
@@ -37,7 +40,7 @@ export function createProfileTargetState({
     const entries = [];
     const prepared = new Set();
     const host = getPluginHost?.();
-    for (const [key, target] of targets()) {
+    for (const [key, target] of targets({ captureOnly: true })) {
       if (pending.has(key)) continue;
       const integration = host?.getIntegration?.(
         target.Integration.integration_id,

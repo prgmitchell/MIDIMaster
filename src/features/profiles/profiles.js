@@ -120,6 +120,9 @@ export function createProfilesFeature(services) {
     });
 
     lifetime.listen(window, "midimaster:locale-changed", () => {
+      // Startup and each open already refresh the menu. Avoid racing the
+      // initial profile load (and creating Default twice) during translation.
+      if (!d.profileList || d.profileList.classList.contains("hidden")) return;
       refreshProfiles(currentProfileSelection()).catch(() => {});
     });
   }

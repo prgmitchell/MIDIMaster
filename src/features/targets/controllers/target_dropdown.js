@@ -78,13 +78,6 @@ export function createTargetDropdown(services) {
 
     const targetDisplayCache = new Map();
 
-    const {
-      options: rawOptions,
-      selectedValue,
-      selectedKind,
-      activeIntegrationOption,
-    } = buildTargetOptions(selection.selectedTargets[0] || currentTarget, isBindingButton);
-    const options = filterPickerOptions(rawOptions);
     const placeholderOption = {
       value: "",
       label: t("targets.selectApplicationOrDevice"),
@@ -152,28 +145,20 @@ export function createTargetDropdown(services) {
       selectOption, stripUnavailableSuffix, targetOnly,
     });
 
-    let initial =
-      selectedKind === "placeholder"
-        ? placeholderOption
-        : options.find((option) => option.value === selectedValue && option.kind === selectedKind);
-
-    if (!initial && activeIntegrationOption) {
-      initial = activeIntegrationOption;
-    }
-
-    if (!initial) {
-      initial = options.find((option) => option.kind !== "divider") || options[0];
-    }
-
-    container.dataset.action = selection.selectedAction;
-    if (
-      !allowEmptyInitial &&
-      selection.selectedTargets.length === 0 &&
-      initial &&
-      initial.kind !== "placeholder"
-    ) {
-      selection.selectedTargets = [mapOptionToTarget(initial)];
-      selection.selectedTargetOption = initial;
+    // Configured rows already have their selection. The picker discovers the
+    // current catalog when opened, including devices connected since rendering.
+    if (!allowEmptyInitial && selection.selectedTargets.length === 0) {
+      const { options: raw, selectedValue, selectedKind, activeIntegrationOption } =
+        buildTargetOptions(currentTarget, isBindingButton);
+      if (selectedKind !== "placeholder") {
+        const options = filterPickerOptions(raw);
+        const initial = options.find((option) => option.value === selectedValue && option.kind === selectedKind)
+          || activeIntegrationOption || options.find((option) => option.kind !== "divider") || options[0];
+        if (initial && initial.kind !== "placeholder") {
+          selection.selectedTargets = [mapOptionToTarget(initial)];
+          selection.selectedTargetOption = initial;
+        }
+      }
     }
     syncContainerValue(false);
 

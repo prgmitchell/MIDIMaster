@@ -60,6 +60,16 @@ struct MonitorEvent<'a> {
     event: &'a MidiEvent,
     #[serde(skip_serializing_if = "Option::is_none")]
     mapped: Option<MappedInput>,
+    #[serde(skip)]
+    sent: bool,
+}
+
+impl MonitorEvent<'_> {
+    fn emit_once(&mut self, app: &AppHandle) {
+        if !self.sent {
+            self.sent = app.emit("midi_event", &*self).is_ok();
+        }
+    }
 }
 
 #[derive(serde::Serialize)]
@@ -80,9 +90,10 @@ pub(crate) fn apply_midi_event(
     let mut monitor = MonitorEvent {
         event: &event,
         mapped: None,
+        sent: false,
     };
     let result = dispatch_input(dispatch, state, app, &mut monitor);
-    let _ = app.emit("midi_event", &monitor);
+    monitor.emit_once(app);
     result
 }
 
@@ -382,6 +393,9 @@ fn dispatch_input(
     if binding.is_button_binding() {
         dispatch.activity(state, binding, event.value > 0, "button_volume");
     } else {
+        // Queue the slider position before its target feedback. Otherwise a
+        // frame boundary can separate the echo from the input that suppresses it.
+        monitor.emit_once(app);
         let output_key = feedback::binding_feedback_control_key(binding);
         if let Ok(mut feedback) = state.feedback_values.lock() {
             feedback.insert(key.clone(), volume);

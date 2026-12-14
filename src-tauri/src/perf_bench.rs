@@ -12,8 +12,8 @@ use std::sync::{Arc, OnceLock};
 
 pub fn prepare_soundboard_source(
     mapping: &crate::model::SoundboardMapping,
-) -> Result<Option<f32>, String> {
-    crate::soundboard::prepare_playback_source(mapping).map(|mut source| source.next())
+) -> Result<impl rodio::Source, String> {
+    crate::soundboard::prepare_playback_source(mapping)
 }
 
 pub struct DurableProfileBench {

@@ -67,7 +67,7 @@ export function createRowModeController({ bindingEdits, renderBindings, t }) {
       renderBindings();
     };
 
-    modeOptions.forEach((option) => {
+    function appendOption(option) {
       const optionButton = document.createElement("button");
       optionButton.type = "button";
       optionButton.className = "target-option";
@@ -95,6 +95,12 @@ export function createRowModeController({ bindingEdits, renderBindings, t }) {
         }
       });
       modeMenu.appendChild(optionButton);
+    }
+
+    // Populate before the shell's click handler measures the floating menu.
+    modeButton.addEventListener("click", () => modeOptions.forEach(appendOption), {
+      capture: true,
+      once: true,
     });
 
     const activeModeOption = modeOptions.find((option) => option.value === modeValue) || modeOptions[0];

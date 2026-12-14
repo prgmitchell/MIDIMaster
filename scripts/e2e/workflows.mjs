@@ -72,6 +72,31 @@ export const workflows = [
     },
   ],
   [
+    "a scrolled binding opens its mode menu repeatedly and saves the selected mode",
+    async (app) => {
+      const dropdown = `#bindings .binding-item${binding(49)} .mode-dropdown`;
+      const trigger = `${dropdown} .target-button`;
+      const menu = `${dropdown}.open .target-menu`;
+      await app.click(trigger);
+      await app.shown(menu);
+      await app.click(trigger);
+      await app.hidden(menu);
+      for (const [option, mode] of [[2, "Relative"], [1, "Absolute"]]) {
+        await app.click(trigger);
+        await app.shown(menu);
+        assert.equal(await app.query(menu, "e.children.length"), 4);
+        await app.click(`${menu} .target-option:nth-child(${option})`);
+        await eventually(
+          async () =>
+            (await app.invoke("get_active_profile")).bindings.find(
+              (row) => row.id === "perf-binding-49",
+            )?.mode === mode,
+          `saved ${mode} mode`,
+        );
+      }
+    },
+  ],
+  [
     "fader curves and feedback controls save real binding configuration",
     async (app) => {
       await configure(app, 1);

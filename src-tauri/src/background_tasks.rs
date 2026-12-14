@@ -12,7 +12,6 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::watch;
 use tokio::time::sleep;
 
-const MIDI_QUEUE_BATCH_DELAY: Duration = Duration::from_millis(4);
 const FEEDBACK_SYNC_INTERVAL: Duration = Duration::from_millis(750);
 const FOCUS_FEEDBACK_SYNC_INTERVAL: Duration = Duration::from_millis(250);
 const OPTIONAL_FEEDBACK_RESEND_INTERVAL: Duration = Duration::from_secs(10);
@@ -140,7 +139,9 @@ pub(crate) fn spawn_midi_event_queue_loop(
             let deadline = dispatch_midi_batch(&app_handle);
             tokio::select! {
                 _ = shutdown.changed() => break,
-                _ = async { state.midi_ready.notified().await; sleep(MIDI_QUEUE_BATCH_DELAY).await; } => {}
+                // Dispatch immediately. The bounded queue already coalesces
+                // positions received while the previous batch is in flight.
+                _ = state.midi_ready.notified() => {}
                 _ = async { if let Some(at) = deadline { tokio::time::sleep_until(at.into()).await; } }, if deadline.is_some() => {}
             }
         }

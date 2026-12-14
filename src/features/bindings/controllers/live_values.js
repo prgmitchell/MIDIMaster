@@ -76,7 +76,8 @@ export function createLiveValues({
     if (!slider) return;
     const percent = slider.closest(".binding-value-cell")?.querySelector(".binding-volume-percent");
     if (!percent) return;
-    percent.textContent = `${Math.round((Number(slider.value) || 0) * 100)}%`;
+    const label = `${Math.round((Number(slider.value) || 0) * 100)}%`;
+    if (percent.textContent !== label) percent.textContent = label;
   }
 
   function setSliderVolume(slider, volume, { bindingId = null, markMidiUpdate = false } = {}) {
@@ -176,12 +177,14 @@ export function createLiveValues({
   }
 
   function updateBindingValues() {
-    updateBindingTargetDisplays();
+    const rows = renderedBindings.values();
+    updateBindingTargetDisplays(rows);
 
-    renderedBindings.values().forEach(({ slider, target }) => {
+    const now = Date.now();
+    rows.forEach(({ slider, target }) => {
       if (!slider) return;
       const lastMidiUpdate = Number(slider.dataset.lastMidiUpdate || 0);
-      if (Date.now() - lastMidiUpdate < 1000) return;
+      if (now - lastMidiUpdate < 1000) return;
 
       const bindingId = slider.dataset.bindingId;
       const resolved = resolveRenderedBindingVolume(bindingId, target);
@@ -196,7 +199,7 @@ export function createLiveValues({
       }
     });
 
-    renderedBindings.values().forEach(({ muteButton: btn, target }) => {
+    rows.forEach(({ muteButton: btn, target }) => {
       if (!btn) return;
       const muted = Boolean(getMuted(target));
       const currentlyMuted = btn.classList.contains("muted");
@@ -211,8 +214,8 @@ export function createLiveValues({
     });
   }
 
-  function updateBindingTargetDisplays() {
-    renderedBindings.values().forEach(({ targetDropdown }) => {
+  function updateBindingTargetDisplays(rows = renderedBindings.values()) {
+    rows.forEach(({ targetDropdown }) => {
       if (typeof targetDropdown?.refreshTargetDisplay === "function") {
         targetDropdown.refreshTargetDisplay();
       }

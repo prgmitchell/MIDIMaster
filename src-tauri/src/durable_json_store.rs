@@ -71,7 +71,7 @@ impl DurableJsonStore {
 
     pub(crate) fn load_or_default<T>(&self) -> Result<T>
     where
-        T: Clone + Default + DeserializeOwned + Serialize,
+        T: Default + DeserializeOwned + Serialize,
     {
         let _guard = self.lock()?;
         self.load_or_default_locked()
@@ -79,7 +79,7 @@ impl DurableJsonStore {
 
     pub(crate) fn save<T>(&self, value: &T) -> Result<()>
     where
-        T: Clone + Default + DeserializeOwned + Serialize,
+        T: DeserializeOwned + Serialize,
     {
         let _guard = self.lock()?;
         self.write_locked(value)
@@ -107,10 +107,10 @@ impl DurableJsonStore {
 
     fn load_or_default_locked<T>(&self) -> Result<T>
     where
-        T: Clone + Default + DeserializeOwned + Serialize,
+        T: Default + DeserializeOwned + Serialize,
     {
         let primary = read_candidate::<T>(&self.path)?;
-        if let Candidate::Valid(value) = &primary {
+        if let Candidate::Valid(value) = primary {
             if let Err(error) = remove_file_if_exists(&self.temp_path()) {
                 run_logger::warn(
                     "storage",
@@ -118,26 +118,26 @@ impl DurableJsonStore {
                     &format!("store={} error={}", self.store_name, error),
                 );
             }
-            return Ok(value.clone());
+            return Ok(value);
         }
 
         let backup_path = self.backup_path();
         let backup = read_candidate::<T>(&backup_path)?;
-        if let Candidate::Valid(value) = &backup {
+        if let Candidate::Valid(value) = backup {
             let quarantined = self.quarantine_invalid_candidates([(&self.path, &primary)])?;
-            self.write_primary_without_backup_locked(value)?;
+            self.write_primary_without_backup_locked(&value)?;
             self.record_recovery("restored_backup", Some(&backup_path), quarantined);
-            return Ok(value.clone());
+            return Ok(value);
         }
 
         let second_backup_path = self.second_backup_path();
         let second_backup = read_candidate::<T>(&second_backup_path)?;
-        if let Candidate::Valid(value) = &second_backup {
+        if let Candidate::Valid(value) = second_backup {
             let quarantined = self
                 .quarantine_invalid_candidates([(&self.path, &primary), (&backup_path, &backup)])?;
-            self.write_primary_without_backup_locked(value)?;
+            self.write_primary_without_backup_locked(&value)?;
             self.record_recovery("restored_backup", Some(&second_backup_path), quarantined);
-            return Ok(value.clone());
+            return Ok(value);
         }
 
         let had_corruption =
@@ -159,16 +159,17 @@ impl DurableJsonStore {
 
     fn write_locked<T>(&self, value: &T) -> Result<()>
     where
-        T: Clone + Default + DeserializeOwned + Serialize,
+        T: DeserializeOwned + Serialize,
     {
         let data = serialize_and_validate(value)?;
-        let primary = read_candidate::<T>(&self.path)?;
+        // Back up the exact generation that passed validation. Release the
+        // decoded profile tree before reading the other generations.
+        let primary = read_candidate_with(&self.path, |_: T, bytes| bytes)?;
         let temp_path = self.temp_path();
         write_durable_file(&temp_path, &data)?;
-        validate_file::<T>(&temp_path)?;
 
         match primary {
-            Candidate::Valid(_) => self.prepare_backups_locked::<T>()?,
+            Candidate::Valid(bytes) => self.prepare_backups_locked::<T>(&bytes)?,
             Candidate::Invalid(error) => {
                 run_logger::warn(
                     "storage",
@@ -196,13 +197,12 @@ impl DurableJsonStore {
         let data = serialize_and_validate(value)?;
         let temp_path = self.temp_path();
         write_durable_file(&temp_path, &data)?;
-        validate_file::<T>(&temp_path)?;
         atomic_move(&temp_path, &self.path, true)
             .with_context(|| format!("Failed restoring {}", self.path.display()))?;
         Ok(())
     }
 
-    fn prepare_backups_locked<T>(&self) -> Result<()>
+    fn prepare_backups_locked<T>(&self, primary: &[u8]) -> Result<()>
     where
         T: DeserializeOwned,
     {
@@ -227,11 +227,8 @@ impl DurableJsonStore {
             Candidate::Missing => {}
         }
 
-        let data = fs::read(&self.path)
-            .with_context(|| format!("Failed reading {} for backup", self.path.display()))?;
         let backup_temp_path = self.backup_temp_path();
-        write_durable_file(&backup_temp_path, &data)?;
-        validate_file::<T>(&backup_temp_path)?;
+        write_durable_file(&backup_temp_path, primary)?;
         atomic_move(&backup_temp_path, &backup_path, true)
             .with_context(|| format!("Failed committing backup {}", backup_path.display()))?;
         Ok(())
@@ -336,18 +333,17 @@ where
     Ok(data)
 }
 
-fn validate_file<T>(path: &Path) -> Result<()>
+fn read_candidate<T>(path: &Path) -> Result<Candidate<T>>
 where
     T: DeserializeOwned,
 {
-    match read_candidate::<T>(path)? {
-        Candidate::Valid(_) => Ok(()),
-        Candidate::Missing => Err(anyhow!("{} disappeared before validation", path.display())),
-        Candidate::Invalid(error) => Err(anyhow!(error)),
-    }
+    read_candidate_with(path, |value, _| value)
 }
 
-fn read_candidate<T>(path: &Path) -> Result<Candidate<T>>
+fn read_candidate_with<T, U>(
+    path: &Path,
+    validated: impl FnOnce(T, Vec<u8>) -> U,
+) -> Result<Candidate<U>>
 where
     T: DeserializeOwned,
 {
@@ -367,7 +363,7 @@ where
         )));
     }
     Ok(match serde_json::from_slice(&data) {
-        Ok(value) => Candidate::Valid(value),
+        Ok(value) => Candidate::Valid(validated(value, data)),
         Err(error) => Candidate::Invalid(format!("Failed parsing {}: {}", path.display(), error)),
     })
 }
@@ -389,6 +385,13 @@ fn write_durable_file(path: &Path, data: &[u8]) -> Result<()> {
         .with_context(|| format!("Failed flushing {}", path.display()))?;
     file.sync_all()
         .with_context(|| format!("Failed syncing {}", path.display()))?;
+    // The supplied JSON was already decoded as the expected type. Byte
+    // equality also catches altered but still syntactically valid JSON.
+    drop(file);
+    let written = fs::read(path).with_context(|| format!("Failed verifying {}", path.display()))?;
+    if written != data {
+        return Err(anyhow!("{} failed write verification", path.display()));
+    }
     Ok(())
 }
 

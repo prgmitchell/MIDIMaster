@@ -151,14 +151,14 @@ export function createSessionRefresher({
       }
     }
 
-    if (focusedSessionChanged) {
-      actions.updateBindingTargetDisplays?.();
-    }
-
-    if ((sessionsStructureChanged || devicesStructureChanged) && !actions.isBindingInteractionActive()) {
-      actions.renderBindings();
-    } else if ((sessionsChanged || devicesChanged || focusedSessionChanged) && !actions.isBindingInteractionActive()) {
-      actions.updateBindingValues();
+    if (sessionsChanged || devicesChanged || focusedSessionChanged) {
+      if (actions.isBindingInteractionActive()) {
+        if (focusedSessionChanged) actions.updateBindingTargetDisplays?.();
+      } else if (sessionsStructureChanged || devicesStructureChanged) {
+        actions.renderBindings();
+      } else {
+        actions.updateBindingValues();
+      }
     }
 
     return {

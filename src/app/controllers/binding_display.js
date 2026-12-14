@@ -53,8 +53,9 @@ export function createBindingDisplay({ audioState, features, liveState }) {
       return;
     }
     audioState.focusedSession = normalized;
-    features.bindings?.updateBindingTargetDisplays?.();
-    if (!isBindingInteractionActive()) {
+    if (isBindingInteractionActive()) {
+      features.bindings?.updateBindingTargetDisplays?.();
+    } else {
       features.bindings?.updateBindingValues?.();
     }
   }
