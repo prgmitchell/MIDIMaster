@@ -70,8 +70,11 @@ export function createClientPreferences({
         return;
       }
 
-      const hydratedSettings = settingsStore.hydrate(settings);
-      applyAppearanceToDocument(hydratedSettings.appearance, { matchMediaSource: window });
+      // loadAppSettings already published these settings and applied the theme.
+      if (!loadedSettings) {
+        const hydratedSettings = settingsStore.hydrate(settings);
+        applyAppearanceToDocument(hydratedSettings.appearance, { matchMediaSource: window });
+      }
 
       for (const { field, snake, camel } of midiFields) {
         clientPreferences[field] = (settings[snake] ?? settings[camel]) || "";

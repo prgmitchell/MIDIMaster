@@ -227,18 +227,19 @@ export function createStartup({
       return;
     }
     diagnosticInfo("setup_listeners_start");
-    await setupListeners().catch((error) => {
+    const listeners = setupListeners().catch((error) => {
       diagnosticError("setup_listeners_failed", error);
     });
-    diagnosticInfo("setup_listeners_done");
     diagnosticInfo("load_app_settings_start");
     const loadedSettings = await features.settings.loadAppSettings({ applyLocale: false });
     diagnosticInfo("load_app_settings_done");
+    await listeners;
+    diagnosticInfo("setup_listeners_done");
     await initI18n(settingsStore.get().language || "en").catch((error) => {
       diagnosticError("i18n_init_failed", error);
+      applyTranslations();
     });
-    applyTranslations();
-    applyAppearanceToDocument(settingsStore.get().appearance);
+    if (!loadedSettings) applyAppearanceToDocument(settingsStore.get().appearance);
     bindSystemAppearanceListener();
     diagnosticInfo("hydrate_client_preferences_start");
     await hydrateClientPreferences(loadedSettings);

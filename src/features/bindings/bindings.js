@@ -242,7 +242,7 @@ export function createBindingsFeature({
       listControls.updateBindingTypeFilterUi();
       renderBindings();
       learnPanel.resetLearnPanelUi();
-      modal.renderConfigModal();
+      if (editorState.bindingId) modal.renderConfigModal();
     });
     listControls.queueBindingsScrollLayoutSync();
     midiLearn.updateAuxLearnUi();

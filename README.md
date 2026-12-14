@@ -42,7 +42,8 @@ guidelines, please open an issue.
 
 ## Development
 
-This repo is a Tauri v2 app. The frontend is plain static HTML/CSS/JS (no Node build step).
+This repo is a Tauri v2 app. Development mode loads the HTML, CSS and JavaScript directly.
+Packaged builds and desktop tests use esbuild to reduce WebView startup requests.
 
 Prerequisites:
 
@@ -58,9 +59,10 @@ cd MIDIMaster
 cargo tauri dev
 ```
 
-Build a local Windows bundle:
+To build a local Windows bundle, install Node.js 22 or newer and run the following from the repository root.
 
 ```powershell
+npm ci
 cargo tauri build
 ```
 

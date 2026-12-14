@@ -272,6 +272,13 @@ export function createConnectionsPanelController({
       if (tab?.dataset.tab) setActiveTab(tab.dataset.tab);
     });
     lifetime.listen(window, "midimaster:locale-changed", () => {
+      // Opening the panel already loads the catalog and builds its tabs.
+      // Invalidate hidden translations without starting that work at boot.
+      if (d.connectionsPanel?.closest(".hidden, [hidden]")) {
+        mountRunId++;
+        connectionsTabsSignature = "";
+        return;
+      }
       mountConnectionsTabs({ force: true, activeTabId: getCurrentActiveTab() }).catch(() => {});
     });
   }

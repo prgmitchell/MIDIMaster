@@ -95,14 +95,16 @@ export function createPluginRuntime({
     }
 
     try {
-      try {
-        pluginHost.setProfileState({
-          name: getActiveProfileName() || localStorage.getItem("activeProfileName") || "Default",
-          plugin_settings: getProfilePluginSettings() || {},
-        });
-      } catch {}
-
       if (!pluginHostStarted) {
+        // An existing host receives profile and binding changes from the
+        // profile loader. Only a new host needs an initial snapshot here.
+        try {
+          pluginHost.setProfileState({
+            name: getActiveProfileName() || localStorage.getItem("activeProfileName") || "Default",
+            plugin_settings: getProfilePluginSettings() || {},
+          });
+        } catch {}
+
         let manifests = null;
         try {
           manifests = await preloadPluginManifests();
@@ -119,11 +121,10 @@ export function createPluginRuntime({
           return { started: false, metadataChanged: false };
         }
         pluginHostStarted = true;
+        try {
+          pluginHost.setBindings(getBindings());
+        } catch {}
       }
-
-      try {
-        pluginHost.setBindings(getBindings());
-      } catch {}
 
       try {
         metadataChanged = await hydrateIntegrationDisplayMetadata();
@@ -131,7 +132,7 @@ export function createPluginRuntime({
 
       try {
         const connectionsPanel = getConnectionsPanel();
-        if (connectionsPanel && !connectionsPanel.classList.contains("hidden")) {
+        if (connectionsPanel && !connectionsPanel.closest(".hidden, [hidden]")) {
           await mountConnectionsTabs({ force: true });
         }
       } catch {}

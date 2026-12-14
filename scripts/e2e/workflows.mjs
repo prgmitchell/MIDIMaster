@@ -282,6 +282,17 @@ export const workflows = [
   [
     "one Plugins navigation runs one panel loading cycle",
     async (app) => {
+      // Start with an empty browser catalog cache, independent of earlier tests.
+      await app.stop();
+      await app.start();
+      await eventually(
+        () => app.eval("window.__MIDIMASTER_PERF__.snapshot().entries.some(e => e.name === 'background-init-complete')"),
+        "background initialization",
+      );
+      const catalogLoads = () => app.eval(
+        "window.__MIDIMASTER_PERF__.snapshot().entries.filter(e => e.kind === 'ipc' && e.name === 'fetch_store_catalog').length",
+      );
+      assert.equal(await catalogLoads(), 0, "startup loaded the hidden Plugins catalog");
       const transitions = await app.eval(`(async () => {
         const panel = document.querySelector("#connections-panel");
         const changes = [];
@@ -296,6 +307,7 @@ export const workflows = [
         } finally { observer.disconnect(); }
       })()`);
       assert.deepEqual(transitions, [null, "true"]);
+      assert.equal(await catalogLoads(), 1, "first Plugins navigation should load the catalog once");
       await app.click("[data-page='bindings']");
     },
   ],

@@ -4,7 +4,7 @@ export { supportedLocales };
 
 let currentLocale = "en";
 let englishCatalog = {};
-let activeCatalog = {};
+let activeCatalog = null;
 let catalogsLoaded = false;
 let warnedCatalogFallback = false;
 let englishCatalogPromise = null;
@@ -37,6 +37,11 @@ export async function initI18n(locale = "en") {
 export async function setLocale(locale = "en") {
   const request = ++localeRequest;
   const normalized = normalizeLocale(locale);
+  // Reloading Settings should not rebuild every binding. Still supersede an
+  // older pending request and retry translations that fell back to English.
+  if (activeCatalog && normalized === currentLocale && (normalized === "en" || activeCatalog !== englishCatalog)) {
+    return currentLocale;
+  }
   if (!catalogsLoaded) {
     englishCatalogPromise ??= loadCatalog("en").catch((error) => {
       englishCatalogPromise = null;
@@ -66,7 +71,7 @@ export async function setLocale(locale = "en") {
 
 export function t(key, params = {}) {
   const id = String(key || "");
-  const value = activeCatalog[id] ?? englishCatalog[id] ?? id;
+  const value = activeCatalog?.[id] ?? englishCatalog[id] ?? id;
   return interpolate(value, params);
 }
 
