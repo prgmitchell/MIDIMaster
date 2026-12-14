@@ -1,5 +1,35 @@
 use super::*;
 
+/// Summarize the actual queued bytes without logging individual controls.
+pub(super) fn replay_summary<'a>(messages: impl Iterator<Item = &'a [u8]>) -> String {
+    let (mut pitch, mut nonzero_pitch) = (0, 0);
+    let (mut notes, mut lit_notes) = (0, 0);
+    let (mut meters, mut active_meters) = (0, 0);
+    let mut pending = 0;
+    for bytes in messages {
+        pending += 1;
+        match bytes {
+            [0xe0..=0xef, low, high] => {
+                pitch += 1;
+                nonzero_pitch += i32::from(*low != 0 || *high != 0);
+            }
+            [0x90..=0x9f, _, velocity] => {
+                notes += 1;
+                lit_notes += i32::from(*velocity != 0);
+            }
+            [0xd0..=0xdf, level] => {
+                // The high nibble selects a Mackie strip even for a dark meter.
+                meters += 1;
+                active_meters += i32::from(level & 0x0f != 0);
+            }
+            _ => {}
+        }
+    }
+    format!(
+        "pending={pending} pitch_bend={pitch} nonzero_pitch={nonzero_pitch} notes={notes} lit_notes={lit_notes} meters={meters} active_meters={active_meters}"
+    )
+}
+
 pub(super) fn log_midi_input_if_needed(event: &MidiEvent, raw_message: &[u8]) {
     let raw_value = event.value_14.unwrap_or(event.value as u16);
     let max_value = diagnostic_max_value(&event.msg_type);

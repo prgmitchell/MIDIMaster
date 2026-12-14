@@ -23,6 +23,63 @@ import {
 
 export const midiSurfaces = [
   [
+    "MIDI tray startup restores all 40 addresses on late controller input without a manual resync",
+    async (app) => {
+      const ports = { inputs: ["Rex"], outputs: [synth, "Rex"] };
+      const routes = [{ ...route, input_device_name: "Rex", output_device_name: "Rex" }];
+      const motors = Array.from({ length: 8 }, (_, strip) => ({
+        ...binding("motor-" + strip, 224, "PitchBend", strip),
+        led_enabled: true,
+        led_control: {
+          device_id: route.input_device_id,
+          channel: 0,
+          controller: strip,
+          msg_type: "ChannelPressure",
+        },
+      }));
+      const buttons = Array.from({ length: 24 }, (_, i) => binding("lamp-" + i, i, "Note"));
+      const bindings = [...motors, ...buttons];
+      await withSurface(app, { bindings, ports, routes, inTray: true }, async () => {
+        assert.equal(await app.invoke("plugin:window|is_visible", { label: "main" }), false);
+        // A MIDI clock and active sensing don't indicate a usable control surface.
+        await send(app, [[0xf8], [0xfe]]);
+        const expected = [];
+        for (const [strip, motor] of motors.entries()) {
+          const level = (strip + 1) / 16;
+          await feedback(app, motor.id, level);
+          expected.push([0xe0 + strip, 0, 8 * (strip + 1)], [0xd0, 16 * strip + Math.round(12 * level)]);
+        }
+        const lamps = buttons.map((_, i) => note(i, i % 3 === 1 ? 127 : 0));
+        for (const [i, button] of buttons.entries()) await feedback(app, button.id, lamps[i][2] / 127);
+
+        // The port stays open. Its peer misses every write through the last startup replay.
+        await eventually(
+          async () =>
+            (await app.invoke("e2e_midi_output")).some(([, ms, bytes]) => ms >= 30000 && bytes[0] === 0xe0),
+          "last timed motor replay",
+          35000,
+        );
+        const events = await monitor(app);
+        await send(app, [note(1, 127), note(1, 0)]);
+        const [press] = await events(2);
+        assert.equal(press.mapped.binding_id, buttons[1].id);
+        assert.equal(press.mapped.toggle, false);
+        lamps[1] = note(1, 0);
+        const restored = await receive(app, [...expected, ...lamps], 3500);
+        assert.ok(restored.every(([port]) => port === "Rex"));
+        assert.equal(restored.filter(([, , [status]]) => (status & 0xf0) === 0xe0).length, 8);
+        assert.ok(!restored.some(([, , m]) => m[0] === 0x90 && m[1] === 1 && m[2] === 127));
+
+        // Ordinary input and meter decay refreshes must not keep driving the motors.
+        await send(app, [note(2, 127), note(2, 0)]);
+        const next = await receive(app, [note(2, 127)]);
+        await pause(1700);
+        const subsequent = [...next.map(([, , raw]) => raw), ...(await output(app))];
+        assert.ok(subsequent.every(([status]) => (status & 0xf0) !== 0xe0));
+      });
+    },
+  ],
+  [
     "MIDI routing discovers a late first surface and respects a saved empty selection",
     async (app) => {
       const ports = { inputs: desk.inputs, outputs: [synth] };

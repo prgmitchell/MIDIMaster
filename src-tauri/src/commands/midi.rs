@@ -329,10 +329,14 @@ pub fn start_midi_device_routes(
             "start_routes_partial"
         },
         &format!(
-            "requested={} connected={} failed={}",
+            "requested={} connected={} failed={} periodic_feedback_routes={}",
             desired.len(),
             connected_routes.len(),
-            failed_routes.len()
+            failed_routes.len(),
+            connected_routes
+                .iter()
+                .filter(|route| route.periodic_feedback)
+                .count()
         ),
     );
     emit_midi_routes_connection_status(

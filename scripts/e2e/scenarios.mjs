@@ -13,7 +13,7 @@ import { updater } from "./updater.mjs";
 import { audioDevices } from "./audio-devices.mjs";
 import { midiSurfaces } from "./midi-surfaces.mjs";
 import { midiInput } from "./midi-input.mjs";
-import { waveLinkSoundboards } from "./wavelink.mjs";
+import { waveLinkSoundboards, waveLinkStartup } from "./wavelink.mjs";
 
 const row = (id) => `[data-binding-id='perf-binding-${id}']`;
 const configure = async (app, id) => {
@@ -226,6 +226,7 @@ export const scenarios = [
     },
   ],
   ["Wave Link soundboards appear for populated libraries and trigger once per MIDI press", waveLinkSoundboards],
+  ["Wave Link tray startup sends restored faders, mute and meter without change notifications", waveLinkStartup],
   ...workflows,
   ...audioDevices,
   ...midiSurfaces,

@@ -103,7 +103,17 @@ impl MidiManager {
             let needs_reconnect = if let Some(existing) =
                 self.input_routes.get_mut(&route.input_device_id)
             {
-                existing.periodic_feedback = route.periodic_feedback;
+                if existing.periodic_feedback != route.periodic_feedback {
+                    existing.periodic_feedback = route.periodic_feedback;
+                    run_logger::info(
+                        "midi",
+                        "periodic_feedback_changed",
+                        &format!(
+                            "input_device_id={} output_device_id={} enabled={}",
+                            route.input_device_id, route.output_device_id, route.periodic_feedback
+                        ),
+                    );
+                }
                 if let Some(expected_name) = expected_input_device_name.as_deref() {
                     existing.input_device_name = expected_name.to_string();
                 }
@@ -296,6 +306,8 @@ impl MidiManager {
         let event_device_id = input_device_id.to_string();
         let last_input_seen_at_ms = Arc::new(AtomicU64::new(0));
         let callback_last_input_seen_at_ms = Arc::clone(&last_input_seen_at_ms);
+        let control_seen = Arc::new(AtomicBool::new(false));
+        let mut first_control = Some(Arc::clone(&control_seen));
 
         let resync_requested = Arc::new(AtomicBool::new(false));
         let scene_changed = Arc::clone(&resync_requested);
@@ -314,6 +326,10 @@ impl MidiManager {
                 if let Some(event) = parse_midi_message(&event_device_id, message) {
                     log_midi_input_if_needed(&event, message);
                     on_event(event);
+                    // Clock and active sensing can arrive before the surface is ready.
+                    if let Some(seen) = first_control.take() {
+                        seen.store(true, Ordering::Release);
+                    }
                 }
             },
             (),
@@ -337,6 +353,7 @@ impl MidiManager {
             input_connection_suspect_reason: None,
             input_inventory_generation: inventory_generation("input"),
             last_input_seen_at_ms,
+            startup_input: feedback_state::StartupInput::Waiting(control_seen),
             resync_requested,
             periodic_feedback: false,
         })

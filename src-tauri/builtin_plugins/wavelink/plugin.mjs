@@ -877,8 +877,7 @@ function createProfileState({
   flushVolumeWrites,
   getChannelEffects,
   setChannelEffectEnabled,
-  invalidateFeedback,
-  resetVolumeState
+  onVolumeRestored
 }) {
   const flush = createVolumeFlush(state, flushVolumeWrites, "Wave Link");
   async function prepareStateCapture({ refresh }) {
@@ -929,7 +928,9 @@ function createProfileState({
     }
     if (!source(target) || !Number.isFinite(saved.volume) || typeof saved.muted !== "boolean")
       return false;
+    const socket = state.wsId;
     await flush();
+    if (state.wsId !== socket || state.disposed) return false;
     const endpoint = normalizeEndpoint({ Integration: target });
     const values = {
       level: Math.max(0, Math.min(1, saved.volume)),
@@ -943,10 +944,11 @@ function createProfileState({
       endpoint.identifier ? "setChannel" : "setMix",
       params
     );
-    if (!response.ok) return false;
-    Object.assign(source(target), values);
-    resetVolumeState?.();
-    invalidateFeedback?.();
+    if (!response.ok || state.wsId !== socket || state.disposed) return false;
+    const item = source(target);
+    if (!item) return false;
+    Object.assign(item, values);
+    onVolumeRestored(endpoint);
     return true;
   }
   return { prepareStateCapture, captureTargetState, restoreTargetState };
@@ -977,11 +979,13 @@ function registerPluginIntegration({
       flushVolumeWrites: volume.flushVolumeWrites,
       getChannelEffects: feedback.getChannelEffects,
       setChannelEffectEnabled: feedback.setChannelEffectEnabled,
-      invalidateFeedback: feedback.invalidateFeedback,
-      resetVolumeState: () => {
-        volume.clearLastSentVolumes?.();
+      onVolumeRestored(endpoint) {
+        volume.clearLastSentVolumes();
         localVolumeIntentByEndpoint.clear();
         primaryFeedbackIntentByBinding.clear();
+        feedback.invalidateFeedback({ retryInterrupted: true });
+        if (endpoint.identifier) volume.scheduleChannelsRefresh();
+        else volume.scheduleMixesRefresh();
       }
     }),
     describeTarget: (target) => {

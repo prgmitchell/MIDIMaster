@@ -105,6 +105,7 @@ struct MidiInputRoute {
     input_connection_suspect_reason: Option<String>,
     input_inventory_generation: u64,
     last_input_seen_at_ms: Arc<AtomicU64>,
+    startup_input: feedback_state::StartupInput,
     resync_requested: Arc<AtomicBool>,
     periodic_feedback: bool,
 }

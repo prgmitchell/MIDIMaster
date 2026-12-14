@@ -7,8 +7,7 @@ export function createProfileState({
   flushVolumeWrites,
   getChannelEffects,
   setChannelEffectEnabled,
-  invalidateFeedback,
-  resetVolumeState,
+  onVolumeRestored,
 }) {
   const flush = createVolumeFlush(state, flushVolumeWrites, "Wave Link");
   async function prepareStateCapture({ refresh }) {
@@ -74,7 +73,9 @@ export function createProfileState({
       typeof saved.muted !== "boolean"
     )
       return false;
+    const socket = state.wsId;
     await flush();
+    if (state.wsId !== socket || state.disposed) return false;
     const endpoint = normalizeEndpoint({ Integration: target });
     const values = {
       level: Math.max(0, Math.min(1, saved.volume)),
@@ -92,10 +93,11 @@ export function createProfileState({
       endpoint.identifier ? "setChannel" : "setMix",
       params,
     );
-    if (!response.ok) return false;
-    Object.assign(source(target), values);
-    resetVolumeState?.();
-    invalidateFeedback?.();
+    if (!response.ok || state.wsId !== socket || state.disposed) return false;
+    const item = source(target);
+    if (!item) return false;
+    Object.assign(item, values);
+    onVolumeRestored(endpoint);
     return true;
   }
 

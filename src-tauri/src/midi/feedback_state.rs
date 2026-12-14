@@ -8,12 +8,50 @@ struct OutputValue {
     retire: bool,
 }
 
+// An open port can be ready long before the controller behind it.
+pub(super) enum StartupInput {
+    Waiting(Arc<AtomicBool>),
+    Settling,
+    Seen,
+}
+
+impl MidiInputRoute {
+    fn late_input_due(&mut self, allow_replay: bool) -> bool {
+        match &self.startup_input {
+            StartupInput::Waiting(seen) if seen.load(Ordering::Acquire) => {
+                run_logger::info(
+                    "midi",
+                    "first_control_input",
+                    &format!(
+                        "input_device_id={} output_device_id={} periodic_feedback={} replay_scheduled={}",
+                        self.input_device_id, self.output_device_id, self.periodic_feedback, allow_replay
+                    ),
+                );
+                // Give the dispatcher a cycle to apply the first gesture. Read
+                // current values at replay time, never capture a stale snapshot.
+                self.startup_input = if allow_replay {
+                    StartupInput::Settling
+                } else {
+                    StartupInput::Seen
+                };
+                false
+            }
+            StartupInput::Settling => {
+                self.startup_input = StartupInput::Seen;
+                allow_replay
+            }
+            _ => false,
+        }
+    }
+}
+
 /// One current value per physical address. A reconnect invalidates delivery
 /// without losing the latest desired state, including auxiliary indicators.
 #[derive(Default)]
 pub(super) struct OutputFeedback {
     values: BTreeMap<(u8, u8), OutputValue>,
-    startup_replays: VecDeque<Instant>,
+    startup_replays: VecDeque<(Instant, u64)>,
+    last_resync: Option<Instant>,
 }
 
 impl OutputFeedback {
@@ -22,21 +60,34 @@ impl OutputFeedback {
         // listening. Retry only after a real open, using the current values.
         self.invalidate(None);
         self.startup_replays = [2, 10, 30]
-            .map(|secs| now + Duration::from_secs(secs))
+            .map(|secs| (now + Duration::from_secs(secs), secs))
             .into();
+        self.last_resync = None;
     }
 
-    fn replay_if_due(&mut self, now: Instant) -> bool {
+    fn replay_if_due(&mut self, now: Instant) -> Option<u64> {
         // A delayed poll or a resume from sleep needs just one replay.
-        let mut due = false;
-        while self.startup_replays.front().is_some_and(|at| *at <= now) {
-            self.startup_replays.pop_front();
-            due = true;
+        let mut due = None;
+        while self
+            .startup_replays
+            .front()
+            .is_some_and(|(at, _)| *at <= now)
+        {
+            due = self.startup_replays.pop_front().map(|(_, secs)| secs);
         }
-        if due {
+        if due.is_some() {
             self.invalidate(None);
         }
         due
+    }
+
+    fn needs_late_replay(&self, now: Instant) -> bool {
+        // A scheduled replay already covers early input. Avoid duplicating a
+        // manual resync when the user immediately tests the controller.
+        self.startup_replays.is_empty()
+            && self
+                .last_resync
+                .is_none_or(|at| now.duration_since(at) >= Duration::from_secs(2))
     }
 
     pub(super) fn stage(
@@ -177,48 +228,75 @@ impl MidiManager {
 
     pub(crate) fn refresh_pending_feedback(&mut self, periodic: bool) {
         let now = Instant::now();
-        for route in self.input_routes.values() {
+        let mut replays = HashMap::new();
+        for route in self.input_routes.values_mut() {
+            let Some(output) = self.output_routes.get_mut(&route.output_device_id) else {
+                continue;
+            };
             let reset = route.resync_requested.swap(false, Ordering::AcqRel);
-            if reset || (periodic && route.periodic_feedback) {
-                if let Some(output) = self.output_routes.get_mut(&route.output_device_id) {
-                    // Scene changes reset the physical unit, including shared routes.
-                    output
-                        .feedback
-                        .invalidate((!reset).then_some(route.input_device_id.as_str()));
-                    if reset {
-                        run_logger::info(
-                            "midi",
-                            "feedback_resync",
-                            &format!(
-                                "input_device_id={} output_device_id={} cached_messages={}",
-                                route.input_device_id,
-                                route.output_device_id,
-                                output.feedback.values.len()
-                            ),
-                        );
-                    }
-                }
+            let late = route.late_input_due(!reset && output.feedback.needs_late_replay(now));
+            if reset || late || (periodic && route.periodic_feedback) {
+                // Scene changes reset the physical unit, including shared routes.
+                output
+                    .feedback
+                    .invalidate((!reset).then_some(route.input_device_id.as_str()));
+            }
+            if reset {
+                output.feedback.last_resync = Some(now);
+                replays.insert(
+                    &route.output_device_id,
+                    ("feedback_resync", &route.input_device_id),
+                );
+            } else if late {
+                replays
+                    .entry(&route.output_device_id)
+                    .or_insert(("late_input_feedback_replay", &route.input_device_id));
             }
         }
         let pending: Vec<_> = self
             .output_routes
             .iter_mut()
             .filter_map(|(id, output)| {
-                if output.feedback.replay_if_due(now) {
-                    run_logger::info(
-                        "midi",
-                        "startup_feedback_replay",
-                        &format!(
-                            "output_device_id={id} cached_messages={}",
-                            output.feedback.values.len()
-                        ),
-                    );
-                }
-                output.feedback.pending().then(|| id.clone())
+                let feedback = &mut output.feedback;
+                let timed = feedback.replay_if_due(now);
+                let report = replays
+                    .get(id)
+                    .map(|(event, input)| (*event, format!("input_device_id={input}")))
+                    .or_else(|| {
+                        timed.map(|seconds| {
+                            ("startup_feedback_replay", format!("delay_s={seconds}"))
+                        })
+                    })
+                    .map(|(event, detail)| {
+                        let messages = feedback
+                            .values
+                            .values()
+                            .filter(|v| v.pending)
+                            .map(|v| v.bytes.as_slice());
+                        let summary = replay_summary(messages);
+                        let cached = feedback.values.len();
+                        (
+                            event,
+                            format!(
+                                "output_device_id={id} {detail} cached_messages={cached} {summary}"
+                            ),
+                        )
+                    });
+                let pending = feedback.pending();
+                (pending || report.is_some()).then(|| (id.clone(), pending, report))
             })
             .collect();
-        for output in pending {
-            let _ = self.flush_output_feedback(&output);
+        for (output, has_messages, report) in pending {
+            let status = if !has_messages {
+                "empty"
+            } else if self.flush_output_feedback(&output).is_ok() {
+                "ok"
+            } else {
+                "failed"
+            };
+            if let Some((event, summary)) = report {
+                run_logger::info("midi", event, &format!("{summary} driver_flush={status}"));
+            }
         }
     }
 }

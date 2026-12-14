@@ -48,18 +48,31 @@ async function setPorts(app, ports) {
   await rename(file + ".tmp", file);
 }
 
-// Start the real desktop from a saved profile. Only the driver and the
-// destination integration are synthetic. Restore the suite's files on exit.
+// Start the real desktop from a saved profile with isolated MIDI ports.
+// Restore the suite's files on exit.
 async function withSurface(
   app,
-  { bindings, routes = [route], ports = desk, configured = true, targetStates = [] },
+  {
+    bindings,
+    routes = [route],
+    ports = desk,
+    configured = true,
+    targetStates = [],
+    inTray = false,
+    networkMode = "offline",
+  },
   run,
 ) {
   const { name, osd_settings } = await app.invoke("get_active_profile");
   const path = join(app.data, "profiles.json");
+  const settingsPath = join(app.data, "app_settings.json");
   await app.stop();
   const original = await readFile(path);
+  const settings = inTray && (await readFile(settingsPath));
   try {
+    if (settings) {
+      await writeFile(settingsPath, JSON.stringify({ ...JSON.parse(settings), start_in_tray: true }));
+    }
     await setPorts(app, ports);
     await writeFile(
       path,
@@ -74,7 +87,7 @@ async function withSurface(
         },
       ]),
     );
-    await app.start();
+    await app.start(networkMode);
     await eventually(
       () => app.eval("window.__MIDIMASTER_PERF__.snapshot().entries.some(e => e.name === 'midi-ready')"),
       "MIDI startup",
@@ -86,6 +99,7 @@ async function withSurface(
     await run(name);
   } finally {
     await app.stop();
+    if (settings) await writeFile(settingsPath, settings);
     await writeFile(path, original);
     await unlink(join(app.data, "e2e-midi.json"));
     await app.start();
