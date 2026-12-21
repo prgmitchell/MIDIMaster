@@ -177,10 +177,11 @@ impl MidiManager {
                     ),
                 );
             }
-            let mut input_route = match self.connect_input_route(
+            let input_route = match self.connect_input_route(
                 &route.input_device_id,
                 &route.output_device_id,
                 expected_input_device_name.as_deref(),
+                route.periodic_feedback,
                 on_event.clone(),
             ) {
                 Ok(route) => route,
@@ -201,7 +202,6 @@ impl MidiManager {
                 }
             };
             self.feedback_revision = self.feedback_revision.wrapping_add(1);
-            input_route.periodic_feedback = route.periodic_feedback;
             self.input_routes
                 .insert(route.input_device_id.clone(), input_route);
             if reconnecting {
@@ -288,6 +288,7 @@ impl MidiManager {
         input_device_id: &str,
         output_device_id: &str,
         expected_input_device_name: Option<&str>,
+        periodic_feedback: bool,
         on_event: Arc<dyn Fn(MidiEvent) + Send + Sync + 'static>,
     ) -> Result<MidiInputRoute> {
         let mut midi_in = MidiInput::new("MIDIMaster")?;
@@ -355,7 +356,7 @@ impl MidiManager {
             last_input_seen_at_ms,
             startup_input: feedback_state::StartupInput::Waiting(control_seen),
             resync_requested,
-            periodic_feedback: false,
+            periodic_feedback,
         })
     }
 

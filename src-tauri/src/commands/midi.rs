@@ -62,20 +62,6 @@ fn route_status_json(routes: &[MidiDeviceRoute]) -> Vec<serde_json::Value> {
         .collect()
 }
 
-fn routes_from_pairs(pairs: Vec<(String, String)>) -> Vec<MidiDeviceRoute> {
-    pairs
-        .into_iter()
-        .map(|(input_device_id, output_device_id)| MidiDeviceRoute {
-            input_device_id: Some(input_device_id),
-            output_device_id: Some(output_device_id),
-            input_device_name: None,
-            output_device_name: None,
-            enabled: true,
-            periodic_feedback: false,
-        })
-        .collect()
-}
-
 fn emit_midi_routes_connection_status(
     app: &AppHandle,
     routes: &[MidiDeviceRoute],
@@ -163,12 +149,9 @@ pub fn start_midi_device(
         ),
     );
     let route = MidiDeviceRoute {
-        input_device_id: Some(input_device_id.clone()),
-        output_device_id: Some(output_device_id.clone()),
-        input_device_name: None,
-        output_device_name: None,
-        enabled: true,
-        periodic_feedback: false,
+        input_device_id: Some(input_device_id),
+        output_device_id: Some(output_device_id),
+        ..MidiDeviceRoute::default()
     };
     start_midi_device_routes(app, state, vec![route], None, None, None)
 }
@@ -381,7 +364,7 @@ pub fn stop_midi_route(
     let (output_device_id, remaining_routes) = {
         let mut midi = state.midi.lock().map_err(|_| "Lock poisoned".to_string())?;
         let output_device_id = midi.stop_route(&input_device_id);
-        let remaining_routes = routes_from_pairs(midi.active_routes());
+        let remaining_routes = midi.active_route_details();
         (output_device_id, remaining_routes)
     };
     state.forget_controls(&mut dispatch, |key| key.device_id == input_device_id);

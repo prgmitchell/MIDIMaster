@@ -94,10 +94,25 @@ export const midiSurfaces = [
           () => app.query("#midi-device", "e.title === 'Desk'"),
           "connected surface in the toolbar",
         );
-        assert.equal(
-          (await app.invoke("get_active_profile")).midi_device_preference.routes[0].output_device_id,
-          "midi:1",
+        const saved = (await app.invoke("get_active_profile")).midi_device_preference.routes[0];
+        assert.equal(saved.output_device_id, "midi:1");
+        assert.equal(saved.periodic_feedback, true);
+        await app.click(".midi-routes-button");
+        const refresh = () => app.query("#midi-route-periodic-0", "e.getAttribute('aria-pressed')");
+        assert.equal(await refresh(), "true");
+        await app.click("#midi-route-periodic-0");
+        await app.click("#midi-routes-apply");
+        await eventually(
+          async () =>
+            (await app.invoke("get_active_profile")).midi_device_preference.routes[0].periodic_feedback === false,
+          "refresh disabled for the new route",
         );
+        await app.stop();
+        await app.start();
+        await eventually(() => app.query("#midi-device", "e.title === 'Desk'"), "restored route");
+        await app.click(".midi-routes-button");
+        assert.equal(await refresh(), "false");
+        await app.click("#midi-routes-cancel");
       });
       await withSurface(app, { bindings: [], routes: [] }, async () => {
         assert.deepEqual(await app.invoke("get_midi_route_health"), []);

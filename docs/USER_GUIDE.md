@@ -34,7 +34,7 @@ Notes:
 - Every active MIDI input route requires an output device.
 - Motorized faders and LEDs receive feedback through the output paired with the binding's input route.
 - After an output connects, MIDIMaster resends the current positions and lights after about 2, 10, and 30 seconds. If the first control input arrives later, MIDIMaster refreshes that route once more. The control still performs its assigned action.
-- In **MIDI Routes**, choose **Resync feedback** to refresh a silent controller without touching its controls. To keep refreshing a route, enable **Refresh feedback every 10 s** and select **Apply Changes**.
+- **Refresh feedback every 10 s** is on by default. A controller that connects late can recover its positions and lights without a button press. To turn this off for a route, open **MIDI Routes**, click the clock and select **Apply Changes**. You can also choose **Resync feedback** for an immediate refresh.
 - Duplicate input routes are prevented. Sharing one output is allowed and marked with a `Shared` badge.
 - If a saved route is temporarily unavailable, other routes remain active and MIDIMaster retries the missing route automatically.
 - Disable a route to disconnect that MIDI session while keeping it saved. `Disconnect All` disables all routes and stops MIDI until you re-enable a route.

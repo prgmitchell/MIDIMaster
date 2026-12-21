@@ -22,7 +22,7 @@ impl Default for MidiDeviceRoute {
             input_device_name: None,
             output_device_name: None,
             enabled: true,
-            periodic_feedback: false,
+            periodic_feedback: true,
         }
     }
 }
