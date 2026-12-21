@@ -97,6 +97,7 @@ pub(crate) fn commit_binding_edits(
             plugin_settings: Default::default(),
             midi_device_preference: Default::default(),
             midi_device_preference_set: false,
+            midi_feedback_defaults_version: model::MidiDeviceRoute::FEEDBACK_DEFAULTS_VERSION,
             target_states: vec![],
         });
     let previous = active.clone();

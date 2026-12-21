@@ -190,6 +190,8 @@ pub struct AppSettings {
     pub midi_input_device_name: Option<String>,
     pub midi_output_device_name: Option<String>,
     pub midi_device_routes: Vec<MidiDeviceRoute>,
+    #[serde(default)]
+    pub midi_feedback_defaults_version: u32,
     pub active_profile_name: Option<String>,
     pub compact_bindings: bool,
     pub auto_check_updates: bool,
@@ -216,6 +218,7 @@ impl Default for AppSettings {
             midi_input_device_name: None,
             midi_output_device_name: None,
             midi_device_routes: Vec::new(),
+            midi_feedback_defaults_version: MidiDeviceRoute::FEEDBACK_DEFAULTS_VERSION,
             active_profile_name: None,
             compact_bindings: false,
             auto_check_updates: true,
@@ -261,7 +264,12 @@ impl AppSettingsStore {
     }
 
     pub fn load(&self) -> Result<AppSettings> {
-        self.storage.load_or_default()
+        let mut settings: AppSettings = self.storage.load_or_default()?;
+        MidiDeviceRoute::upgrade_feedback_defaults(
+            &mut settings.midi_device_routes,
+            &mut settings.midi_feedback_defaults_version,
+        );
+        Ok(settings)
     }
 
     pub fn save(&self, settings: &AppSettings) -> Result<()> {

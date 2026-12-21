@@ -23,6 +23,40 @@ import {
 
 export const midiSurfaces = [
   [
+    "MIDI tray startup upgrades a silent network route and restores feedback after all startup retries",
+    async (app) => {
+      const ports = { inputs: ["Rex"], outputs: [synth, "Rex"] };
+      const routes = [{ ...route, input_device_name: "Rex", output_device_name: "Rex" }];
+      const motors = [1, 2, 3, 4, 5, 7].map((strip) => binding("motor-" + strip, 224, "PitchBend", strip));
+      const light = binding("light", 16, "Note");
+      const bindings = [...motors, light];
+      await withSurface(app, { bindings, ports, routes, inTray: true, legacyFeedback: true }, async () => {
+        assert.equal(await app.invoke("plugin:window|is_visible", { label: "main" }), false);
+        const profile = await app.invoke("get_active_profile");
+        assert.deepEqual(profile.midi_device_preference.routes, [{ ...routes[0], periodic_feedback: true }]);
+        const expected = [note(16, 127)];
+        await feedback(app, light.id, 1);
+        for (const [i, motor] of motors.entries()) {
+          await feedback(app, motor.id, (i + 1) / 16);
+          expected.push([0xe0 + motor.control.channel, 0, 8 * (i + 1)]);
+        }
+
+        // The driver accepts every write, but the receiver only starts listening
+        // after the last startup burst. No input, reconnect or Resync follows.
+        await eventually(
+          async () =>
+            (await app.invoke("e2e_midi_output")).some(([, ms, [status]]) => ms >= 30000 && status === 0xe7),
+          "last startup replay",
+          35000,
+        );
+        await pause(2000);
+        await output(app);
+        const restored = await receive(app, expected, 12000);
+        assert.ok(restored.every(([port, ms]) => port === "Rex" && ms >= 32000));
+      });
+    },
+  ],
+  [
     "MIDI tray startup restores all 40 addresses on late controller input without a manual resync",
     async (app) => {
       const ports = { inputs: ["Rex"], outputs: [synth, "Rex"] };

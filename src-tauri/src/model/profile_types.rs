@@ -28,6 +28,21 @@ impl Default for MidiDeviceRoute {
 }
 
 impl MidiDeviceRoute {
+    pub const FEEDBACK_DEFAULTS_VERSION: u32 = 1;
+
+    // 4.9.15–17 persisted false for both untouched routes and manual opt-outs.
+    // Only reset pre-upgrade files. Live route edits must keep an explicit false.
+    pub(crate) fn upgrade_feedback_defaults(routes: &mut [Self], version: &mut u32) -> bool {
+        if *version >= Self::FEEDBACK_DEFAULTS_VERSION {
+            return false;
+        }
+        for route in routes {
+            route.periodic_feedback = true;
+        }
+        *version = Self::FEEDBACK_DEFAULTS_VERSION;
+        true
+    }
+
     pub fn from_legacy(
         input_device_id: Option<String>,
         output_device_id: Option<String>,
@@ -141,6 +156,8 @@ pub struct Profile {
     pub midi_device_preference: MidiDevicePreference,
     #[serde(default)]
     pub midi_device_preference_set: bool,
+    #[serde(default)]
+    pub midi_feedback_defaults_version: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub target_states: Vec<ProfileTargetState>,
 }
@@ -188,6 +205,11 @@ impl Profile {
 
     pub fn normalize_for_storage(&mut self) -> bool {
         let mut changed = self.strip_derived_integration_icons();
+        // New profiles can come from the editor without any storage metadata.
+        if self.midi_feedback_defaults_version < MidiDeviceRoute::FEEDBACK_DEFAULTS_VERSION {
+            self.midi_feedback_defaults_version = MidiDeviceRoute::FEEDBACK_DEFAULTS_VERSION;
+            changed = true;
+        }
         changed |= super::profile_feedback::normalize_for_storage(self);
         let mut clear_assign_binding_ids = self
             .plugin_settings
@@ -235,6 +257,10 @@ impl Profile {
 
     pub fn restore_from_storage(&mut self) -> bool {
         let mut changed = self.strip_derived_integration_icons();
+        changed |= MidiDeviceRoute::upgrade_feedback_defaults(
+            &mut self.midi_device_preference.routes,
+            &mut self.midi_feedback_defaults_version,
+        );
         changed |= super::profile_feedback::restore_from_storage(self);
         let Some(compat_value) = self.plugin_settings.remove(CLEAR_ASSIGN_MODES_COMPAT_KEY) else {
             return changed;

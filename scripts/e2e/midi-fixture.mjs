@@ -59,6 +59,7 @@ async function withSurface(
     configured = true,
     targetStates = [],
     inTray = false,
+    legacyFeedback = false,
     networkMode = "offline",
   },
   run,
@@ -84,6 +85,7 @@ async function withSurface(
           osd_settings: { ...osd_settings, enabled: false },
           midi_device_preference: { routes },
           midi_device_preference_set: configured,
+          ...(!legacyFeedback && { midi_feedback_defaults_version: 1 }),
         },
       ]),
     );
