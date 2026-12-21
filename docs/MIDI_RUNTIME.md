@@ -38,11 +38,11 @@ Versions 4.9.15 through 4.9.17 stored the same flag for the default and an expli
 
 ## Verification
 
-The silent network test starts in the tray with a pre-upgrade route, discards the first 32 seconds of output and checks that six motor positions and a button light arrive without any input or manual refresh. Another desktop test turns the default off in MIDI Routes and verifies it remains off after a restart.
-
 Run `npm test` on Windows for the Tauri and WebView2 desktop suite. Use `npm run test:e2e -- --filter "^MIDI|startup replays|^Wave Link"` for the controller scenarios. The [E2E driver](../src-tauri/src/midi/e2e.rs) supplies isolated MIDI ports, delivers raw input through the registered callback and records encoded output. The application opens routes, dispatches input and manages feedback on its normal timers.
 
-The startup scenario publishes plugin state before the output appears, discards early writes and checks the three retries with periodic refresh disabled. It changes volume between retries, checks the new motor and meter values, clicks Resync and exercises the mapped button. The tray startup scenario sends clock and active sensing, discards all three retries and then presses a mapped button. It checks the updated state of 8 motors, 8 meters and 24 lights, and verifies that the next press does not trigger another motor replay.
+The startup scenario publishes plugin state before the output appears, discards early writes and checks the three retries with periodic refresh disabled. It changes volume between retries, checks the new motor and meter values, clicks Resync and exercises the mapped button.
+
+The tray startup scenario opens a pre-upgrade route, sends clock and active sensing and ignores the first 32 seconds of output. It checks all 8 motors, 8 meters and 24 lights before any control input and again just after pressing a mapped button. The next press must not trigger another motor replay. A separate routing scenario turns off refresh in MIDI Routes and verifies that choice survives a restart.
 
 The [Wave Link tray scenario](../scripts/e2e/wavelink.mjs) starts a local mixer at zero and acknowledges saved channel and mix settings without sending change notifications. The plugin reads back the applied levels after a successful restore. The test checks two motor positions, a mute light and a meter, including a mix level that the mixer limited below the saved value.
 

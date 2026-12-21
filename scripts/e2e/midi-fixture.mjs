@@ -129,11 +129,12 @@ async function monitor(app, event = "midi_event") {
   };
 }
 
-async function receive(app, expected, timeout) {
+async function receive(app, expected, timeout, listenFromMs = 0) {
   const packets = [];
   await eventually(
     async () => {
-      packets.push(...(await app.invoke("e2e_midi_output")));
+      const batch = await app.invoke("e2e_midi_output");
+      packets.push(...batch.filter(([, ms]) => ms >= listenFromMs));
       return expected.every((bytes) => packets.some(([, , raw]) => isDeepStrictEqual(raw, bytes)));
     },
     "MIDI output " + JSON.stringify(expected),
