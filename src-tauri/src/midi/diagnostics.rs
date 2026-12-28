@@ -72,17 +72,19 @@ pub(super) fn log_feedback_sent_if_needed(
     msg_type: &MidiMessageType,
     feedback: &FeedbackMessage,
 ) {
+    let physical = &feedback.physical;
+    let logical = feedback.logical.as_ref().unwrap_or(physical);
     let key = MidiDiagnosticKey {
         route: format!("{}->{}", input_device_id, output_device_id),
-        channel: feedback.physical_channel,
-        controller: feedback.physical_controller,
-        msg_type: feedback.physical_msg_type.clone(),
+        channel: physical.channel,
+        controller: physical.controller,
+        msg_type: physical.msg_type.clone(),
     };
     let Some(reason) = diagnostic_log_reason(
         &FEEDBACK_DIAGNOSTICS,
         key,
-        feedback.physical_raw_midi_value,
-        diagnostic_max_value(&feedback.physical_msg_type),
+        physical.raw_midi_value,
+        diagnostic_max_value(&physical.msg_type),
     ) else {
         return;
     };
@@ -99,14 +101,14 @@ pub(super) fn log_feedback_sent_if_needed(
             channel,
             controller,
             msg_type,
-            feedback.physical_channel,
-            feedback.physical_controller,
-            feedback.physical_msg_type,
-            feedback.normalized_value,
-            feedback.logical_raw_midi_value,
-            feedback.physical_raw_midi_value,
-            format_midi_bytes(&feedback.logical_bytes),
-            format_midi_bytes(&feedback.physical_bytes)
+            physical.channel,
+            physical.controller,
+            physical.msg_type,
+            logical.normalized_value,
+            logical.raw_midi_value,
+            physical.raw_midi_value,
+            format_midi_bytes(logical.value_bytes()),
+            format_midi_bytes(physical.value_bytes())
         ),
     );
 }

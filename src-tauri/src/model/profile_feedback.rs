@@ -2,7 +2,7 @@
 //! IPC still uses AlwaysOn; only disk/export storage uses the compatible fallback.
 use super::{FeedbackMode, Profile};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 const COMPAT_KEY: &str = "__midimaster_core_led_modes";
 
@@ -46,6 +46,10 @@ pub(super) fn normalize_for_storage(profile: &mut Profile) -> bool {
             &binding.id,
             &mut modes.always_on_binding_ids,
         );
+        if binding.additional_outputs.is_empty() {
+            modes.always_on_outputs.remove(&binding.id);
+            continue;
+        }
         let ids = modes
             .always_on_outputs
             .entry(binding.id.clone())
@@ -60,12 +64,13 @@ pub(super) fn normalize_for_storage(profile: &mut Profile) -> bool {
                 .any(|output| output.id == *id)
         });
     }
-    modes
-        .always_on_binding_ids
-        .retain(|id| profile.bindings.iter().any(|b| b.id == *id));
-    modes
-        .always_on_outputs
-        .retain(|id, outputs| !outputs.is_empty() && profile.bindings.iter().any(|b| b.id == *id));
+    if !modes.always_on_binding_ids.is_empty() || !modes.always_on_outputs.is_empty() {
+        let live: HashSet<_> = profile.bindings.iter().map(|b| &b.id).collect();
+        modes.always_on_binding_ids.retain(|id| live.contains(id));
+        modes
+            .always_on_outputs
+            .retain(|id, outputs| !outputs.is_empty() && live.contains(id));
+    }
     if modes.always_on_binding_ids.is_empty() && modes.always_on_outputs.is_empty() {
         changed |= profile.plugin_settings.remove(COMPAT_KEY).is_some();
     } else {

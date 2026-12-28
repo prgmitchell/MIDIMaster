@@ -22,14 +22,10 @@ impl MidiManager {
             send.controller,
             send.value,
             &send.msg_type,
-            if send.use_binding_protocol {
-                Some(binding)
-            } else {
-                None
-            },
+            send.use_binding_protocol.then_some(binding),
             &output.output_device_name,
         );
-        Some((route.output_device_id.clone(), message.physical_messages))
+        Some((route.output_device_id.clone(), message.physical.messages))
     }
 
     pub(crate) fn automatic_led_output(
@@ -56,23 +52,15 @@ impl MidiManager {
     pub(super) fn send_resolved_binding_feedback(
         &mut self,
         binding: &Binding,
-        send: Option<BindingLightFeedbackSend>,
+        send: BindingLightFeedbackSend,
     ) -> Result<()> {
-        let Some(send) = send else {
-            return Ok(());
-        };
-        let binding_context = if send.use_binding_protocol {
-            Some(binding)
-        } else {
-            None
-        };
         self.send_feedback_inner(
             &send.device_id,
             send.channel,
             send.controller,
             send.value,
             send.msg_type,
-            binding_context,
+            send.use_binding_protocol.then_some(binding),
         )
     }
 
@@ -85,10 +73,10 @@ impl MidiManager {
         binding: &Binding,
         level: f32,
     ) -> Result<()> {
-        let send = self.led_feedback_send(binding, level);
-        let meter = send
-            .as_ref()
-            .is_some_and(|s| s.msg_type == MidiMessageType::ChannelPressure);
+        let Some(send) = self.led_feedback_send(binding, level) else {
+            return Ok(());
+        };
+        let meter = send.msg_type == MidiMessageType::ChannelPressure;
         self.with_forced_feedback(meter, |midi| {
             midi.send_resolved_binding_feedback(binding, send)
         })
@@ -105,23 +93,8 @@ impl MidiManager {
     pub fn send_binding_light_feedback(&mut self, binding: &Binding, value: f32) -> Result<()> {
         let mut result = Ok(());
         for send in binding_light_feedback_sends(binding, value) {
-            let binding_context = if send.use_binding_protocol {
-                Some(binding)
-            } else {
-                None
-            };
-            if let Err(err) = self.send_feedback_inner(
-                &send.device_id,
-                send.channel,
-                send.controller,
-                send.value,
-                send.msg_type,
-                binding_context,
-            ) {
-                if result.is_ok() {
-                    result = Err(err);
-                }
-            }
+            // Attempt every destination, returning the first failure.
+            result = result.and(self.send_resolved_binding_feedback(binding, send));
         }
         result
     }
@@ -170,33 +143,14 @@ impl MidiManager {
             return Ok(());
         }
 
-        let resolved_route = self
-            .input_routes
-            .get(device_id)
-            .map(|route| {
-                (
-                    route.input_device_id.clone(),
-                    route.output_device_id.clone(),
-                    false,
-                )
-            })
-            .or_else(|| {
-                if self.allow_single_route_fallback && self.input_routes.len() == 1 {
-                    self.input_routes.values().next().map(|route| {
-                        (
-                            route.input_device_id.clone(),
-                            route.output_device_id.clone(),
-                            true,
-                        )
-                    })
-                } else {
-                    None
-                }
-            });
-
-        let Some((route_input_device_id, output_device_id, used_single_route_fallback)) =
-            resolved_route
-        else {
+        let exact = self.input_routes.get(device_id);
+        let Some(route) = exact.or_else(|| {
+            if self.allow_single_route_fallback && self.input_routes.len() == 1 {
+                self.input_routes.values().next()
+            } else {
+                None
+            }
+        }) else {
             run_logger::debug(
                 "midi",
                 "feedback_skipped_no_route",
@@ -212,7 +166,9 @@ impl MidiManager {
             );
             return Ok(());
         };
-        if used_single_route_fallback {
+        let route_input_device_id = &route.input_device_id;
+        let output_device_id = &route.output_device_id;
+        if exact.is_none() {
             run_logger::debug(
                 "midi",
                 "feedback_route_fallback_single_active",
@@ -229,11 +185,7 @@ impl MidiManager {
             );
         }
 
-        let Some(output_device_name) = self
-            .output_routes
-            .get(&output_device_id)
-            .map(|route| route.output_device_name.clone())
-        else {
+        let Some(output) = self.output_routes.get_mut(output_device_id) else {
             run_logger::debug(
                 "midi",
                 "feedback_skipped_no_output",
@@ -257,19 +209,17 @@ impl MidiManager {
             value,
             &msg_type,
             binding,
-            &output_device_name,
+            &output.output_device_name,
         );
-
-        let output = self
-            .output_routes
-            .get_mut(&output_device_id)
-            .expect("resolved output");
         if output.feedback.stage(
-            &route_input_device_id,
+            route_input_device_id,
             controller,
-            &feedback.physical_messages,
+            &feedback.physical.messages,
             self.force_feedback,
         ) {
+            // Only a changed output needs owned identifiers across the mutable flush.
+            let (route_input_device_id, output_device_id) =
+                (route_input_device_id.clone(), output_device_id.clone());
             self.flush_output_feedback(&output_device_id)?;
             log_feedback_sent_if_needed(
                 &route_input_device_id,

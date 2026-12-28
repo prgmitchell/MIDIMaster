@@ -4,7 +4,7 @@ pub(super) fn value_feedback_sends(
     binding: &Binding,
     value: f32,
     physical: bool,
-) -> Vec<BindingLightFeedbackSend> {
+) -> impl Iterator<Item = BindingLightFeedbackSend> + '_ {
     let position = if !physical
         && !binding.is_button_binding()
         && binding.mode == crate::model::MidiMode::Absolute
@@ -13,22 +13,13 @@ pub(super) fn value_feedback_sends(
     } else {
         value
     };
-    let mut sends: Vec<_> = binding_feedback_position_send(binding, position)
+    binding_feedback_position_send(binding, position)
         .into_iter()
-        .collect();
-    sends.extend(
-        binding
-            .additional_feedback_controls()
-            .map(|control| BindingLightFeedbackSend {
-                device_id: control.device_id.clone(),
-                channel: control.channel,
-                controller: control.controller,
-                msg_type: control.msg_type.clone(),
-                value: position,
-                use_binding_protocol: false,
-            }),
-    );
-    sends
+        .chain(
+            binding
+                .additional_feedback_controls()
+                .map(move |control| protocol::indicator_light_feedback_send(control, position)),
+        )
 }
 
 impl MidiManager {
@@ -55,11 +46,7 @@ impl MidiManager {
                 )
             });
             if !overlaps_led {
-                if let Err(error) = self.send_resolved_binding_feedback(binding, Some(send)) {
-                    if result.is_ok() {
-                        result = Err(error);
-                    }
-                }
+                result = result.and(self.send_resolved_binding_feedback(binding, send));
             }
         }
         result

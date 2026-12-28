@@ -119,7 +119,11 @@ impl Binding {
     /// Build independent LED views when the profile changes, never in the meter loop.
     /// The input key and targets stay shared; IDs separate smoothing/send caches.
     pub fn led_output_bindings(&self) -> Vec<Binding> {
-        let mut outputs = vec![self.clone()];
+        // Most bindings have no LED. Skip their deep clone and MIDI route lookup.
+        let mut outputs = Vec::new();
+        if self.has_led_feedback() {
+            outputs.push(self.clone());
+        }
         for output in &self.additional_outputs {
             if output.kind != FaderOutputKind::Led || !output.enabled || self.is_button_binding() {
                 continue;

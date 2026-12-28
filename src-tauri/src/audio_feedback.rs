@@ -1,8 +1,9 @@
 //! Meter samples never enter the logical value/OSD feedback cache.
+use crate::bindings::BindingKey;
 use crate::model::{Binding, BindingTarget};
 use crate::{feedback, AppState};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager};
@@ -96,10 +97,7 @@ fn led_level(
     }
 }
 
-fn led_key(
-    binding: &Binding,
-    midi: &crate::midi::MidiManager,
-) -> Option<crate::bindings::BindingKey> {
+fn led_key(binding: &Binding, midi: &crate::midi::MidiManager) -> Option<BindingKey> {
     if !binding.has_led_feedback() {
         return None;
     }
@@ -107,10 +105,10 @@ fn led_key(
         return Some(feedback::binding_feedback_control_key(binding));
     }
     if let Some(control) = binding.led_feedback_control() {
-        return Some(crate::bindings::BindingKey::from_aux(control));
+        return Some(BindingKey::from_aux(control));
     }
     let control = midi.automatic_led_output(binding)?;
-    Some(crate::bindings::BindingKey {
+    Some(BindingKey {
         device_id: binding.device_id.clone(),
         channel: control.channel,
         controller: control.controller,
@@ -135,7 +133,9 @@ pub(crate) fn spawn(
         let mut meter: Option<Box<dyn AudioMeter>> = None;
         let mut previous_profile = None;
         let mut previous_routes = Default::default();
-        let mut bindings: Vec<Binding> = Vec::new();
+        let mut bindings: Vec<(Binding, BindingKey)> = Vec::new();
+        let mut targets = Vec::new();
+        let mut needs_meter = false;
         let mut levels: HashMap<String, f32> = HashMap::new();
         let mut sent = HashMap::new();
         let mut last_tick = Instant::now();
@@ -156,21 +156,21 @@ pub(crate) fn spawn(
                 _ => true,
             } || routes != previous_routes;
             if changed {
-                let next: Vec<Binding> = profile
-                    .as_ref()
-                    .map(|p| {
-                        p.bindings
-                            .iter()
-                            .flat_map(Binding::led_output_bindings)
-                            .filter(|b| {
-                                state
-                                    .midi
-                                    .lock()
-                                    .is_ok_and(|m| m.meter_feedback_key(b, 0.0).is_some())
-                            })
-                            .collect()
+                let next: Vec<_> = profile
+                    .iter()
+                    .flat_map(|p| &p.bindings)
+                    .flat_map(Binding::led_output_bindings)
+                    .filter(|b| {
+                        state
+                            .midi
+                            .lock()
+                            .is_ok_and(|m| m.meter_feedback_key(b, 0.0).is_some())
                     })
-                    .unwrap_or_default();
+                    .map(|binding| {
+                        let key = BindingKey::from_binding(&binding);
+                        (binding, key)
+                    })
+                    .collect();
                 let values = state
                     .feedback_values
                     .lock()
@@ -178,14 +178,13 @@ pub(crate) fn spawn(
                     .unwrap_or_default();
                 if let Some(mut midi) = crate::feedback::midi_for_profile(&state, profile.as_ref())
                 {
-                    for old in &bindings {
+                    let active: HashSet<_> =
+                        next.iter().filter_map(|(b, _)| led_key(b, &midi)).collect();
+                    for (old, _) in &bindings {
                         let Some(key) = led_key(old, &midi) else {
                             continue;
                         };
-                        if next
-                            .iter()
-                            .any(|b| led_key(b, &midi).as_ref() == Some(&key))
-                        {
+                        if active.contains(&key) {
                             continue;
                         }
                         let replacement = profile.as_ref().and_then(|p| {
@@ -194,30 +193,22 @@ pub(crate) fn spawn(
                                     && feedback::binding_feedback_control_key(b) == key
                             })
                         });
-                        if let Some(current) = replacement {
+                        let current = replacement.or_else(|| {
+                            let _ = midi.send_binding_led_feedback(old, 0.0);
+                            profile.as_ref()?.binding_by_id(&old.id)
+                        });
+                        if let Some(current) = current {
                             let value = values
-                                .get(&crate::bindings::BindingKey::from_binding(current))
+                                .get(&BindingKey::from_binding(current))
                                 .copied()
                                 .unwrap_or(0.0);
                             let _ = midi.send_binding_feedback(current, value);
-                        } else {
-                            let _ = midi.send_binding_led_feedback(old, 0.0);
-                            if let Some(current) = profile
-                                .as_ref()
-                                .and_then(|p| p.bindings.iter().find(|b| b.id == old.id))
-                            {
-                                let value = values
-                                    .get(&crate::bindings::BindingKey::from_binding(current))
-                                    .copied()
-                                    .unwrap_or(0.0);
-                                let _ = midi.send_binding_feedback(current, value);
-                            }
                         }
                     }
                 }
                 bindings = next;
-                let mut targets = Vec::new();
-                for binding in bindings.iter().filter(|b| b.uses_audio_feedback()) {
+                targets.clear();
+                for (binding, _) in bindings.iter().filter(|(b, _)| b.uses_audio_feedback()) {
                     for target in binding.normalized_targets_ref() {
                         if !targets.contains(target) {
                             targets.push(target.clone());
@@ -225,9 +216,12 @@ pub(crate) fn spawn(
                     }
                 }
                 if let Ok(mut audio) = state.audio_feedback.lock() {
-                    audio.reset(targets);
+                    audio.reset(targets.clone());
                     let _ = app.emit("audio_meter_demand", &audio.demand);
                 }
+                needs_meter = targets.iter().any(|target| {
+                    target.feedback_source() != crate::model::BindingTargetFeedbackSource::None
+                });
                 levels.clear();
                 sent.clear();
                 meter = None;
@@ -238,24 +232,12 @@ pub(crate) fn spawn(
                 std::thread::sleep(Duration::from_millis(100));
                 continue;
             }
-            let (targets, mut samples) = state
+            let mut samples: Vec<_> = state
                 .audio_feedback
                 .lock()
-                .map(|audio| {
-                    (
-                        audio.demand.targets.clone(),
-                        audio
-                            .plugins
-                            .values()
-                            .flatten()
-                            .cloned()
-                            .collect::<Vec<_>>(),
-                    )
-                })
+                .map(|audio| audio.plugins.values().flatten().cloned().collect())
                 .unwrap_or_default();
-            if targets.iter().any(|target| {
-                target.feedback_source() != crate::model::BindingTargetFeedbackSource::None
-            }) {
+            if needs_meter {
                 if meter.is_none() {
                     meter = state.audio.create_meter();
                 }
@@ -269,19 +251,14 @@ pub(crate) fn spawn(
                 .map(|cache| {
                     bindings
                         .iter()
-                        .map(|b| {
-                            cache
-                                .get(&crate::bindings::BindingKey::from_binding(b))
-                                .copied()
-                                .unwrap_or(0.0)
-                        })
+                        .map(|(_, key)| cache.get(key).copied().unwrap_or(0.0))
                         .collect()
                 })
                 .unwrap_or_default();
             if let Some(mut midi) =
                 crate::feedback::midi_for_profile(&state, previous_profile.as_ref())
             {
-                for (binding, value) in bindings.iter().zip(values) {
+                for ((binding, _), value) in bindings.iter().zip(values) {
                     let previous = levels.get(&binding.id).copied().unwrap_or(0.0);
                     let level = led_level(binding, value, &samples, previous, elapsed);
                     levels.insert(binding.id.clone(), level);
@@ -300,7 +277,7 @@ pub(crate) fn spawn(
             std::thread::sleep(INTERVAL.saturating_sub(started.elapsed()));
         }
         if let Ok(mut midi) = app.state::<AppState>().midi.lock() {
-            for binding in &bindings {
+            for (binding, _) in &bindings {
                 let _ = midi.send_binding_led_feedback(binding, 0.0);
             }
         }
