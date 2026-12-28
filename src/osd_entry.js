@@ -8,15 +8,10 @@ import {
 import { createTauriBridge, scheduleRetry } from "./app/bootstrap.js";
 import { initializePerformanceAudit, performanceAudit } from "./app/performance_audit_api.js";
 import { createPluginDisplayMetadataCache } from "./app/plugin_display_metadata.js";
-import { createTargetCore } from "./core/target_core.js";
+import { createTargetCore, TARGET_ICONS } from "./core/target_core.js";
 import { createOsdFeature } from "./features/osd/osd.js";
 
 const DEFAULT_SETTINGS = DEFAULT_OSD_SETTINGS;
-const MASTER_ICON =
-  "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18'><rect width='18' height='18' rx='4' fill='%232b2d42'/><path d='M5 4h2v10H5zM11 4h2v10h-2z' fill='white'/></svg>";
-const FOCUS_ICON =
-  "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18'><rect width='18' height='18' rx='4' fill='%232b2d42'/><circle cx='9' cy='9' r='5.5' stroke='white' stroke-width='2' fill='none'/><circle cx='9' cy='9' r='1.5' fill='white'/></svg>";
-
 const bridge = createTauriBridge();
 const { invoke, listen } = bridge;
 const displayMetadata = createPluginDisplayMetadataCache({ invoke });
@@ -67,8 +62,8 @@ function createTargetIcon(option = {}) {
 }
 
 const targetCore = createTargetCore({
-  masterIconData: MASTER_ICON,
-  focusIconData: FOCUS_ICON,
+  masterIconData: TARGET_ICONS.masterIconData,
+  focusIconData: TARGET_ICONS.focusIconData,
   mediaPlayPauseIconData: null,
   getSessions: () => sessions,
   getFocusedSession: () => focusedSession,

@@ -1,27 +1,10 @@
 /** Value models for hotkeys and executable/script targets. */
 const HOTKEY_MODIFIERS = new Set(["Ctrl", "Shift", "Alt", "Meta"]);
-const HOTKEY_CODE_KEYS = new Map(
-  Object.entries({
-    Space: "Space",
-    Comma: "Comma",
-    Period: "Period",
-    Slash: "Slash",
-    Semicolon: "Semicolon",
-    Quote: "Quote",
-    Backquote: "Backquote",
-    Minus: "Minus",
-    Equal: "Equal",
-    BracketLeft: "BracketLeft",
-    BracketRight: "BracketRight",
-    Backslash: "Backslash",
-    NumpadDecimal: "NumpadDecimal",
-    NumpadAdd: "NumpadAdd",
-    NumpadSubtract: "NumpadSubtract",
-    NumpadMultiply: "NumpadMultiply",
-    NumpadDivide: "NumpadDivide",
-    NumpadEnter: "NumpadEnter",
-  }),
-);
+const HOTKEY_CODE_KEYS = new Set([
+  "Space", "Comma", "Period", "Slash", "Semicolon", "Quote", "Backquote", "Minus", "Equal",
+  "BracketLeft", "BracketRight", "Backslash", "NumpadDecimal", "NumpadAdd", "NumpadSubtract",
+  "NumpadMultiply", "NumpadDivide", "NumpadEnter",
+]);
 const HOTKEY_KEY_ALIASES = new Map(
   Object.entries({
     " ": "Space",
@@ -63,13 +46,9 @@ const HOTKEY_KEY_ALIASES = new Map(
 function normalizeHotkeyCode(code) {
   const value = String(code || "").trim();
   if (!value) return null;
-  const letterMatch = /^Key([A-Z])$/.exec(value);
-  if (letterMatch) return letterMatch[1];
-  const digitMatch = /^Digit([0-9])$/.exec(value);
-  if (digitMatch) return digitMatch[1];
-  const numpadDigitMatch = /^Numpad([0-9])$/.exec(value);
-  if (numpadDigitMatch) return `Numpad${numpadDigitMatch[1]}`;
-  return HOTKEY_CODE_KEYS.get(value) || null;
+  const key = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(value);
+  if (key) return key[1] || key[2];
+  return HOTKEY_CODE_KEYS.has(value) || /^Numpad[0-9]$/.test(value) ? value : null;
 }
 
 export function normalizeHotkeyKeyFromEvent(event) {
@@ -95,20 +74,16 @@ export function normalizeHotkeyKeyFromEvent(event) {
   return key.length <= 16 ? key[0].toUpperCase() + key.slice(1) : null;
 }
 
-function hotkeyKeyIsModifier(key) {
-  return HOTKEY_MODIFIERS.has(key);
-}
-
 export function buildHotkeyMappingFromEvent(event) {
   const key = normalizeHotkeyKeyFromEvent(event);
-  if (!key || hotkeyKeyIsModifier(key)) return null;
+  if (!key || HOTKEY_MODIFIERS.has(key)) return null;
 
   const keys = [];
   if (event?.ctrlKey) keys.push("Ctrl");
   if (event?.shiftKey) keys.push("Shift");
   if (event?.altKey) keys.push("Alt");
   if (event?.metaKey) keys.push("Meta");
-  if (!keys.includes(key)) keys.push(key);
+  keys.push(key);
 
   return {
     keys,
@@ -127,20 +102,21 @@ export function normalizeHotkeyMapping(rawHotkey) {
 }
 
 export function normalizeOpenApplicationMapping(rawOpenApplication) {
-  if (!rawOpenApplication || typeof rawOpenApplication !== "object") return null;
-  const path = String(rawOpenApplication.path || "").trim();
-  const display = String(rawOpenApplication.display || "").trim();
+  const application = normalizePathMapping(rawOpenApplication);
+  if (!application) return null;
   const args = String(rawOpenApplication.arguments || "").trim();
   const icon_data =
     typeof rawOpenApplication.icon_data === "string" && rawOpenApplication.icon_data.trim()
       ? rawOpenApplication.icon_data.trim()
       : null;
-  return path ? { path, display: display || path, icon_data, ...(args ? { arguments: args } : {}) } : null;
+  return { ...application, icon_data, ...(args ? { arguments: args } : {}) };
 }
 
-export function normalizeAutoHotkeyScriptMapping(rawScript) {
-  if (!rawScript || typeof rawScript !== "object") return null;
-  const path = String(rawScript.path || "").trim();
-  const display = String(rawScript.display || "").trim();
+function normalizePathMapping(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const path = String(raw.path || "").trim();
+  const display = String(raw.display || "").trim();
   return path ? { path, display: display || path } : null;
 }
+
+export { normalizePathMapping as normalizeAutoHotkeyScriptMapping };

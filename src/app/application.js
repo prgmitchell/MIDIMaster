@@ -4,9 +4,7 @@ import { createProfileWriteQueue } from "../features/profiles/write_queue.js";
 import { createBindingPersistence } from "../features/bindings/controllers/binding_persistence.js";
 import { createApplicationState } from "./application_state.js";
 import { createClientPreferences } from "./controllers/client_preferences.js";
-import { createBindingFeedback } from "./controllers/binding_feedback.js";
 import { createIntegrationState } from "./controllers/integration_state.js";
-import { createBindingDisplay } from "./controllers/binding_display.js";
 import { createMidiDisplay } from "./controllers/midi_display.js";
 import { createBindingCreation } from "./controllers/binding_creation.js";
 import { createBackendEvents } from "./controllers/backend_events.js";
@@ -27,7 +25,7 @@ import { createTargetsFeature } from "../features/targets/targets.js";
 import { createMidiFeature } from "../features/midi/midi.js";
 import { createMidiConnectionStatusHandler } from "../features/midi/connection_status.js";
 import { getBindingTargets, setBindingTargets } from "../core/binding_model.js";
-import { createTargetCore } from "../core/target_core.js";
+import { createTargetCore, TARGET_ICONS } from "../core/target_core.js";
 import { createConnectionsPanelController } from "../app/connections_panel.js";
 import { createAlertsController } from "../app/alerts.js";
 import { createTauriBridge } from "../app/bootstrap.js";
@@ -142,18 +140,6 @@ export function createApplication() {
   const { showChoices, showConfirm } = alertsController;
   const bindTauriApi = tauriBridge.bind;
 
-  const masterIconData =
-    "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18'><rect width='18' height='18' rx='4' fill='%232b2d42'/><path d='M5 4h2v10H5zM11 4h2v10h-2z' fill='white'/></svg>";
-  const focusIconData =
-    "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18'><rect width='18' height='18' rx='4' fill='%232b2d42'/><circle cx='9' cy='9' r='5.5' stroke='white' stroke-width='2' fill='none'/><circle cx='9' cy='9' r='1.5' fill='white'/></svg>";
-  const mediaPlayPauseIconData =
-    "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18'><rect width='18' height='18' rx='4' fill='%232b2d42'/><path d='M4.5 4.2l4.4 4.8-4.4 4.8z' fill='white'/><rect x='10.5' y='4.3' width='1.8' height='9.4' rx='.4' fill='white'/><rect x='13.1' y='4.3' width='1.8' height='9.4' rx='.4' fill='white'/></svg>";
-  const mediaNextTrackIconData =
-    "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18'><rect width='18' height='18' rx='4' fill='%232b2d42'/><path d='M4 4l5 5-5 5zM9 4l5 5-5 5z' fill='white'/><rect x='14' y='4' width='1.5' height='10' fill='white'/></svg>";
-  const mediaPrevTrackIconData =
-    "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18'><rect width='18' height='18' rx='4' fill='%232b2d42'/><path d='M14 4L9 9l5 5zM9 4L4 9l5 5z' fill='white'/><rect x='2.5' y='4' width='1.5' height='10' fill='white'/></svg>";
-  const mediaStopIconData =
-    "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18'><rect width='18' height='18' rx='4' fill='%232b2d42'/><rect x='5' y='5' width='8' height='8' rx='1.2' fill='white'/></svg>";
   const themeStorageKey = "uiTheme";
   const appearanceStorageKey = "midimasterAppearance";
   const BACKEND_ECHO_SUPPRESSION_MS = 220;
@@ -182,12 +168,8 @@ export function createApplication() {
     getPlaybackDevices: () => audioState.playbackDevices,
     getRecordingDevices: () => audioState.recordingDevices,
   };
-  const targetIcons = {
-    masterIconData, focusIconData, mediaPlayPauseIconData,
-    mediaNextTrackIconData, mediaPrevTrackIconData, mediaStopIconData,
-  };
   const targetCore = createTargetCore({
-    ...audioInventory, ...targetIcons, getPluginHost, getIntegrationDisplayMetadata,
+    ...audioInventory, ...TARGET_ICONS, getPluginHost, getIntegrationDisplayMetadata,
     getIntegrationTargetState: (...args) => integrationState.getIntegrationStateForTarget(...args),
   });
 
@@ -254,14 +236,15 @@ export function createApplication() {
 
   applyAppearanceToDocument(loadStoredAppearance(), { matchMediaSource: window });
 
+  const isBindingInteractionActive = () => features.bindings?.isBindingInteractionActive() ?? false;
   const { refreshSessions } = createSessionRefresher({
     invoke,
     getState: () => ({ ...audioState }),
     setState: (patch) => Object.assign(audioState, patch),
     actions: {
-      isBindingInteractionActive: (...args) => bindingDisplay.isBindingInteractionActive(...args),
+      isBindingInteractionActive,
       renderBindings: (...args) => features.bindings?.renderBindings(...args),
-      updateBindingValues: (...args) => bindingDisplay.updateBindingValues(...args),
+      updateBindingValues: () => features.bindings?.updateBindingValues(),
       updateBindingTargetDisplays: () => features.bindings?.updateBindingTargetDisplays?.(),
     },
     getLastVolumeUpdateAt: () => liveState.lastVolumeUpdateAt,
@@ -325,21 +308,15 @@ export function createApplication() {
     stripDeviceStateSuffix,
   });
 
-  const bindingFeedback = createBindingFeedback({ features });
-
   const integrationState = createIntegrationState({ liveState });
 
-  const bindingDisplay = createBindingDisplay({ audioState, features, liveState });
-
   const midiDisplay = createMidiDisplay({
-    ...bindingDisplay,
+    audioState,
     ...integrationState,
     BACKEND_ECHO_SUPPRESSION_MS,
     FADER_TRIGGER_FLASH_MIN_MS,
     INTEGRATION_ACTIVE_ECHO_SUPPRESSION_MS,
     features,
-    getTargetMetadata: () => [audioState.sessions, audioState.playbackDevices,
-      audioState.recordingDevices, audioState.focusedSession],
     liveState,
     midiControlSignature,
     profileState,
@@ -357,8 +334,6 @@ export function createApplication() {
   });
 
   const backendEvents = createBackendEvents({
-    ...bindingFeedback,
-    ...bindingDisplay,
     ...integrationState,
     ...midiDisplay,
     setBindings,
@@ -429,7 +404,7 @@ export function createApplication() {
     getBindingTargets,
     setBindingTargets,
     bindingEdits,
-    isBindingInteractionActive: bindingDisplay.isBindingInteractionActive,
+    isBindingInteractionActive,
     requestBindingsRerender,
     mountConnectionsTabs: (options) => features.connections?.mountConnectionsTabs?.(options),
     showAlert,
@@ -509,11 +484,12 @@ export function createApplication() {
 
   mountFeature("targets", createTargetsFeature, {
     getPluginHost,
-    ...audioInventory, ...targetIcons, ...targetCore,
+    ...audioInventory, ...TARGET_ICONS, ...targetCore,
   });
 
   mountFeature("bindings", createBindingsFeature, {
     getBindings,
+    getBindingById: (id) => profileState.bindingLookupIndex.findById(id),
     bindingFallbackName,
     getMidiDeviceLabel: (id) => features.midi?.getDeviceMappingLabel(id) || preferenceActions.midiDeviceLabelForBindingDevice(id),
     buildTargetSelect: features.targets.buildTargetSelect,
@@ -527,7 +503,7 @@ export function createApplication() {
     bindingLastValues: liveState.bindingLastValues,
     bindingMuteValues: liveState.bindingMuteValues,
     getLiveMidiValueForControl,
-    createTargetIcon,
+    createTargetIcon: features.targets.createTargetIcon,
     resolveOsdTarget,
     showAlert,
     showConfirm,
@@ -562,10 +538,6 @@ export function createApplication() {
 
   function requestBindingsRerender(reason = "") {
     features.bindings?.requestSafeRerender(reason);
-  }
-
-  function createTargetIcon(option) {
-    return features.targets?.createTargetIcon?.(option) || document.createElement("span");
   }
 
   const pluginsTabs = createPluginsTabs({

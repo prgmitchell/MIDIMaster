@@ -1,6 +1,9 @@
-import { bindingLooksLikeButton as effectiveIsButton } from "../../core/binding_model.js";
-export { effectiveIsButton };
 import {
+  bindingLooksLikeButton as effectiveIsButton,
+  isMacroTarget,
+  isSoundboardTarget,
+  normalizeMuteBehavior,
+  presetCurvePoints,
   applyCustomFaderCurve,
   applyFaderCurve,
   getBindingTargets,
@@ -18,9 +21,7 @@ import {
 
 export { normalizeControlKind } from "../../core/binding_model.js";
 
-export function normalizeMuteBehavior(raw) {
-  return raw === "SetFromValue" ? "SetFromValue" : "ToggleOnPress";
-}
+export { effectiveIsButton, isMacroTarget, isSoundboardTarget, normalizeMuteBehavior };
 
 export function muteBehaviorLabel(raw) {
   return normalizeMuteBehavior(raw) === "SetFromValue" ? "Match" : "Toggle";
@@ -57,11 +58,7 @@ export function assignModeTooltip(raw) {
 }
 
 export function defaultCustomCurve() {
-  return [
-    { x: 0, y: 0 },
-    { x: 0.5, y: 0.5 },
-    { x: 1, y: 1 },
-  ];
+  return presetCurvePoints("Custom");
 }
 
 export function normalizeCustomCurve(points) {
@@ -104,7 +101,8 @@ export function curveHelpText(curve) {
 }
 
 export function curveDisplayName(curve) {
-  return normalizeFaderCurve(curve) === "SCurve" ? "S-Curve" : normalizeFaderCurve(curve);
+  const name = normalizeFaderCurve(curve);
+  return name === "SCurve" ? "S-Curve" : name;
 }
 
 export function applyCurveToNormalized(binding, normalized) {
@@ -129,24 +127,19 @@ export function ensureBindingShape(binding) {
     binding.mute_control.mute_behavior = normalizeMuteBehavior(binding.mute_control.mute_behavior);
   }
   binding.indicator_control = normalizeBindingIndicator(binding.indicator_control, !effectiveIsButton(binding), { coerceType: true });
-  if (binding.action === "Macro" && !getBindingTargets(binding).some(isMacroTarget)) {
-    setBindingTargets(binding, [...getBindingTargets(binding), "Macro"]);
+  let targets = getBindingTargets(binding);
+  const action = binding.action;
+  const special = isMacroTarget(action) || isSoundboardTarget(action);
+  if (special && !targets.includes(action)) {
+    targets.push(action);
+    setBindingTargets(binding, targets);
   }
-  if (binding.action === "Soundboard" && !getBindingTargets(binding).some(isSoundboardTarget)) {
-    setBindingTargets(binding, [...getBindingTargets(binding), "Soundboard"]);
-  }
-  const specialTargets = getBindingTargets(binding).filter(
-    (target) => isMacroTarget(target) || isSoundboardTarget(target),
-  );
+  const specialTargets = targets.filter((target) => isMacroTarget(target) || isSoundboardTarget(target));
   if (specialTargets.length > 1) {
-    const preferred =
-      binding.action === "Macro" || binding.action === "Soundboard" ? binding.action : specialTargets[0];
-    setBindingTargets(
-      binding,
-      getBindingTargets(binding).filter(
-        (target) => (!isMacroTarget(target) && !isSoundboardTarget(target)) || target === preferred,
-      ),
-    );
+    const preferred = special ? action : specialTargets[0];
+    const excluded = preferred === "Macro" ? "Soundboard" : "Macro";
+    targets = targets.filter((target) => target !== excluded);
+    setBindingTargets(binding, targets);
     if (preferred !== "Macro") {
       binding.macro_name = "";
       binding.macro_steps = [];
@@ -155,7 +148,7 @@ export function ensureBindingShape(binding) {
   }
   binding.soundboard = normalizeSoundboardMapping(binding.soundboard);
   binding.macro_steps =
-    binding.action === "Macro" || getBindingTargets(binding).some(isMacroTarget)
+    targets.includes("Macro")
       ? normalizeMacroDraftSteps(binding.macro_steps)
       : normalizeMacroSteps(binding.macro_steps);
 }
@@ -170,14 +163,6 @@ export function isOpenApplicationTarget(target) {
 
 export function isAutoHotkeyScriptTarget(target) {
   return target === "AutoHotkeyScript";
-}
-
-export function isMacroTarget(target) {
-  return target === "Macro";
-}
-
-export function isSoundboardTarget(target) {
-  return target === "Soundboard";
 }
 
 export function ensureAuxShape(binding) {

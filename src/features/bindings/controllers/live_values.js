@@ -57,13 +57,6 @@ export function createLiveValues({
     button.title = label;
     button.setAttribute("aria-label", label);
 
-    const row = button.closest(".binding-row");
-    const toggle = row?.querySelector(".binding-toggle-value");
-    if (toggle) {
-      toggle.classList.toggle("on", nextMuted);
-      toggle.title = label;
-      toggle.setAttribute("aria-label", label);
-    }
     const bindingId = button.dataset?.bindingId;
     if (bindingId != null) {
       const binding = getBindingById(bindingId);
@@ -85,24 +78,20 @@ export function createLiveValues({
     slider.style.setProperty("--range-fill", `${percent}%`);
   }
 
-  function updateVolumePercentForSlider(slider) {
-    if (!slider) return;
-    const percent = slider.closest(".binding-value-cell")?.querySelector(".binding-volume-percent");
-    if (!percent) return;
-    const label = `${Math.round((Number(slider.value) || 0) * 100)}%`;
-    if (percent.textContent !== label) percent.textContent = label;
-  }
-
   function setSliderVolume(slider, volume, { bindingId = null, markMidiUpdate = false } = {}) {
     if (!slider) return;
     const next = Number(volume);
     if (!Number.isFinite(next)) return;
     slider.value = String(next);
     updateSliderFill(slider);
-    updateVolumePercentForSlider(slider);
     const resolvedBindingId = bindingId || slider.dataset.bindingId;
     if (resolvedBindingId) {
       bindingLastValues[resolvedBindingId] = next;
+      const row = renderedBindings.get(resolvedBindingId);
+      if (row?.percent && row.slider === slider) {
+        const label = Math.round(Number(slider.value) * 100) + "%";
+        if (row.percent.textContent !== label) row.percent.textContent = label;
+      }
     }
     if (markMidiUpdate) {
       slider.dataset.lastMidiUpdate = Date.now().toString();
@@ -214,13 +203,12 @@ export function createLiveValues({
 
     rows.forEach(({ muteButton: btn, target }) => {
       if (!btn) return;
-      const muted = Boolean(getMuted(target));
       const currentlyMuted = btn.classList.contains("muted");
       const bindingId = btn.dataset.bindingId;
       const nextMuted =
         bindingId != null && bindingMuteValues[bindingId] != null
           ? Boolean(bindingMuteValues[bindingId])
-          : muted;
+          : Boolean(getMuted(target));
       if (nextMuted !== currentlyMuted) {
         setMuteButtonState(btn, nextMuted);
       }

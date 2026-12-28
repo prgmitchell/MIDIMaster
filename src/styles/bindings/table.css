@@ -350,10 +350,6 @@
   background-size: 0% 100%;
 }
 
-.binding-toggle-value {
-  border-radius: 999px;
-}
-
 .binding-action {
   font-size: 19px;
 }
@@ -842,7 +838,6 @@ body[data-theme] .binding-value-cell--button {
   justify-content: flex-start;
 }
 
-body[data-theme] .binding-value-cell--button .binding-toggle-value,
 body[data-theme] .binding-value-cell--button .binding-momentary-value {
   flex: 1 1 auto;
   width: 100%;
@@ -1010,47 +1005,6 @@ body[data-theme] .binding-action.delete,
 body[data-theme] .danger-action,
 body[data-theme] .delete {
   color: var(--danger);
-}
-
-body[data-theme] .binding-toggle-value {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 62px;
-  min-width: 62px;
-  height: 28px;
-  padding: 0 9px;
-  border: 1px solid var(--control-border);
-  background: var(--slider-track);
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1;
-  color: transparent;
-}
-
-body[data-theme] .binding-toggle-value::before {
-  content: "";
-  position: absolute;
-  left: 5px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--text-muted);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.32);
-}
-
-body[data-theme] .binding-toggle-value.on {
-  background: var(--slider-track);
-  border-color: var(--accent);
-  color: transparent;
-}
-
-body[data-theme] .binding-toggle-value.on::before {
-  right: 5px;
-  left: auto;
-  background: var(--accent);
 }
 
 body[data-theme] .topbar-icon-button {

@@ -32,21 +32,39 @@ export function createRowValueController({
       pulse.title = isStatefulButton ? t("bindings.toggleBinding") : t("bindings.triggerBinding");
       pulse.setAttribute("aria-label", pulse.title);
 
-      const invokeButtonValue = async (value) => {
-        await invoke("apply_binding_action", {
+      const invokeButtonValue = (value) =>
+        invoke("apply_binding_action", {
           bindingId: binding.id,
           action: binding.action || "Volume",
           value,
           silent: false,
           source: "ui_button",
         });
+
+      const pressMomentary = async (event) => {
+        event.preventDefault();
+        if (pulse.__buttonPressed) return;
+        pulse.__buttonPressed = true;
+        bindingInteractionTimes[binding.id] = Date.now();
+        pulse.classList.add("is-active");
+        if (event.type === "pointerdown") {
+          try {
+            pulse.setPointerCapture?.(event.pointerId);
+          } catch {}
+        }
+        try {
+          await invokeButtonValue(1.0);
+        } catch (err) {
+          pulse.__buttonPressed = false;
+          pulse.classList.remove("is-active");
+          console.error("Failed to trigger binding:", err);
+        }
       };
 
       const releaseMomentary = async () => {
         if (!pulse.__buttonPressed) return;
         pulse.__buttonPressed = false;
         pulse.classList.remove("is-active");
-        if (!usesPressReleaseCommand) return;
         try {
           await invokeButtonValue(0.0);
         } catch (err) {
@@ -73,26 +91,18 @@ export function createRowValueController({
           }
         });
       } else if (usesPressReleaseCommand) {
-        pulse.addEventListener("pointerdown", async (event) => {
-          event.preventDefault();
-          if (pulse.__buttonPressed) return;
-          pulse.__buttonPressed = true;
-          bindingInteractionTimes[binding.id] = Date.now();
-          pulse.classList.add("is-active");
-          try {
-            pulse.setPointerCapture?.(event.pointerId);
-          } catch {}
-          try {
-            await invokeButtonValue(1.0);
-          } catch (err) {
-            pulse.__buttonPressed = false;
-            pulse.classList.remove("is-active");
-            console.error("Failed to trigger binding:", err);
-          }
+        pulse.addEventListener("pointerdown", pressMomentary);
+        for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) {
+          pulse.addEventListener(event, releaseMomentary);
+        }
+        pulse.addEventListener("keydown", (event) => {
+          if ((event.key === " " || event.key === "Enter") && !pulse.__buttonPressed) pressMomentary(event);
         });
-        pulse.addEventListener("pointerup", releaseMomentary);
-        pulse.addEventListener("pointercancel", releaseMomentary);
-        pulse.addEventListener("lostpointercapture", releaseMomentary);
+        pulse.addEventListener("keyup", (event) => {
+          if (event.key !== " " && event.key !== "Enter") return;
+          event.preventDefault();
+          releaseMomentary();
+        });
       } else if (isMomentaryPress) {
         pulse.addEventListener("click", async () => {
           bindingInteractionTimes[binding.id] = Date.now();
@@ -104,77 +114,37 @@ export function createRowValueController({
           }
         });
       }
-      pulse.addEventListener("keydown", async (event) => {
-        if (event.key !== " " && event.key !== "Enter") return;
-        if (!usesPressReleaseCommand || pulse.__buttonPressed) return;
-        event.preventDefault();
-        bindingInteractionTimes[binding.id] = Date.now();
-        pulse.__buttonPressed = true;
-        pulse.classList.add("is-active");
-        try {
-          await invokeButtonValue(1.0);
-        } catch (err) {
-          pulse.__buttonPressed = false;
-          pulse.classList.remove("is-active");
-          console.error("Failed to trigger binding:", err);
-        }
-      });
-      pulse.addEventListener("keyup", async (event) => {
-        if (event.key !== " " && event.key !== "Enter") return;
-        if (!usesPressReleaseCommand) return;
-        event.preventDefault();
-        await releaseMomentary();
-      });
       valueGroup.appendChild(pulse);
-      if (getTargets(binding).some(isMacroTarget)) {
-        valueGroup.classList.add("binding-value-cell--macro");
-        const editMacroButton = document.createElement("button");
-        editMacroButton.type = "button";
-        editMacroButton.className = "binding-macro-edit-button";
-        editMacroButton.textContent = t("macro.edit");
-        editMacroButton.title = t("macro.edit");
-        editMacroButton.addEventListener("click", (event) => {
+      const targets = getTargets(binding);
+      function addEditorButton(kind, label, options) {
+        valueGroup.classList.add("binding-value-cell--" + kind);
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "binding-macro-edit-button";
+        if (kind === "soundboard") edit.classList.add("binding-soundboard-edit-button");
+        edit.textContent = edit.title = label;
+        edit.addEventListener("click", (event) => {
           event.preventDefault();
           event.stopPropagation();
-          openConfigModal(binding.id, { macroPage: true });
+          openConfigModal(binding.id, options);
         });
-        valueGroup.appendChild(editMacroButton);
+        valueGroup.appendChild(edit);
       }
-      if (getTargets(binding).some(isSoundboardTarget)) {
-        valueGroup.classList.add("binding-value-cell--soundboard");
-        const editSoundButton = document.createElement("button");
-        editSoundButton.type = "button";
-        editSoundButton.className = "binding-macro-edit-button binding-soundboard-edit-button";
-        editSoundButton.textContent = t("soundboard.edit");
-        editSoundButton.title = t("soundboard.edit");
-        editSoundButton.addEventListener("click", (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          openConfigModal(binding.id, { soundboardPage: true });
-        });
-        valueGroup.appendChild(editSoundButton);
-      }
+      if (targets.some(isMacroTarget)) addEditorButton("macro", t("macro.edit"), { macroPage: true });
+      if (targets.some(isSoundboardTarget)) addEditorButton("soundboard", t("soundboard.edit"), { soundboardPage: true });
       if (binding.action === "ToggleMute") {
         valueGroup.appendChild(muteButton);
       }
-    } else {
-      const sliderWrap = document.createElement("div");
-      sliderWrap.className = "binding-slider-wrap";
-
-      const percent = document.createElement("span");
-      percent.className = "binding-volume-percent";
-      const updatePercent = () => {
-        percent.textContent = `${Math.round((Number(volumeSlider.value) || 0) * 100)}%`;
-      };
-      updatePercent();
-      volumeSlider.addEventListener("input", updatePercent);
-      sliderWrap.appendChild(volumeSlider);
-      valueGroup.appendChild(sliderWrap);
-      valueGroup.appendChild(percent);
-      valueGroup.appendChild(muteButton);
+      return { valueGroup, valueButton: pulse };
     }
-
-    return valueGroup;
+    const sliderWrap = document.createElement("div");
+    sliderWrap.className = "binding-slider-wrap";
+    const percent = document.createElement("span");
+    percent.className = "binding-volume-percent";
+    percent.textContent = Math.round((Number(volumeSlider.value) || 0) * 100) + "%";
+    sliderWrap.appendChild(volumeSlider);
+    valueGroup.append(sliderWrap, percent, muteButton);
+    return { valueGroup, percent };
   }
 
   return { createRowValue };

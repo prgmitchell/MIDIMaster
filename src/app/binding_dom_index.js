@@ -1,65 +1,40 @@
 export function createBindingDomIndex() {
-  const byBindingId = new Map();
-  let volumeIndex = null;
+  let byBindingId = new Map();
   let targetIndex = null;
   const matchCache = new Map();
 
   function invalidate() {
-    volumeIndex = null;
     targetIndex = null;
     matchCache.clear();
   }
 
-  function key(bindingId) {
-    return String(bindingId ?? "");
+  function get(id) {
+    return byBindingId.get(String(id ?? "")) ?? null;
   }
 
-  function ensure(bindingId) {
-    const bindingKey = key(bindingId);
-    let refs = byBindingId.get(bindingKey);
-    if (!refs) {
-      refs = { item: null, slider: null, muteButton: null, targetDropdown: null, target: null };
-      byBindingId.set(bindingKey, refs);
-    }
-    return refs;
-  }
-
-  function register(bindingId, refs = {}) {
-    const current = ensure(bindingId);
-    Object.assign(current, refs);
+  // Hand the renderer the old rows without a DOM scan or a second map copy.
+  function beginRender() {
+    const previous = byBindingId;
+    byBindingId = new Map();
     invalidate();
-    return current;
+    return previous;
   }
 
-  function get(bindingId) {
-    return byBindingId.get(key(bindingId)) || null;
+  function register(id, refs) {
+    byBindingId.set(String(id ?? ""), refs);
+    if (targetIndex) invalidate();
+  }
+
+  function updateTarget(id, target) {
+    const refs = get(id);
+    if (refs) {
+      refs.target = target;
+      invalidate();
+    }
   }
 
   function values() {
     return Array.from(byBindingId.values());
-  }
-
-  function clear() {
-    byBindingId.clear();
-    invalidate();
-  }
-
-  function volumes() {
-    if (volumeIndex) return volumeIndex;
-    const entries = [];
-    const byId = new Map();
-    for (const refs of byBindingId.values()) {
-      if (!refs.slider) continue;
-      const entry = {
-        slider: refs.slider,
-        bindingId: String(refs.slider.dataset.bindingId || ""),
-        target: refs.target,
-      };
-      entries.push(entry);
-      if (entry.bindingId && !byId.has(entry.bindingId)) byId.set(entry.bindingId, entry);
-    }
-    volumeIndex = { entries, byId };
-    return volumeIndex;
   }
 
   /** Integration identities can be indexed exactly. Other targets retain the
@@ -79,28 +54,33 @@ export function createBindingDomIndex() {
         if (!map.has(key)) map.set(key, []);
         map.get(key).push(entry);
       };
-      for (const entry of volumes().entries) {
+      const entries = values();
+      for (const entry of entries) {
         if (!entry.target) continue;
         append(byKey, resolveTargetKey(entry.target), entry);
         append(byJson, JSON.stringify(entry.target), entry);
       }
-      targetIndex = { byKey, byJson, metadata: [...metadata], targetsMatch, resolveTargetKey };
+      targetIndex = { entries, byKey, byJson, metadata: [...metadata], targetsMatch, resolveTargetKey };
       matchCache.clear();
     }
     const json = JSON.stringify(target);
     if (matchCache.has(json)) return matchCache.get(json);
-    let candidates = volumes().entries;
+    let candidates = targetIndex.entries;
     if (target.Integration || target.integration) {
       // targetsMatch accepts exact JSON/key identity before it rejects integration
       // label fallback. Include keys from every target shape to retain that rule.
       const keyMatches = targetIndex.byKey.get(resolveTargetKey(target)) || [];
       const jsonMatches = targetIndex.byJson.get(json) || [];
-      const keyEntries = new Set(keyMatches);
-      const matches = new Set([...keyMatches, ...jsonMatches]);
-      candidates = [...matches];
-      // Both lists use render order; merging must keep the same update ordering.
-      if (jsonMatches.some((entry) => !keyEntries.has(entry))) {
-        candidates = volumes().entries.filter((entry) => matches.has(entry));
+      candidates = keyMatches;
+      // Equal JSON usually also means equal keys. Preserve render order if
+      // a target has no stable key or the two identity tests disagree.
+      if (!keyMatches.length) candidates = jsonMatches;
+      else if (jsonMatches.length) {
+        const matches = new Set(keyMatches);
+        for (const entry of jsonMatches) matches.add(entry);
+        if (matches.size !== keyMatches.length) {
+          candidates = targetIndex.entries.filter((entry) => matches.has(entry));
+        }
       }
     }
     const matches = candidates.filter((entry) => entry.target && targetsMatch(entry.target, target));
@@ -110,12 +90,16 @@ export function createBindingDomIndex() {
   }
 
   return {
+    beginRender,
     register,
+    updateTarget,
     get,
     values,
-    volumeEntry: (bindingId) => volumes().byId.get(key(bindingId)) || null,
+    volumeEntry(id) {
+      const refs = get(id);
+      return refs?.bindingId ? refs : null;
+    },
     matchVolumeTargets,
-    clear,
     size: () => byBindingId.size,
   };
 }

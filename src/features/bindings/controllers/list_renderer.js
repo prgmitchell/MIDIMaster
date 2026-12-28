@@ -107,19 +107,11 @@ export function createListRenderer(dependencies) {
     const selectionEnd = shouldRestoreEditingFocus ? activeEl.selectionEnd : null;
 
     const bindings = getBindings();
-    const previousRendered = new Map();
-    elements.bindingsContainer.querySelectorAll(".binding-item[data-binding-id]").forEach((item) => {
-      const bindingId = String(item.dataset?.bindingId || "");
-      if (bindingId) {
-        previousRendered.set(bindingId, renderedBindings.get(bindingId) || { item });
-      }
-    });
+    const previousRendered = renderedBindings.beginRender();
     const nextRows = [];
-    renderedBindings.clear();
     const searchQuery = getSearchQuery();
     const typeFilter = getBindingTypeFilter();
     visibleBindingIds = [];
-    let renderedCount = 0;
 
     if (!Array.isArray(bindings) || bindings.length === 0) {
       const empty = document.createElement("div");
@@ -148,11 +140,15 @@ export function createListRenderer(dependencies) {
         const visibleIndex = visibleBindingIds.length;
         const bindingId = String(binding.id || "");
         visibleBindingIds.push(bindingId);
-        renderedCount += 1;
         const renderKey = bindingRenderKey(binding, index);
-        const previous = previousRendered.get(bindingId);
-        if (previous?.item?.__bindingRenderKey === renderKey && options?.forceBindingId !== bindingId) {
-          if (previous.item.dataset.index !== String(index)) previous.item.dataset.index = String(index);
+        const previous = bindingId && previousRendered.get(bindingId);
+        // Listeners close over the original binding. A replacement with equal
+        // fields must still get fresh listeners.
+        if (
+          previous?.binding === binding &&
+          previous.renderKey === renderKey &&
+          options?.forceBindingId !== bindingId
+        ) {
           if (previous.item.dataset.visibleIndex !== String(visibleIndex)) {
             previous.item.dataset.visibleIndex = String(visibleIndex);
           }
@@ -162,11 +158,9 @@ export function createListRenderer(dependencies) {
           return;
         }
         const item = document.getElementById("binding-list-row-template").content.firstElementChild.cloneNode(true);
-        item.__bindingRenderKey = renderKey;
         item.dataset.index = index;
         item.dataset.visibleIndex = String(visibleIndex);
         item.dataset.bindingId = bindingId;
-        renderedBindings.register(bindingId, { item });
 
         const { nameInput, nameField } = createRowName(binding, index);
 
@@ -191,6 +185,7 @@ export function createListRenderer(dependencies) {
         });
 
         const isButton = effectiveIsButton(binding);
+        const primaryTarget = getPrimaryTarget(binding);
 
         const modeDropdown = createRowMode(binding);
 
@@ -208,7 +203,6 @@ export function createListRenderer(dependencies) {
           volumeSlider.disabled = true;
           volumeSlider.style.visibility = "hidden";
         } else {
-          const primaryTarget = getPrimaryTarget(binding);
           const resolvedVolume = resolveRenderedBindingVolume(binding.id, primaryTarget);
           const v = resolvedVolume.value;
 
@@ -218,11 +212,9 @@ export function createListRenderer(dependencies) {
           volumeSlider.value = v ?? 0;
           updateSliderFill(volumeSlider);
 
-          const targetJson = JSON.stringify(primaryTarget);
-          volumeSlider.dataset.targetJson = targetJson;
           volumeSlider.dataset.bindingId = binding.id;
 
-          volumeSlider.addEventListener("input", async (e) => {
+          volumeSlider.addEventListener("input", (e) => {
             bindingInteractionTimes[binding.id] = Date.now();
             const vol = parseFloat(e.target.value);
             const sourceSequence = (sliderIntentSequenceByBinding[binding.id] || 0) + 1;
@@ -235,21 +227,13 @@ export function createListRenderer(dependencies) {
         const muteButton = document.createElement("button");
         muteButton.type = "button";
         muteButton.className = "binding-mute-button";
-        const primaryTarget = getPrimaryTarget(binding);
         const isMuted =
           bindingMuteValues[binding.id] != null
             ? Boolean(bindingMuteValues[binding.id])
             : Boolean(getMuted(primaryTarget));
         const visualBehavior = buttonVisualBehavior(binding);
         setMuteButtonState(muteButton, isMuted);
-        muteButton.dataset.targetJson = JSON.stringify(primaryTarget);
         muteButton.dataset.bindingId = binding.id;
-        renderedBindings.register(binding.id, {
-          slider: volumeSlider,
-          muteButton,
-          targetDropdown: targetSelect,
-          target: primaryTarget,
-        });
 
         if (isButton) {
           muteButton.classList.add("visually-hidden");
@@ -292,7 +276,7 @@ export function createListRenderer(dependencies) {
         setActionIcon(deleteButton, "delete", t("bindings.deleteBinding"));
         deleteButton.addEventListener("click", () => confirmDelete(binding));
 
-        const valueGroup = createRowValue(
+        const { valueGroup, valueButton, percent } = createRowValue(
           binding,
           isButton,
           visualBehavior,
@@ -302,6 +286,13 @@ export function createListRenderer(dependencies) {
         );
 
         rowNumber.after(nameField, modeDropdown, targetSelect, valueGroup);
+        renderedBindings.register(bindingId, {
+          binding, renderKey, item, muteButton, valueButton, percent,
+          slider: volumeSlider,
+          bindingId: volumeSlider.dataset.bindingId || "",
+          targetDropdown: targetSelect,
+          target: primaryTarget,
+        });
         nextRows.push(item);
 
         if (nameInput && shouldRestoreEditingFocus && String(binding.id) === String(editingIdAtRenderStart)) {
@@ -340,7 +331,7 @@ export function createListRenderer(dependencies) {
     // temporary lookup so current rows cannot retain earlier row generations.
     previousRendered.clear();
 
-    if (renderedCount === 0) {
+    if (visibleBindingIds.length === 0) {
       const empty = document.createElement("div");
       empty.className = "bindings-empty";
       empty.textContent = searchQuery || typeFilter === "all"

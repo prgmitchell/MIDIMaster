@@ -1,4 +1,4 @@
-import { HEX_COLOR_RE, hexToRgb, normalizeHexColor, rgbToHex } from "./color.js";
+import { HEX_COLOR_RE, hexToHsl, hexToRgb, normalizeHexColor, rgbToHex } from "./color.js";
 import {
   BASE_PALETTES,
   TOKEN_TO_VAR,
@@ -69,29 +69,7 @@ export function rgbaFromHex(hex, alpha) {
   return `rgba(${color.r}, ${color.g}, ${color.b}, ${safeAlpha.toFixed(3).replace(/0+$/, "").replace(/\.$/, "")})`;
 }
 
-export function hexToHsl(hex) {
-  const { r, g, b } = hexToRgb(hex);
-  const red = r / 255;
-  const green = g / 255;
-  const blue = b / 255;
-  const max = Math.max(red, green, blue);
-  const min = Math.min(red, green, blue);
-  const delta = max - min;
-  let h = 0;
-  if (delta > 0) {
-    if (max === red) {
-      h = 60 * (((green - blue) / delta) % 6);
-    } else if (max === green) {
-      h = 60 * ((blue - red) / delta + 2);
-    } else {
-      h = 60 * ((red - green) / delta + 4);
-    }
-  }
-  if (h < 0) h += 360;
-  const l = (max + min) / 2;
-  const s = delta === 0 ? 0 : delta / (1 - Math.abs(2 * l - 1));
-  return { h, s, l };
-}
+export { hexToHsl };
 
 export function logoFilterForColor(hex, scheme = "dark") {
   const color = normalizeHexColor(hex, "#5aa7ff");

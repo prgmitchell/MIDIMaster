@@ -7,20 +7,35 @@ export function createMidiDisplay({
   FADER_TRIGGER_FLASH_MIN_MS,
   INTEGRATION_ACTIVE_ECHO_SUPPRESSION_MS,
   updateIntegrationStateFromEventPayload,
-  updateFocusedSessionState,
+  audioState,
   features,
-  findBindingSlider,
-  flashBindingTrigger,
-  getTargetMetadata = () => [],
   liveState,
   midiControlSignature,
   profileState,
   resolveTargetKey,
   targetsMatch,
-  setBindingSliderVolume,
 }) {
-  function syncButtonValueVisual(bindingId, options = {}) {
-    features.bindings?.syncButtonVisualState?.(bindingId, options);
+  function updateFocusedSessionState(session) {
+    const next = session && typeof session === "object" ? session : null;
+    if (JSON.stringify(next) === JSON.stringify(audioState.focusedSession ?? null)) return;
+    audioState.focusedSession = next;
+    const bindings = features.bindings;
+    if (bindings?.isBindingInteractionActive()) bindings.updateBindingTargetDisplays();
+    else bindings?.updateBindingValues();
+  }
+
+  function flashBindingTrigger(id, item, button) {
+    if (!id) return;
+    if (!button) {
+      const now = Date.now();
+      const previous = Number(liveState.bindingTriggerFlashTimes[id] || 0);
+      if (previous > 0 && now - previous < FADER_TRIGGER_FLASH_MIN_MS) return;
+      liveState.bindingTriggerFlashTimes[id] = now;
+    }
+    if (!item) return;
+    item.classList.add("triggered");
+    clearTimeout(item._triggerTimer);
+    item._triggerTimer = setTimeout(() => item.classList.remove("triggered"), 300);
   }
 
   // The native dispatcher has already applied every relative step. Rendering
@@ -41,11 +56,11 @@ export function createMidiDisplay({
     if (profile !== profileState.name) return;
     const binding = profileState.bindingLookupIndex.findById(id);
     if (!binding) return;
-    flashBindingTrigger(id, { rateLimitMs: button ? 0 : FADER_TRIGGER_FLASH_MIN_MS });
+    const row = features.bindings.getRenderedBindingRefs(id);
+    flashBindingTrigger(id, row?.item, button);
     if (!button) {
       liveState.bindingLastValues[id] = position;
-      const slider = findBindingSlider(id);
-      if (slider) setBindingSliderVolume(slider, position, { bindingId: id, markMidiUpdate: true });
+      if (row?.slider) features.bindings.setSliderVolume(row.slider, position, { bindingId: id, markMidiUpdate: true });
       return;
     }
     if (buttonVisualBehavior(binding) === "momentary") {
@@ -54,7 +69,7 @@ export function createMidiDisplay({
       liveState.bindingLastValues[id] = Number(toggle);
       if (binding.action === "ToggleMute") liveState.bindingMuteValues[id] = toggle;
     }
-    syncButtonValueVisual(id, { inputValue });
+    features.bindings.syncButtonVisualState(binding, { inputValue });
   }
 
   function resetLiveValues() {
@@ -108,7 +123,7 @@ export function createMidiDisplay({
       const value = behavior === "momentary" ? inputValue : volume;
       if (typeof value === "number") {
         liveState.bindingLastValues[id] = value;
-        syncButtonValueVisual(id, {
+        features.bindings.syncButtonVisualState(binding, {
           ...(behavior === "stateful" ? { stateValue: value } : {}),
           ...(inputValue != null ? { inputValue } : {}),
         });
@@ -117,16 +132,16 @@ export function createMidiDisplay({
 
     const index = features.bindings.getRenderedBindingIndex();
     const direct = id && index.volumeEntry(id);
-    if (acceptsFeedback(direct, now)) setBindingSliderVolume(direct.slider, volume, { bindingId: id });
+    if (acceptsFeedback(direct, now)) features.bindings.setSliderVolume(direct.slider, volume, { bindingId: id });
     const mirrors = index.matchVolumeTargets(target, {
       targetsMatch,
       resolveTargetKey,
-      metadata: getTargetMetadata(),
+      metadata: [audioState.sessions, audioState.playbackDevices, audioState.recordingDevices, audioState.focusedSession],
     });
     for (const entry of mirrors) {
-      if (entry.bindingId !== id && acceptsFeedback(entry, now)) setBindingSliderVolume(entry.slider, volume);
+      if (entry.bindingId !== id && acceptsFeedback(entry, now)) features.bindings.setSliderVolume(entry.slider, volume);
     }
   }
 
-  return { syncButtonValueVisual, queueMidiUiEvent, queueVolumeUpdatePayload, resetLiveValues };
+  return { updateFocusedSessionState, queueMidiUiEvent, queueVolumeUpdatePayload, resetLiveValues };
 }

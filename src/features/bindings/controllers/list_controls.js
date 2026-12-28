@@ -3,7 +3,6 @@ export function createListControls({
   lifetime,
   alertAction,
   bindingMatchesTypeFilter,
-  bindingObjectIdentities,
   bindingSnapshotKey,
   bindingsCard,
   elements,
@@ -16,19 +15,8 @@ export function createListControls({
   renderedBindings,
   t,
 }) {
-  function bindingObjectIdentity(binding) {
-    if (!binding || typeof binding !== "object") return 0;
-    let identity = bindingObjectIdentities.get(binding);
-    if (!identity) {
-      identity = listState.nextBindingObjectIdentity++;
-      bindingObjectIdentities.set(binding, identity);
-    }
-    return identity;
-  }
-
   function bindingRenderKey(binding, index) {
     return [
-      bindingObjectIdentity(binding),
       index,
       String(document.documentElement?.lang || ""),
       binding.id === selection.editingId,

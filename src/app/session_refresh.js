@@ -84,37 +84,44 @@ export function createSessionRefresher({
       return { deferred: true };
     }
 
-    let sessionsChanged = false;
-    let sessionsStructureChanged = false;
-    let focusedSessionChanged = false;
+    const changes = {
+      deferred: false,
+      sessionsChanged: false,
+      sessionsStructureChanged: false,
+      focusedSessionChanged: false,
+      devicesChanged: false,
+      devicesStructureChanged: false,
+    };
 
-    const stateBefore = getState();
-    try {
-      const nextSessions = await invoke("list_sessions");
-      if (!listValuesEqual(nextSessions, stateBefore.sessions, sessionValueSignature)) {
-        if (!listValuesEqual(nextSessions, stateBefore.sessions, sessionStructureSignature)) {
-          sessionsStructureChanged = true;
+    async function refreshList(field, command, label, isDevice = false) {
+      const previous = getState()[field];
+      try {
+        const next = await invoke(command);
+        const values = isDevice ? deviceValueSignature : sessionValueSignature;
+        if (listValuesEqual(next, previous, values)) return;
+        const structure = isDevice ? deviceStructureSignature : sessionStructureSignature;
+        if (!listValuesEqual(next, previous, structure)) {
+          changes[isDevice ? "devicesStructureChanged" : "sessionsStructureChanged"] = true;
         }
-        setState({ sessions: nextSessions });
-        sessionsChanged = true;
+        setState({ [field]: next });
+        changes[isDevice ? "devicesChanged" : "sessionsChanged"] = true;
+      } catch (error) {
+        console.warn("Failed to refresh " + label + ", keeping previous state:", error);
       }
-    } catch (error) {
-      console.warn("Failed to refresh sessions, keeping previous state:", error);
     }
 
+    await refreshList("sessions", "list_sessions", "sessions");
     const stateAfterSessions = getState();
     try {
       const nextFocusedSession = await invoke("focused_session");
       if (sessionValueSignature(nextFocusedSession) !== sessionValueSignature(stateAfterSessions.focusedSession ?? null)) {
         setState({ focusedSession: nextFocusedSession ?? null });
-        focusedSessionChanged = true;
+        changes.focusedSessionChanged = true;
       }
     } catch (error) {
       console.warn("Failed to refresh focused session, keeping previous state:", error);
     }
 
-    let devicesChanged = false;
-    let devicesStructureChanged = false;
     const now = Date.now();
     const shouldRefreshDevices = force
       || options.includeDevices === true
@@ -122,53 +129,22 @@ export function createSessionRefresher({
 
     if (shouldRefreshDevices) {
       lastDeviceRefreshAt = now;
-      const stateAfterFocus = getState();
-      try {
-        const nextPlayback = await invoke("list_playback_devices");
-        if (!listValuesEqual(nextPlayback, stateAfterFocus.playbackDevices, deviceValueSignature)) {
-          if (!listValuesEqual(nextPlayback, stateAfterFocus.playbackDevices, deviceStructureSignature)) {
-            devicesStructureChanged = true;
-          }
-          setState({ playbackDevices: nextPlayback });
-          devicesChanged = true;
-        }
-      } catch (error) {
-        console.warn("Failed to refresh playback devices, keeping previous state:", error);
-      }
-
-      const stateAfterPlayback = getState();
-      try {
-        const nextRecording = await invoke("list_recording_devices");
-        if (!listValuesEqual(nextRecording, stateAfterPlayback.recordingDevices, deviceValueSignature)) {
-          if (!listValuesEqual(nextRecording, stateAfterPlayback.recordingDevices, deviceStructureSignature)) {
-            devicesStructureChanged = true;
-          }
-          setState({ recordingDevices: nextRecording });
-          devicesChanged = true;
-        }
-      } catch (error) {
-        console.warn("Failed to refresh recording devices, keeping previous state:", error);
-      }
+      await refreshList("playbackDevices", "list_playback_devices", "playback devices", true);
+      await refreshList("recordingDevices", "list_recording_devices", "recording devices", true);
     }
 
+    const { sessionsChanged, devicesChanged, focusedSessionChanged } = changes;
     if (sessionsChanged || devicesChanged || focusedSessionChanged) {
       if (actions.isBindingInteractionActive()) {
         if (focusedSessionChanged) actions.updateBindingTargetDisplays?.();
-      } else if (sessionsStructureChanged || devicesStructureChanged) {
+      } else if (changes.sessionsStructureChanged || changes.devicesStructureChanged) {
         actions.renderBindings();
       } else {
         actions.updateBindingValues();
       }
     }
 
-    return {
-      deferred: false,
-      sessionsChanged,
-      sessionsStructureChanged,
-      focusedSessionChanged,
-      devicesChanged,
-      devicesStructureChanged,
-    };
+    return changes;
   }
 
   async function refreshSessions(options = {}) {

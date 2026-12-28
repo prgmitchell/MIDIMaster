@@ -166,27 +166,16 @@ export function createRowTargetController({
             targetVolume: getVol(primaryTarget),
             cachedVolume: bindingLastValues[binding.id],
           });
-          if (volumeSlider) {
-            // Keep current slider position if the new primary target cannot report
-            // a concrete volume (common for some integration targets).
-            // This prevents motorized faders from jumping when removing targets.
-            if (typeof newVolume === "number" && Number.isFinite(newVolume)) {
-              setSliderVolume(volumeSlider, newVolume, {
-                bindingId: binding.id,
-              });
-            }
-            volumeSlider.dataset.targetJson = JSON.stringify(primaryTarget);
+          // An unknown target volume must leave the motor at its current position.
+          if (volumeSlider && Number.isFinite(newVolume)) {
+            setSliderVolume(volumeSlider, newVolume, { bindingId: binding.id });
           }
-
           const newMuted =
             bindingMuteValues[binding.id] != null
               ? Boolean(bindingMuteValues[binding.id])
               : getMuted(primaryTarget);
-          if (muteButton) {
-            setMuteButtonState(muteButton, newMuted);
-            muteButton.dataset.targetJson = JSON.stringify(primaryTarget);
-          }
-          renderedBindings.register(binding.id, { target: primaryTarget });
+          setMuteButtonState(muteButton, newMuted);
+          renderedBindings.updateTarget(binding.id, primaryTarget);
         }
 
         renderBindings({ forceBindingId: binding.id });

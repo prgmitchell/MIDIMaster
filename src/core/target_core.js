@@ -1,5 +1,18 @@
 import { builtInTargetKey, targetDescriptor } from "./target_model.js";
 
+function targetIcon(content) {
+  return "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18'><rect width='18' height='18' rx='4' fill='%232b2d42'/>" + content + "</svg>";
+}
+
+export const TARGET_ICONS = Object.freeze({
+  masterIconData: targetIcon("<path d='M5 4h2v10H5zM11 4h2v10h-2z' fill='white'/>"),
+  focusIconData: targetIcon("<circle cx='9' cy='9' r='5.5' stroke='white' stroke-width='2' fill='none'/><circle cx='9' cy='9' r='1.5' fill='white'/>"),
+  mediaPlayPauseIconData: targetIcon("<path d='M4.5 4.2l4.4 4.8-4.4 4.8z' fill='white'/><rect x='10.5' y='4.3' width='1.8' height='9.4' rx='.4' fill='white'/><rect x='13.1' y='4.3' width='1.8' height='9.4' rx='.4' fill='white'/>"),
+  mediaNextTrackIconData: targetIcon("<path d='M4 4l5 5-5 5zM9 4l5 5-5 5z' fill='white'/><rect x='14' y='4' width='1.5' height='10' fill='white'/>"),
+  mediaPrevTrackIconData: targetIcon("<path d='M14 4L9 9l5 5zM9 4L4 9l5 5z' fill='white'/><rect x='2.5' y='4' width='1.5' height='10' fill='white'/>"),
+  mediaStopIconData: targetIcon("<rect x='5' y='5' width='8' height='8' rx='1.2' fill='white'/>"),
+});
+
 export const SYSTEM_SOUNDS_ICON_DATA = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none'><rect x='1.5' y='1.5' width='17' height='17' rx='4' fill='%2317263d'/><path d='M4.4 8.1v3.8h2.7l3.5 3V5.1L7.1 8.1H4.4z' fill='%23d8e7ff'/><path d='M13.1 7.1a4.1 4.1 0 0 1 0 5.8M14.9 5.4a6.6 6.6 0 0 1 0 9.2' stroke='%238fd5ff' stroke-width='1.35' stroke-linecap='round'/><circle cx='15.4' cy='4.5' r='1.2' fill='%2386d6a7'/></svg>";
 
 function stableStringify(value) {
@@ -71,21 +84,25 @@ function packageProductKey(value) {
   return product;
 }
 
-function sessionMatchesAppName(session, appName) {
-  const target = String(appName || "").trim().toLowerCase();
-  if (!target) return false;
-
-  const candidates = new Set();
-  const key = normalizeSessionKey(session);
-  if (key) {
-    candidates.add(key);
-    const productKey = packageProductKey(key);
-    if (productKey) candidates.add(productKey);
+// Refresh and OSD publish a fresh array for each session snapshot. Keep session
+// order for labels/mute, and retain every match for multi-process volume.
+const applicationIndexes = new WeakMap();
+function applicationSessions(sessions, appName) {
+  let index = applicationIndexes.get(sessions);
+  if (!index) {
+    index = new Map();
+    for (const session of sessions) {
+      const key = normalizeSessionKey(session);
+      const display = String(session?.display_name || "").trim().toLowerCase();
+      for (const name of new Set([key, packageProductKey(key), display])) {
+        if (!name) continue;
+        if (!index.has(name)) index.set(name, []);
+        index.get(name).push(session);
+      }
+    }
+    applicationIndexes.set(sessions, index);
   }
-  const displayName = String(session?.display_name || "").trim().toLowerCase();
-  if (displayName) candidates.add(displayName);
-
-  return candidates.has(target);
+  return index.get(String(appName || "").trim().toLowerCase()) ?? [];
 }
 
 function isSystemSoundsName(value) {
@@ -218,7 +235,7 @@ export function createTargetCore({
       : (appContainer?.name ?? appContainer?.appName ?? target.name ?? target.appName);
 
     if (appName) {
-      const session = sessions.find((item) => sessionMatchesAppName(item, appName));
+      const session = applicationSessions(sessions, appName)[0];
       const storedLabel = (typeof appContainer === "object" && appContainer)
         ? (appContainer.display_name || appContainer.displayName || appContainer.label)
         : null;
@@ -311,16 +328,9 @@ export function createTargetCore({
     if (target.name) return String(target.name).toLowerCase();
 
     const sessionContainer = target.Session || target.session;
-    let sessionId = null;
-    if (sessionContainer) {
-      if (typeof sessionContainer === "string" || typeof sessionContainer === "number") {
-        sessionId = sessionContainer;
-      } else {
-        sessionId = sessionContainer.session_id ?? sessionContainer.sessionId;
-      }
-    } else if (target.session_id || target.sessionId) {
-      sessionId = target.session_id || target.sessionId;
-    }
+    let sessionId = sessionContainer
+      ? addressId(sessionContainer, "session_id", "sessionId")
+      : target.session_id || target.sessionId;
     if (sessionId) {
       if (typeof sessionId === "object" && sessionId !== null) {
         sessionId = sessionId.id ?? sessionId.value ?? sessionId;
@@ -331,16 +341,9 @@ export function createTargetCore({
     }
 
     const deviceContainer = target.Device || target.device;
-    let deviceId = null;
-    if (deviceContainer) {
-      if (typeof deviceContainer === "string") {
-        deviceId = deviceContainer;
-      } else {
-        deviceId = deviceContainer.device_id ?? deviceContainer.deviceId;
-      }
-    } else if (target.device_id || target.deviceId) {
-      deviceId = target.device_id || target.deviceId;
-    }
+    const deviceId = deviceContainer
+      ? typeof deviceContainer === "string" ? deviceContainer : deviceContainer.device_id ?? deviceContainer.deviceId
+      : target.device_id || target.deviceId;
     if (deviceId) return String(deviceId);
     return null;
   }
@@ -394,9 +397,8 @@ export function createTargetCore({
     const appContainer = targetPayload(target, "Application", "application");
     const appName = (typeof appContainer === "string") ? appContainer : (appContainer?.name ?? appContainer?.appName);
     if (appName) {
-      const matching = sessions.filter((item) => sessionMatchesAppName(item, appName));
-      if (matching.length === 0) return null;
-      return Math.max(...matching.map((s) => s.volume));
+      const matching = applicationSessions(sessions, appName);
+      return matching.length ? matching.reduce((max, s) => Math.max(max, s.volume), -Infinity) : null;
     }
 
     const sessionContainer = targetPayload(target, "Session", "session");
@@ -438,7 +440,7 @@ export function createTargetCore({
     }
 
     if (target === "Focus" || target?.Focus != null) {
-      return Boolean(currentFocusSession?.is_muted ?? currentFocusSession?.muted ?? false);
+      return itemIsMuted(currentFocusSession);
     }
 
     const descriptor = targetDescriptor(target);
@@ -449,7 +451,7 @@ export function createTargetCore({
     const appContainer = target.Application || target.application;
     const appName = appContainer?.name ?? target.name;
     if (appName) {
-      const session = sessions.find((item) => sessionMatchesAppName(item, appName));
+      const session = applicationSessions(sessions, appName)[0];
       return itemIsMuted(session);
     }
 

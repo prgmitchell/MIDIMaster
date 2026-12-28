@@ -55,19 +55,10 @@ export function createValueDisplay({
   }
 
   function setButtonVisualState(bindingId, active) {
-    if (bindingId == null) return false;
-    const item = renderedBindings.get(bindingId)?.item;
-    if (!item) return false;
-    let updated = false;
-    item.querySelectorAll(".binding-momentary-value").forEach((fill) => {
-      fill.classList.toggle("is-active", Boolean(active));
-      updated = true;
-    });
-    item.querySelectorAll(".binding-toggle-value").forEach((toggle) => {
-      toggle.classList.toggle("on", Boolean(active));
-      updated = true;
-    });
-    return updated;
+    const button = renderedBindings.get(bindingId)?.valueButton;
+    if (!button) return false;
+    button.classList.toggle("is-active", Boolean(active));
+    return true;
   }
 
   function syncButtonVisualState(bindingOrId, overrides = {}) {

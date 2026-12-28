@@ -19,8 +19,7 @@ export {
   applyCustomFaderCurve,
   applyFaderCurve,
 } from "./fader_curves.js";
-import { ACTION_CATALOG } from "./target_model.js";
-import { MEDIA_ACTIONS, isTargetAssigned, isTargetComplete } from "./target_model.js";
+import { ACTION_CATALOG, MEDIA_ACTIONS, isTargetAssigned, isTargetComplete } from "./target_model.js";
 
 export const MACRO_MAX_TOP_LEVEL_STEPS = 25;
 export const MACRO_MAX_PARALLEL_STEPS = 8;
@@ -42,10 +41,14 @@ export function normalizeMacroName(raw) {
     .slice(0, 80);
 }
 
+function isBindingTarget(target) {
+  return target && target !== "Unset";
+}
+
 export function getBindingTargets(binding) {
   if (!binding || typeof binding !== "object") return [];
   if (Array.isArray(binding.targets) && binding.targets.length > 0) {
-    const normalized = binding.targets.filter(Boolean).filter((t) => t !== "Unset");
+    const normalized = binding.targets.filter(isBindingTarget);
     if (normalized.length > 0) return normalized;
   }
   if (binding.target != null) {
@@ -63,7 +66,8 @@ export function setBindingTargets(binding, targets) {
 }
 
 export function getPrimaryBindingTarget(binding) {
-  return getBindingTargets(binding)[0] || "Unset";
+  const primary = Array.isArray(binding?.targets) && binding.targets.find(isBindingTarget);
+  return primary || binding?.target || "Unset";
 }
 
 export function bindingHasIntegrationTarget(binding) {
@@ -71,6 +75,10 @@ export function bindingHasIntegrationTarget(binding) {
     const integ = target?.Integration || target?.integration;
     return Boolean(integ && typeof integ === "object" && integ.integration_id);
   });
+}
+
+export function normalizeMuteBehavior(raw) {
+  return raw === "SetFromValue" ? "SetFromValue" : "ToggleOnPress";
 }
 
 export function normalizeControlKind(raw) {
@@ -103,19 +111,17 @@ function normalizeMidiMapping(raw, { indicator = false, allowPitchBendIndicator 
     indicator && safeMsgType === "PitchBend"
       ? 0
       : Math.min(127, Math.max(0, Math.trunc(Number(raw.controller) || 0)));
-  const indicatorMsgType =
-    safeMsgType === "Note" || safeMsgType === "PitchBend" ? safeMsgType : "ControlChange";
   return {
     ...raw,
     device_id: deviceId,
     channel,
     controller,
-    msg_type: indicator ? indicatorMsgType : safeMsgType,
+    msg_type: safeMsgType,
     control_kind: normalizeControlKind(raw.control_kind),
     mode: raw.mode === "Relative" ? "Relative" : "Absolute",
     deadzone: Number.isFinite(Number(raw.deadzone)) ? Number(raw.deadzone) : 0,
     debounce_ms: Number.isFinite(Number(raw.debounce_ms)) ? Number(raw.debounce_ms) : 0,
-    mute_behavior: raw.mute_behavior === "SetFromValue" ? "SetFromValue" : "ToggleOnPress",
+    mute_behavior: normalizeMuteBehavior(raw.mute_behavior),
   };
 }
 
@@ -141,11 +147,11 @@ function integrationFromTarget(target) {
   return target?.Integration || target?.integration || null;
 }
 
-function isMacroTarget(target) {
+export function isMacroTarget(target) {
   return target === "Macro";
 }
 
-function isSoundboardTarget(target) {
+export function isSoundboardTarget(target) {
   return target === "Soundboard";
 }
 
@@ -341,13 +347,9 @@ function normalizeMacroActionFields(step, { draft = false } = {}) {
     autohotkey_script: normalizeAutoHotkeyScriptMapping(step.autohotkey_script),
   };
 
-  if (normalized.value == null) delete normalized.value;
-  if (!normalized.action_role) delete normalized.action_role;
-  if (!normalized.action_label) delete normalized.action_label;
-  if (!normalized.value_kind) delete normalized.value_kind;
-  if (!normalized.hotkey) delete normalized.hotkey;
-  if (!normalized.open_application) delete normalized.open_application;
-  if (!normalized.autohotkey_script) delete normalized.autohotkey_script;
+  for (const key of Object.keys(normalized)) {
+    if (normalized[key] == null) delete normalized[key];
+  }
   return normalized;
 }
 
@@ -424,7 +426,7 @@ export function normalizeBinding(binding) {
   if (out.custom_curve.length < 2) {
     out.custom_curve = presetCurvePoints(out.fader_curve);
   }
-  out.mute_behavior = out.mute_behavior === "SetFromValue" ? "SetFromValue" : "ToggleOnPress";
+  out.mute_behavior = normalizeMuteBehavior(out.mute_behavior);
   if (out.mute_control && typeof out.mute_control === "object") {
     out.mute_control = normalizeMidiMapping(out.mute_control);
   }
@@ -448,16 +450,13 @@ export function normalizeBinding(binding) {
   if (!out.hotkey || typeof out.hotkey !== "object") out.hotkey = null;
   out.open_application = normalizeOpenApplicationMapping(out.open_application);
   out.autohotkey_script = normalizeAutoHotkeyScriptMapping(out.autohotkey_script);
-  out.soundboard = normalizeSoundboardMapping(out.soundboard);
-  if (selectedSpecial !== "Soundboard") out.soundboard = null;
+  out.soundboard = selectedSpecial === "Soundboard" ? normalizeSoundboardMapping(out.soundboard) : null;
   if (selectedSpecial !== "Macro") {
     out.macro_name = "";
     out.macro_steps = [];
+  } else {
+    out.macro_steps = normalizeMacroDraftSteps(out.macro_steps);
   }
-  out.macro_steps =
-    out.action === "Macro" || getBindingTargets(out).some(isMacroTarget)
-      ? normalizeMacroDraftSteps(out.macro_steps)
-      : normalizeMacroSteps(out.macro_steps);
   return out;
 }
 
@@ -495,35 +494,24 @@ export function normalizeSoundboardMapping(raw) {
   };
 }
 
+const BUTTON_LIGHT_BEHAVIORS = new Set(["FollowState", "InvertState", "Pressed"]);
+
 export function normalizeButtonLightBehavior(raw) {
   const value = String(raw || "FollowState");
-  if (value === "FollowState" || value === "InvertState" || value === "Pressed") {
-    return value;
-  }
-  return "FollowState";
+  return BUTTON_LIGHT_BEHAVIORS.has(value) ? value : "FollowState";
 }
 
 export function effectiveButtonLightMode(binding) {
-  const rawMode = String(binding?.button_light_mode || "Activity");
-  if (rawMode === "MappedWhenAssigned") return "MappedWhenAssigned";
-  if (rawMode === "FollowState" || rawMode === "InvertState" || rawMode === "Pressed") {
-    return rawMode;
-  }
+  const mode = String(binding?.button_light_mode || "Activity");
+  if (mode === "MappedWhenAssigned" || BUTTON_LIGHT_BEHAVIORS.has(mode)) return mode;
   return normalizeButtonLightBehavior(binding?.button_light_behavior);
 }
 
 export function normalizeButtonLightFields(binding) {
   if (!binding || typeof binding !== "object") return binding;
-  const rawMode = String(binding.button_light_mode || "Activity");
-  if (rawMode === "MappedWhenAssigned") {
-    binding.button_light_mode = "MappedWhenAssigned";
-    binding.button_light_behavior = normalizeButtonLightBehavior(binding.button_light_behavior);
-  } else if (rawMode === "FollowState" || rawMode === "InvertState" || rawMode === "Pressed") {
-    binding.button_light_mode = "Activity";
-    binding.button_light_behavior = rawMode;
-  } else {
-    binding.button_light_mode = "Activity";
-    binding.button_light_behavior = normalizeButtonLightBehavior(binding.button_light_behavior);
-  }
+  const mode = effectiveButtonLightMode(binding);
+  const mapped = mode === "MappedWhenAssigned";
+  binding.button_light_mode = mapped ? mode : "Activity";
+  binding.button_light_behavior = mapped ? normalizeButtonLightBehavior(binding.button_light_behavior) : mode;
   return binding;
 }

@@ -60,6 +60,7 @@ export function createBindingsFeature({
   invoke,
   dom: elements,
   getBindings = () => [],
+  getBindingById = (id) => getBindings().find((binding) => binding.id === id) || null,
   bindingFallbackName: fallbackNameFor = (_binding, index) => "Binding " + (index + 1),
   getMidiDeviceLabel: labelForMidiDevice = (id) => String(id || "").trim(),
   buildTargetSelect: buildTarget = unsetTargetSelect,
@@ -103,7 +104,6 @@ export function createBindingsFeature({
     bindingsScrollbarWidth: 0,
     bindingsLayoutSyncQueued: false,
     pendingRevealBindingId: null,
-    nextBindingObjectIdentity: 1,
     pendingRerender: false,
     suppressPendingFocusClearUntil: 0,
   };
@@ -140,7 +140,6 @@ export function createBindingsFeature({
   const bindingsCard = elements.bindingsContainer.closest?.(".bindings-card") || null;
 
   const renderedBindings = createBindingDomIndex();
-  const bindingObjectIdentities = new WeakMap();
 
   function displayModeName(binding) {
     if (effectiveIsButton(binding)) return muteBehaviorLabel(binding?.mute_behavior);
@@ -249,7 +248,6 @@ export function createBindingsFeature({
   }
 
   const getConfigBinding = () => editorState.draft;
-  const getBindingById = (id) => getBindings().find((binding) => binding.id === id) || null;
   const editorView = { elements, editorState, listState, t, lifetime, getConfigBinding, getBindingById };
   const listValues = { bindingLastValues, bindingMuteValues, bindingInteractionTimes, getMuted, getVol };
 
@@ -258,7 +256,6 @@ export function createBindingsFeature({
     selection,
     alertAction,
     bindingMatchesTypeFilter,
-    bindingObjectIdentities,
     bindingSnapshotKey: (...args) => editPreview.bindingSnapshotKey(...args),
     bindingsCard,
     invoke,

@@ -24,7 +24,7 @@ export function rgbToHex({ r, g, b }) {
   )).join("")}`;
 }
 
-export function rgbToHsv({ r, g, b }) {
+function hueAndRange({ r, g, b }) {
   const red = r / 255;
   const green = g / 255;
   const blue = b / 255;
@@ -38,11 +38,19 @@ export function rgbToHsv({ r, g, b }) {
     else hue = 60 * (((red - green) / delta) + 4);
   }
   if (hue < 0) hue += 360;
-  return {
-    h: hue,
-    s: max === 0 ? 0 : delta / max,
-    v: max,
-  };
+  return { h: hue, min, max, delta };
+}
+
+export function rgbToHsv(rgb) {
+  const { h, max, delta } = hueAndRange(rgb);
+  return { h, s: max === 0 ? 0 : delta / max, v: max };
+}
+
+export function hexToHsl(hex) {
+  const { h, min, max, delta } = hueAndRange(hexToRgb(hex));
+  const l = (max + min) / 2;
+  const s = delta === 0 ? 0 : delta / (1 - Math.abs(2 * l - 1));
+  return { h, s, l };
 }
 
 export function hsvToRgb({ h, s, v }) {

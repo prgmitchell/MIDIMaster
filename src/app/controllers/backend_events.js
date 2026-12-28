@@ -13,7 +13,6 @@ export function createBackendEvents({
   diagnosticError,
   eventSubscriptions,
   features,
-  findInlineMuteButton,
   liveState,
   mainScreen,
   midiConnectionStatus,
@@ -27,9 +26,7 @@ export function createBackendEvents({
   queueVolumeUpdatePayload,
   refreshSessions,
   requestBindingsRerender,
-  setInlineMuteButtonState,
   showAlert,
-  syncButtonValueVisual,
   targetsMatch,
   updateFocusedSessionState,
   updateIntegrationStateFromEventPayload,
@@ -116,10 +113,8 @@ export function createBackendEvents({
       const payload = parseEventPayload(event);
       if (!payload || !payload.binding_id) return;
       liveState.bindingMuteValues[payload.binding_id] = Boolean(payload.muted);
-      const muteButton = findInlineMuteButton(payload.binding_id);
-      if (muteButton) {
-        setInlineMuteButtonState(muteButton, Boolean(payload.muted));
-      }
+      const row = features.bindings.getRenderedBindingRefs(payload.binding_id);
+      if (row?.muteButton) features.bindings.setMuteButtonState(row.muteButton, Boolean(payload.muted));
     });
 
     await eventSubscriptions.subscribe("midi_event", (event) => {
@@ -155,37 +150,26 @@ export function createBackendEvents({
       if (payload.binding_id != null && typeof payload.muted === "boolean") {
         const buttonInputValue = typeof payload.input_value === "number" ? payload.input_value : null;
         liveState.bindingMuteValues[payload.binding_id] = payload.muted;
-        syncButtonValueVisual(payload.binding_id, {
+        features.bindings.syncButtonVisualState(payload.binding_id, {
           muted: payload.muted,
           stateValue: payload.muted ? 1 : 0,
           ...(buttonInputValue != null ? { inputValue: buttonInputValue } : {}),
         });
       }
 
-      // Update inline mute buttons.
-      // Prefer exact binding-id match first; fall back to target match for mirrored bindings.
-      const indexedButtons = features.bindings?.getRenderedBindingIndex?.()?.values();
-      const buttons = Array.isArray(indexedButtons)
-        ? indexedButtons.filter((entry) => entry.muteButton)
-        : Array.from(document.querySelectorAll(".binding-mute-button")).map((muteButton) => ({
-            muteButton,
-            target: null,
-          }));
-      buttons.forEach(({ muteButton: btn, target: indexedTarget }) => {
-        let shouldUpdate = false;
-        if (payload.binding_id != null && btn.dataset.bindingId === String(payload.binding_id)) {
-          shouldUpdate = true;
-        } else {
+      // A mute change applies to the owning binding and any mirrored targets.
+      const id = payload.binding_id == null ? null : String(payload.binding_id);
+      for (const { muteButton, target } of features.bindings.getRenderedBindingIndex().values()) {
+        if (muteButton.dataset.bindingId !== id) {
           try {
-            const buttonTarget = indexedTarget ?? JSON.parse(btn.dataset.targetJson || "null");
-            shouldUpdate = targetsMatch(buttonTarget, payload.target);
+            if (!targetsMatch(target, payload.target)) continue;
           } catch {
-            shouldUpdate = false;
+            // One malformed target must not prevent updates to the remaining rows.
+            continue;
           }
         }
-        if (!shouldUpdate) return;
-        setInlineMuteButtonState(btn, payload.muted);
-      });
+        features.bindings.setMuteButtonState(muteButton, payload.muted);
+      }
       recordRenderedResult(payload);
     });
 

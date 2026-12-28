@@ -11,11 +11,7 @@ export function matchesRenderedBindingValue(observed, expected) {
 /** Read the displayed binding control for audit verification, never its hidden proxy. */
 export function readRenderedBindingValue(refs, payload, documentSource = globalThis.document) {
   if (documentSource?.visibilityState === "hidden" || !isRendered(refs?.item)) return null;
-  const button = refs.item.querySelector(".binding-toggle-value,.binding-momentary-value");
-  if (isRendered(button)) {
-    const activeClass = button.classList.contains("binding-toggle-value") ? "on" : "is-active";
-    return Number(button.classList.contains(activeClass));
-  }
+  if (isRendered(refs.valueButton)) return Number(refs.valueButton.classList.contains("is-active"));
   if (typeof payload?.muted === "boolean") {
     return isRendered(refs.muteButton) ? Number(refs.muteButton.classList.contains("muted")) : null;
   }
