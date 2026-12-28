@@ -2644,7 +2644,7 @@ dependencies = [
 
 [[package]]
 name = "midimaster"
-version = "4.9.18"
+version = "4.9.19"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
