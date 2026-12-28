@@ -75,7 +75,7 @@ pub fn measure(
         "p50_us": percentile(0.50), "p95_us": percentile(0.95), "p99_us": percentile(0.99),
         "mean_us": elapsed_ns as f64 / iterations as f64 / 1000.0,
         "operation_bytes": operation_bytes,
-        "input_bytes_per_second": (operation_bytes > 0).then(|| operation_bytes as f64 * iterations as f64 * 1e9 / elapsed_ns as f64),
+        "input_bytes_per_second": (operation_bytes > 0).then_some(operation_bytes as f64 * iterations as f64 * 1e9 / elapsed_ns as f64),
         "allocation_calls_per_operation": ALLOCATIONS.load(Ordering::Relaxed) as f64 / allocation_iterations,
         "allocation_requested_bytes_per_operation": ALLOCATED_BYTES.load(Ordering::Relaxed) as f64 / allocation_iterations,
         "allocation_measurement": "separate pass; alloc/alloc_zeroed/realloc requests, not retained bytes"
