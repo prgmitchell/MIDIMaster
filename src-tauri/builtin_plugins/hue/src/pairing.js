@@ -154,46 +154,36 @@ export function createPairing({
     }
 
     const started = Date.now();
-    let lastErr = null;
-
     while (Date.now() - started < PAIR_WINDOW_MS) {
       requirePairingSession(token);
 
-      try {
-        const json = await invokeWithTimeout(
-          "hue_pair_bridge",
-          {
-            bridgeIp: ip,
-            devicetype: "midimaster#desktop",
-            bridge_ip: ip,
-          },
-          3500,
-        );
+      const json = await invokeWithTimeout(
+        "hue_pair_bridge",
+        {
+          bridgeIp: ip,
+          devicetype: "midimaster#desktop",
+          bridge_ip: ip,
+        },
+        4000,
+      );
 
-        requirePairingSession(token);
-        if (Array.isArray(json)) {
-          const success = json.find((item) => item && item.success && item.success.username);
-          if (success?.success?.username) {
-            return String(success.success.username);
-          }
-          const err = hueErrorFromResult(json);
-          if (err?.type === "101") {
-            lastErr = "Press the bridge button to pair...";
-            setPairPanelMessage(lastErr);
-          } else if (err) {
-            throw new Error(err.description);
-          }
-        }
-      } catch (err) {
-        const msg = err?.message || "Pairing failed";
-        if (msg === "__PAIR_CANCELLED__") throw err;
-        lastErr = msg;
+      requirePairingSession(token);
+      const success = Array.isArray(json) && json.find((item) => item?.success?.username)?.success;
+      if (success) {
+        return { username: String(success.username), bridge_id: String(success.bridgeid || "") };
       }
 
+      // Only Hue error 101 means the bridge is waiting for the link button.
+      const err = hueErrorFromResult(json);
+      if (err?.type !== "101") {
+        throw new Error(err?.description || "Unexpected response from Hue Bridge");
+      }
+      setPairPanelMessage("Press the physical button on your Hue Bridge.");
+      setStatus(false, "Waiting for bridge button...", { connecting: true });
       await sleep(1000);
     }
 
-    throw new Error(lastErr || "Pairing timed out");
+    throw new Error("Pairing timed out. Start pairing again and press the bridge button.");
   }
 
   async function startPairing() {
@@ -210,8 +200,8 @@ export function createPairing({
     const token = { cancelled: false };
     state.pairingCancelToken = token;
     discovery.renderPairActionButton();
-    openPairPanel("Press the physical button on your Hue Bridge.");
-    setStatus(false, "Waiting for bridge button...", {
+    openPairPanel("Connecting to Hue Bridge...");
+    setStatus(false, "Connecting to Hue Bridge...", {
       connecting: true,
       disconnectedByUser: state.disconnectedByUser,
     });
@@ -221,10 +211,10 @@ export function createPairing({
       state.selectedBridgeIp = ip;
       await discovery.persistProfilePatch({ bridge_ip: ip });
       requirePairingSession(token);
-      const pairedUsername = await pairBridge(token, ip);
+      const paired = await pairBridge(token, ip);
       requirePairingSession(token);
       state.bridgeIp = ip;
-      await discovery.persistProfilePatch({ bridge_ip: ip, username: pairedUsername });
+      await discovery.persistProfilePatch({ bridge_ip: ip, ...paired });
       requirePairingSession(token);
       setPairPanelMessage("Pairing complete.");
       setStatus(false, "Bridge paired", { disconnectedByUser: state.disconnectedByUser });
@@ -234,8 +224,8 @@ export function createPairing({
       closePairPanel();
     } catch (err) {
       if (state.disposed || state.pairingCancelToken !== token) return;
-      const msg = err?.message || "Pairing failed";
-      if (msg === "__PAIR_CANCELLED__") {
+      const msg = err?.message || (typeof err === "string" && err) || "Pairing failed";
+      if (token.cancelled || msg === "__PAIR_CANCELLED__") {
         setStatus(false, "Pairing cancelled", { disconnectedByUser: state.disconnectedByUser });
       } else {
         setPairPanelMessage(msg);
@@ -259,7 +249,7 @@ export function createPairing({
     state.disconnectedByUser = true;
     state.manualConnectRequested = false;
     markDisconnected("Unpaired");
-    await discovery.persistProfilePatch({ username: "" });
+    await discovery.persistProfilePatch({ username: "", bridge_id: "" });
     discovery.renderPairActionButton();
     discovery.renderPairedUiState();
   }

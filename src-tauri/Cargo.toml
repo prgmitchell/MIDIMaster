@@ -36,6 +36,7 @@ midir = "0.9"
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["png"] }
 ureq = { version = "2", features = ["json"] }
+x509-cert = { version = "0.2", default-features = false }
 uuid = { version = "1", features = ["v4"] }
 windows = { version = "0.61", features = [
   "Win32_Devices_Display",

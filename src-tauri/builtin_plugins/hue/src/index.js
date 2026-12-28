@@ -29,6 +29,7 @@ export async function activate(ctx) {
 
   const state = {
     bridgeIp: "",
+    bridgeId: "",
     username: "",
     connected: false,
     connecting: false,
@@ -75,7 +76,7 @@ export async function activate(ctx) {
     panel.innerHTML = `
       <div class="target-panel-content learn-panel-content">
         <div class="target-panel-header">
-          <span>Waiting for Hue Bridge Button</span>
+          <span>Pair Hue Bridge</span>
           <button type="button" class="target-panel-close" data-role="close">×</button>
         </div>
         <div class="learn-panel-body">
@@ -122,7 +123,13 @@ export async function activate(ctx) {
     const ip = String(state.bridgeIp || "").trim();
     const username = String(state.username || "").trim();
     if (!ip || !username) throw new Error("Missing bridge IP or app key");
-    const json = await invokeWithTimeout(command, { bridgeIp: ip, bridge_ip: ip, username, ...args });
+    const json = await invokeWithTimeout(command, {
+      bridgeIp: ip,
+      bridge_ip: ip,
+      bridgeId: state.bridgeId || null,
+      username,
+      ...args,
+    });
     const error = hueErrorFromResult(json);
     if (error) throw new Error(error.description);
     return json;

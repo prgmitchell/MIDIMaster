@@ -119,6 +119,7 @@ export function createDiscovery({ ctx, resetReconnectBackoff, state }) {
   function applyProfileSettings(settings) {
     const source = settings && typeof settings === "object" ? settings : {};
     state.bridgeIp = String(source.bridge_ip || source.bridgeIp || "").trim();
+    state.bridgeId = String(source.bridge_id || "").trim();
     state.username = String(source.username || "").trim();
     state.autoConnect = "auto_connect" in source ? Boolean(source.auto_connect) : DEFAULT_AUTO_CONNECT;
 

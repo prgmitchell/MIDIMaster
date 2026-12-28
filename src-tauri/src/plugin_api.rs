@@ -1,4 +1,5 @@
 mod http;
+mod hue;
 use http::plugin_http_post_json_blocking;
 mod files;
 use files::{plugin_file_path, read_plugin_file, safe_rel_path, validate_plugin_id};
@@ -359,13 +360,6 @@ fn validate_hue_path(path: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
-fn hue_agent(timeout_ms: u64) -> ureq::Agent {
-    ureq::AgentBuilder::new()
-        .timeout(Duration::from_millis(timeout_ms))
-        .redirects(0)
-        .build()
-}
-
 fn read_hue_json(response: ureq::Response) -> Result<serde_json::Value, String> {
     use std::io::Read;
     const MAX_BYTES: u64 = 4 * 1024 * 1024;
@@ -394,19 +388,30 @@ pub async fn hue_discover_bridges(
 }
 
 fn discover_hue_bridges(candidate_ips: Option<Vec<String>>) -> Result<Vec<String>, String> {
-    // Isolated E2E journeys use explicit local protocol peers, never scan the user's LAN.
-    #[cfg(feature = "e2e")]
-    if crate::perf_audit::synthetic_targets_enabled() {
-        return Ok(Vec::new());
-    }
     #[cfg(feature = "perf-audit")]
     if crate::perf_audit::network_is_offline() {
         return Ok(Vec::new());
     }
+    // Isolated E2E journeys use explicit local protocol peers, never scan the user's LAN.
+    #[cfg(feature = "e2e")]
+    if crate::perf_audit::synthetic_targets_enabled() {
+        return Ok(candidate_ips
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|ip| {
+                ip.parse::<std::net::SocketAddrV4>()
+                    .is_ok_and(|addr| addr.ip().is_loopback())
+            })
+            .filter(|ip| probe_local_bridge(ip).unwrap_or(false))
+            .collect());
+    }
     fn is_hue_oui(mac: &str) -> bool {
         let norm = mac.trim().to_ascii_lowercase().replace('-', ":");
         // Known Signify/Philips Hue OUI prefixes.
-        norm.starts_with("00:17:88") || norm.starts_with("ec:b5:fa") || norm.starts_with("00:09:2d")
+        norm.starts_with("00:17:88")
+            || norm.starts_with("ec:b5:fa")
+            || norm.starts_with("00:09:2d")
+            || norm.starts_with("c4:29:96")
     }
 
     fn arp_hue_candidate_ips() -> Vec<String> {
@@ -462,7 +467,7 @@ fn discover_hue_bridges(candidate_ips: Option<Vec<String>>) -> Result<Vec<String
                 .and_then(|v| v.as_str())
                 .unwrap_or_default()
                 .trim();
-            if !ip.is_empty() {
+            if ip.parse::<Ipv4Addr>().is_ok() {
                 ips.push(ip.to_string());
             }
         }
@@ -471,59 +476,32 @@ fn discover_hue_bridges(candidate_ips: Option<Vec<String>>) -> Result<Vec<String
 
     fn probe_local_bridge(ip: &str) -> Result<bool, String> {
         let addr = validate_hue_bridge_addr(ip)?;
-        let url = format!("http://{}/api/config", addr);
-        let agent = ureq::AgentBuilder::new()
-            .timeout(Duration::from_millis(1500))
-            .build();
-        let resp = agent.get(&url).call().map_err(|e| e.to_string())?;
-        let json = read_hue_json(resp)?;
-        let has_bridge_id = json
-            .get("bridgeid")
-            .and_then(|v| v.as_str())
-            .map(|s| !s.trim().is_empty())
-            .unwrap_or(false);
-        let has_name = json
-            .get("name")
-            .and_then(|v| v.as_str())
-            .map(|s| !s.trim().is_empty())
-            .unwrap_or(false);
-        Ok(has_bridge_id || has_name)
+        hue::Bridge::new(&addr, None).probe()
     }
 
-    let mut out: Vec<String> = Vec::new();
-    let mut last_err: Option<String> = None;
-    let mut cloud_success = false;
-    let mut cloud_had_error = false;
-
-    for url in [
-        "https://discovery.meethue.com/",
-        "https://www.meethue.com/api/nupnp",
-    ] {
-        match fetch_ips(url) {
-            Ok(mut ips) => {
-                cloud_success = true;
-                if ips.is_empty() {
-                    run_logger::warn("hue", "cloud_discovery_empty", &format!("url={}", url));
-                } else {
-                    run_logger::info(
-                        "hue",
-                        "cloud_discovery_success",
-                        &format!("url={} bridge_count={}", url, ips.len()),
-                    );
-                }
-                out.append(&mut ips);
-            }
-            Err(e) => {
-                cloud_had_error = true;
-                run_logger::warn(
+    let url = "https://discovery.meethue.com/";
+    let (mut out, cloud_error) = match fetch_ips(url) {
+        Ok(ips) => {
+            if ips.is_empty() {
+                run_logger::warn("hue", "cloud_discovery_empty", &format!("url={url}"));
+            } else {
+                run_logger::info(
                     "hue",
-                    "cloud_discovery_failed",
-                    &format!("url={} error={}", url, e),
+                    "cloud_discovery_success",
+                    &format!("url={url} bridge_count={}", ips.len()),
                 );
-                last_err = Some(e);
             }
+            (ips, None)
         }
-    }
+        Err(e) => {
+            run_logger::warn(
+                "hue",
+                "cloud_discovery_failed",
+                &format!("url={url} error={e}"),
+            );
+            (Vec::new(), Some(e))
+        }
+    };
 
     let mut local_candidates: Vec<String> = Vec::new();
     if let Some(candidates) = candidate_ips {
@@ -569,8 +547,10 @@ fn discover_hue_bridges(candidate_ips: Option<Vec<String>>) -> Result<Vec<String
     out.sort();
     out.dedup();
 
-    if !cloud_success && cloud_had_error && out.is_empty() {
-        return Err(last_err.unwrap_or_else(|| "No Hue bridge discovered".to_string()));
+    if out.is_empty() {
+        if let Some(error) = cloud_error {
+            return Err(error);
+        }
     }
 
     Ok(out)
@@ -601,14 +581,11 @@ fn pair_hue_bridge(
     } else {
         dtype_raw.trim().to_string()
     };
-    let url = format!("http://{}/api", bridge);
-    let agent = hue_agent(HUE_PAIR_TIMEOUT_MS);
-    let resp = agent
-        .post(&url)
-        .set("Content-Type", "application/json")
-        .send_json(serde_json::json!({ "devicetype": dtype }))
-        .map_err(|e| e.to_string())?;
-    read_hue_json(resp)
+    let result = hue::Bridge::new(&bridge, None).pair(&dtype);
+    if let Err(error) = &result {
+        run_logger::warn("hue", "pair_failed", &format!("ip={bridge} error={error}"));
+    }
+    result
 }
 
 #[tauri::command]
@@ -616,28 +593,13 @@ pub async fn hue_api_get(
     bridge_ip: String,
     username: String,
     path: String,
+    bridge_id: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    tauri::async_runtime::spawn_blocking(move || get_hue_api(bridge_ip, username, path))
-        .await
-        .map_err(|e| e.to_string())?
-}
-
-fn get_hue_api(
-    bridge_ip: String,
-    username: String,
-    path: String,
-) -> Result<serde_json::Value, String> {
-    #[cfg(feature = "perf-audit")]
-    if crate::perf_audit::network_is_offline() {
-        return Err("Network disabled by the local performance audit".to_string());
-    }
-    let bridge = validate_hue_bridge_addr(&bridge_ip)?;
-    let user = validate_hue_username(&username)?;
-    let p = validate_hue_path(&path)?;
-    let url = format!("http://{}/api/{}{}", bridge, user, p);
-    let agent = hue_agent(HUE_API_TIMEOUT_MS);
-    let resp = agent.get(&url).call().map_err(|e| e.to_string())?;
-    read_hue_json(resp)
+    tauri::async_runtime::spawn_blocking(move || {
+        hue_api(bridge_ip, bridge_id, username, path, None)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -646,17 +608,21 @@ pub async fn hue_api_put(
     username: String,
     path: String,
     body: serde_json::Value,
+    bridge_id: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    tauri::async_runtime::spawn_blocking(move || put_hue_api(bridge_ip, username, path, body))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        hue_api(bridge_ip, bridge_id, username, path, Some(body))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
-fn put_hue_api(
+fn hue_api(
     bridge_ip: String,
+    bridge_id: Option<String>,
     username: String,
     path: String,
-    body: serde_json::Value,
+    body: Option<serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
     #[cfg(feature = "perf-audit")]
     if crate::perf_audit::network_is_offline() {
@@ -665,14 +631,7 @@ fn put_hue_api(
     let bridge = validate_hue_bridge_addr(&bridge_ip)?;
     let user = validate_hue_username(&username)?;
     let p = validate_hue_path(&path)?;
-    let url = format!("http://{}/api/{}{}", bridge, user, p);
-    let agent = hue_agent(HUE_API_TIMEOUT_MS);
-    let resp = agent
-        .put(&url)
-        .set("Content-Type", "application/json")
-        .send_json(body)
-        .map_err(|e| e.to_string())?;
-    read_hue_json(resp)
+    hue::Bridge::for_api(&bridge, bridge_id.as_deref()).api(&user, &p, body)
 }
 
 #[tauri::command]

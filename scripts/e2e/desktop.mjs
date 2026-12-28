@@ -107,7 +107,7 @@ export class Desktop {
   async chooseFile(path) {
     await writeFile(join(this.data, "e2e-dialog.json"), JSON.stringify(path));
   }
-  async start(networkMode = "offline") {
+  async start(networkMode = "offline", { hueCa = "" } = {}) {
     const port = await availablePort();
     this.endpoint = `http://127.0.0.1:${port}`;
     const env = {
@@ -118,6 +118,7 @@ export class Desktop {
       MIDIMASTER_PERF_RESULTS_DIR: join(this.root, "artifacts"),
       MIDIMASTER_PERF_RUN_ID: "e2e",
       MIDIMASTER_PERF_NETWORK_MODE: networkMode,
+      MIDIMASTER_E2E_HUE_CA: hueCa,
       MIDIMASTER_PERF_SYNTHETIC_TARGETS: "1",
       APPDATA: join(this.root, "roaming"),
       LOCALAPPDATA: join(this.root, "local"),

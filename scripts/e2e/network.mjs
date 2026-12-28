@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { WebSocketServer } from "ws";
-import { createServer } from "node:http";
+import { createServer } from "node:https";
+import { hueFixture } from "./hue-fixture.mjs";
 import { eventually } from "./desktop.mjs";
 
 export const network = [
@@ -26,10 +27,22 @@ export const network = [
           /Only https|Localhost|Local\/private|credentials/,
         );
       }
-      const hue = createServer(async (request, response) => {
+      const fixture = await hueFixture();
+      const hue = createServer(fixture.tls, async (request, response) => {
         const chunks = [];
         for await (const chunk of request) chunks.push(chunk);
         response.setHeader("Content-Type", "application/json");
+        if (request.url === "/api/config") {
+          response.end(
+            JSON.stringify({ bridgeid: fixture.bridgeId, modelid: "BSB003" }),
+          );
+          return;
+        }
+        if (request.url.endsWith("/redirect")) {
+          response.writeHead(307, { Location: "/api/config" });
+          response.end();
+          return;
+        }
         response.end(
           request.url.includes("large")
             ? '"' + "x".repeat(4 * 1024 * 1024) + '"'
@@ -43,14 +56,50 @@ export const network = [
       await new Promise((r) => hue.listen(0, "127.0.0.1", r));
       try {
         const bridgeIp = `127.0.0.1:${hue.address().port}`;
+        await assert.rejects(
+          app.invoke("hue_pair_bridge", { bridgeIp }),
+          /UnknownIssuer/,
+        );
+        await app.stop();
+        await app.start("online", fixture);
+        assert.deepEqual(
+          await app.invoke("hue_discover_bridges", {
+            candidateIps: [bridgeIp],
+          }),
+          [bridgeIp],
+        );
+        await assert.rejects(
+          app.invoke("hue_api_get", {
+            bridgeIp,
+            bridgeId: "001788FFFE123456",
+            username: "wrong-bridge",
+            path: "/lights",
+          }),
+          /TLS error/,
+        );
         const read = await app.invoke("hue_api_get", {
           bridgeIp,
+          bridgeId: fixture.bridgeId,
           username: "e2e",
           path: "/lights",
         });
         assert.equal(read.path, "/api/e2e/lights");
+        await assert.rejects(
+          app.invoke("hue_api_get", {
+            bridgeIp,
+            bridgeId: fixture.bridgeId,
+            username: "must-not-appear-in-errors",
+            path: "/redirect",
+          }),
+          (error) => {
+            assert.match(error.message, /Hue Bridge returned HTTP 307/);
+            assert.doesNotMatch(error.message, /must-not-appear-in-errors/);
+            return true;
+          },
+        );
         const write = await app.invoke("hue_api_put", {
           bridgeIp,
+          bridgeId: fixture.bridgeId,
           username: "e2e",
           path: "/lights/1/state",
           body: { bri: 200 },
@@ -74,6 +123,7 @@ export const network = [
           /too large/,
         );
       } finally {
+        hue.closeAllConnections();
         await new Promise((r) => hue.close(r));
       }
       const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
